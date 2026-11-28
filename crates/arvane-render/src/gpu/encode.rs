@@ -172,6 +172,8 @@ impl HybridCanvas<'_, '_> {
 }
 
 impl draw::Canvas for HybridCanvas<'_, '_> {
+    const SHADOW_ALONE: bool = false;
+
     fn set_transform(&mut self, transform: Affine) {
         self.scene.set_transform(transform);
     }

@@ -9,6 +9,8 @@ use vello_cpu::{Glyph, PaintType};
 
 /// What [`draw`](super::draw) records into: a rasterizer's scene.
 pub(crate) trait Canvas {
+    /// Whether an outer shadow is drawn alone in a clip layer: a rasterizer whose 8-bit compositing rounds an edge tile's pixel differently from a covered tile's composites it once, over transparent pixels, so the shadow's pixels do not depend on where it lies on the tile grid.
+    const SHADOW_ALONE: bool;
     /// The transform of what follows, to device pixels.
     fn set_transform(&mut self, transform: Affine);
     /// The paint of what follows.

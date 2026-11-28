@@ -443,3 +443,41 @@ fn a_shadow_over_a_nan_shape_is_dropped() {
         "the shadowed frame differs from the bare one: {diff:?}"
     );
 }
+
+/// A cap over a plate: two stacked drop shadows (a wide soft one, then a tight one), each over
+/// the cap, as a raised control draws its elevation, `dx` px from the window's left edge.
+fn raised_cap(dx: f64) -> impl IntoView {
+    let plate = canvas(|d, _| {
+        d.fill_rect(Rect::new(0.0, 0.0, 44.0, 240.0), rgb(0xc1c0cd));
+        let cap = Rect::new(10.0, 115.660_699_314_283_56, 24.0, 40.0);
+        for shadow in [
+            Shadow::new(0.0, 2.0, 6.0, rgb(0x322f48).with_alpha(0.2)),
+            Shadow::new(0.0, 1.0, 1.0, rgb(0x322f48).with_alpha(0.22)),
+        ] {
+            d.layer(Layer::new().shadow(shadow), |d| {
+                d.fill_rect(cap, rgb(0xd6d4de))
+            });
+        }
+    })
+    .style(style().size(44, 240));
+    row((node().style(style().size(dx, 240)), plate))
+}
+
+/// The same drawing moved by whole pixels gives the same pixels: drop shadows drawn as box
+/// shadows composite alike wherever they lie on the rasterizer's tile grid.
+#[test]
+fn a_moved_canvas_draws_its_shadows_the_same() {
+    let at = |dx: u32| {
+        let shot = render(move || raised_cap(f64::from(dx))).screenshot();
+        (0..240)
+            .flat_map(|y| (0..44).map(move |x| (x, y)))
+            .map(|(x, y)| shot.pixel(dx + x, y))
+            .collect::<Vec<_>>()
+    };
+    let home = at(0);
+    for dx in [1, 2, 3, 78] {
+        let moved = at(dx);
+        let differ = (0..home.len()).filter(|&i| home[i] != moved[i]).count();
+        assert_eq!(differ, 0, "moved by {dx} px: {differ} px differ");
+    }
+}

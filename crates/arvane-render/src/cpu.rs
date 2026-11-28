@@ -319,6 +319,8 @@ impl CpuCanvas<'_, '_> {
 }
 
 impl draw::Canvas for CpuCanvas<'_, '_> {
+    const SHADOW_ALONE: bool = true;
+
     fn set_transform(&mut self, transform: Affine) {
         self.context.set_transform(transform);
     }
