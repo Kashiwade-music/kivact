@@ -1,16 +1,22 @@
 //! Role: The planning state of one frame and the entry that plans it.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-use arvane_protocol::{Composition, LayerKey, Plane};
+use arvane_protocol::{Composition, LayerKey, PixelRect, Plane, RenderScene};
+use kivact_types::Composite;
 use kivact_types::Matrix4;
 use kivact_types::export::FrameStats;
 use kivact_types::geometry::{Point, Rect};
+use kivact_types::pixel::BlendMode;
 
-use super::frame::{Behind, Dest, ItemCtx, area, inline_candidate};
+use super::frame::{
+    Behind, Dest, ItemCtx, area, inline_candidate, integer_translation, pixel_rect,
+};
+use super::hash::{self, Hashed};
 use super::ops::{
-    Caching, ChunkTask, Damage, Grid, INLINE_TARGET_LIMIT, OUTPUT, Op, Plan, PlanError,
-    PlannedExport, Scissor, TargetId, TargetKind, TargetSpec,
+    Caching, ChunkTask, Damage, DrawOp, Grid, INLINE_TARGET_LIMIT, OUTPUT, Op, Plan, PlanError,
+    PlannedExport, Scissor, Source, TargetId, TargetKind, TargetSpec,
 };
 use super::validate;
 use crate::cache::{CacheIndex, ChunkKey, ChunkRecord, LayerRecord};
@@ -89,6 +95,16 @@ pub(crate) struct Builder<'a> {
     pub(crate) reused_surfaces: u32,
     /// Memoised signatures by layer: (hash of the matrix and size, signature).
     pub(crate) signatures: HashMap<u32, (u64, u64)>,
+    /// The hashes of the raster scenes of the composition, by address.
+    pub(crate) hashed: HashMap<*const RenderScene, Rc<Hashed>>,
+    /// Commands hashed this frame (tests only).
+    #[cfg(test)]
+    pub(crate) hashed_commands: usize,
+    /// The folded raster hash of each layer signed this frame, for its record.
+    pub(crate) rasters: HashMap<LayerKey, u64>,
+    /// The clusters each content chunk of this frame draws, in chunk px: the output's draws from
+    /// it are limited to them.
+    pub(crate) drawn_px: HashMap<ChunkKey, Vec<PixelRect>>,
 }
 
 impl<'a> Builder<'a> {
@@ -127,7 +143,27 @@ impl<'a> Builder<'a> {
             behind: Vec::new(),
             reused_surfaces: 0,
             signatures: HashMap::new(),
+            hashed: HashMap::new(),
+            #[cfg(test)]
+            hashed_commands: 0,
+            rasters: HashMap::new(),
+            drawn_px: HashMap::new(),
         }
+    }
+
+    /// The command hashes of a raster scene of the composition, hashed once a frame.
+    pub(crate) fn hashed(&mut self, scene: &'a RenderScene) -> Rc<Hashed> {
+        let key = std::ptr::from_ref(scene);
+        if let Some(hashed) = self.hashed.get(&key) {
+            return Rc::clone(hashed);
+        }
+        let hashed = Rc::new(hash::scene_hashed(scene));
+        #[cfg(test)]
+        {
+            self.hashed_commands += hashed.hashes.len();
+        }
+        self.hashed.insert(key, Rc::clone(&hashed));
+        hashed
     }
 
     /// Whether this frame's surfaces and chunks are cached (false while planning exports).
@@ -172,7 +208,6 @@ impl<'a> Builder<'a> {
         };
         let cx = ItemCtx {
             layer: root,
-            first: 0,
             items: &root.items,
             grid,
             dest: Dest {
@@ -267,10 +302,12 @@ impl<'a> Builder<'a> {
             layer_records: self.layer_records,
             frame: self.frame,
             stats,
+            #[cfg(test)]
+            hashed_commands: self.hashed_commands,
         }
     }
 
-    /// Put the output's clears in front of the ops and the scissor on its draws. Returns the damage area.
+    /// Put the output's clears (or the copy that replaces them) in front of the ops and the scissor on its draws. Returns the damage area.
     fn patch_output(&mut self, damage: &Damage) -> u64 {
         let window_area = u64::from(self.window.0) * u64::from(self.window.1);
         if self.gpu {
@@ -279,40 +316,178 @@ impl<'a> Builder<'a> {
                 Damage::Rects(rects) => rects.iter().map(area).sum(),
             };
         }
-        match damage {
-            Damage::Full => {
-                self.ops.insert(
-                    0,
-                    Op::Clear {
-                        target: OUTPUT,
-                        rect: None,
-                    },
-                );
-                window_area
+        let mut front: Vec<Op<'a>> = match self.output_copy(damage) {
+            Some((at, copy)) => {
+                // The copy replaces the first output draw, which it is made from.
+                self.ops.remove(at);
+                vec![copy]
             }
-            Damage::Rects(rects) => {
-                let mut clears: Vec<Op<'a>> = rects
+            None => match damage {
+                Damage::Full => vec![Op::Clear {
+                    target: OUTPUT,
+                    rect: None,
+                }],
+                Damage::Rects(rects) => rects
                     .iter()
                     .map(|r| Op::Clear {
                         target: OUTPUT,
                         rect: Some(*r),
                     })
-                    .collect();
-                for op in &mut self.ops {
-                    match op {
-                        Op::Draw(draw) if draw.target == OUTPUT => {
-                            draw.scissor = Scissor::Rects(rects.clone());
-                        }
-                        Op::Shader(shader) if shader.target == OUTPUT => {
-                            shader.scissor = Scissor::Rects(rects.clone());
-                        }
-                        _ => {}
+                    .collect(),
+            },
+        };
+        let window = PixelRect {
+            x: 0,
+            y: 0,
+            width: self.window.0,
+            height: self.window.1,
+        };
+        let base: Vec<PixelRect> = match damage {
+            Damage::Full => vec![window],
+            Damage::Rects(rects) => rects.clone(),
+        };
+        for op in &mut self.ops {
+            match op {
+                Op::Draw(draw) if draw.target == OUTPUT => {
+                    draw.scissor = scissor(draw, damage, &base, &self.drawn_px);
+                }
+                Op::Shader(shader) if shader.target == OUTPUT => {
+                    if let Damage::Rects(rects) = damage {
+                        shader.scissor = Scissor::Rects(rects.clone());
                     }
                 }
-                clears.append(&mut self.ops);
-                self.ops = clears;
-                rects.iter().map(area).sum()
+                _ => {}
+            }
+        }
+        front.append(&mut self.ops);
+        self.ops = front;
+        match damage {
+            Damage::Full => window_area,
+            Damage::Rects(rects) => rects.iter().map(area).sum(),
+        }
+    }
+
+    /// The copy that stands in for the output's clears and its first writer, with the index of that
+    /// writer. It applies when the first op that writes the output is a plain draw of a chunk that
+    /// covers every damaged rectangle with a whole-pixel translation, and no op before it reads the output.
+    fn output_copy(&self, damage: &Damage) -> Option<(usize, Op<'a>)> {
+        let at = self.ops.iter().position(writes_output)?;
+        let Op::Draw(draw) = &self.ops[at] else {
+            return None;
+        };
+        let Source::Chunk(source) = &draw.source else {
+            return None;
+        };
+        if draw.opacity != 1.0
+            || draw.blend != BlendMode::Normal
+            || draw.composite != Composite::SourceOver
+            || draw.coverage.is_some()
+        {
+            return None;
+        }
+        let offset = integer_translation(&draw.map)?;
+        let (x0, x1, y0, y1) = pixel_rect(&draw.polygon.points)?;
+        let rects = match damage {
+            Damage::Full => vec![PixelRect {
+                x: 0,
+                y: 0,
+                width: self.window.0,
+                height: self.window.1,
+            }],
+            Damage::Rects(rects) => rects.clone(),
+        };
+        let covered = rects.iter().all(|r| {
+            x0 <= i64::from(r.x)
+                && i64::from(r.x) + i64::from(r.width) <= x1
+                && y0 <= i64::from(r.y)
+                && i64::from(r.y) + i64::from(r.height) <= y1
+        });
+        if !covered || self.ops[..at].iter().any(reads_output) {
+            return None;
+        }
+        let copy = Op::Copy {
+            target: OUTPUT,
+            source: *source,
+            offset,
+            rects,
+        };
+        Some((at, copy))
+    }
+}
+
+/// The scissor of a draw into the output: `base` (the damage, or the window when the whole output
+/// redraws), narrowed to the clusters its chunk draws when it is a source-over draw of a content
+/// chunk with a whole-pixel translation. Otherwise the damage, or no limit when the whole output
+/// redraws. Outside its clusters such a chunk is transparent, so a source-over draw leaves those
+/// pixels as they are.
+fn scissor(
+    draw: &DrawOp<'_>,
+    damage: &Damage,
+    base: &[PixelRect],
+    drawn: &HashMap<ChunkKey, Vec<PixelRect>>,
+) -> Scissor {
+    let narrowed = match (&draw.source, &draw.composite) {
+        (Source::Chunk(key), Composite::SourceOver) => {
+            integer_translation(&draw.map).and_then(|offset| drawn.get(key).map(|p| (p, offset)))
+        }
+        _ => None,
+    };
+    match (narrowed, damage) {
+        (Some((parts, offset)), _) => Scissor::Rects(narrow(base, parts, offset)),
+        (None, Damage::Rects(rects)) => Scissor::Rects(rects.clone()),
+        (None, Damage::Full) => Scissor::Off,
+    }
+}
+
+/// The parts of `base` (target px) inside `parts` (chunk px, moved by `-offset` into target px):
+/// nonempty pieces only.
+fn narrow(base: &[PixelRect], parts: &[PixelRect], (tx, ty): (i64, i64)) -> Vec<PixelRect> {
+    let mut out = Vec::new();
+    for part in parts {
+        let x0 = i64::from(part.x) - tx;
+        let y0 = i64::from(part.y) - ty;
+        let (x1, y1) = (x0 + i64::from(part.width), y0 + i64::from(part.height));
+        for b in base {
+            let (bx0, by0) = (i64::from(b.x), i64::from(b.y));
+            let (bx1, by1) = (bx0 + i64::from(b.width), by0 + i64::from(b.height));
+            let (ix0, iy0) = (x0.max(bx0), y0.max(by0));
+            let (ix1, iy1) = (x1.min(bx1), y1.min(by1));
+            if ix1 > ix0 && iy1 > iy0 {
+                out.push(PixelRect {
+                    x: ix0 as u32,
+                    y: iy0 as u32,
+                    width: (ix1 - ix0) as u32,
+                    height: (iy1 - iy0) as u32,
+                });
             }
         }
     }
+    out
 }
+
+/// Whether `op` writes the output.
+fn writes_output(op: &Op<'_>) -> bool {
+    match op {
+        Op::Clear { target, .. }
+        | Op::Copy { target, .. }
+        | Op::Mask { target, .. }
+        | Op::Clip { target, .. } => *target == OUTPUT,
+        Op::Draw(draw) => draw.target == OUTPUT,
+        Op::Shader(shader) => shader.target == OUTPUT,
+        Op::Filter { output, .. } => *output == OUTPUT,
+    }
+}
+
+/// Whether `op` reads the output as a source.
+fn reads_output(op: &Op<'_>) -> bool {
+    match op {
+        Op::Draw(draw) => matches!(draw.source, Source::Target(target) if target == OUTPUT),
+        Op::Filter { input, .. } => *input == OUTPUT,
+        Op::Clear { .. } | Op::Copy { .. } | Op::Mask { .. } | Op::Clip { .. } | Op::Shader(_) => {
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

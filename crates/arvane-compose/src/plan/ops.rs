@@ -3,6 +3,7 @@
 //! The plan knows no backend. A CPU or GPU executor draws these ops in order.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use arvane_protocol::{LayerFilter, LayerKey, PixelRect, RenderScene};
 use kivact_types::Composite;
@@ -16,7 +17,7 @@ use kivact_types::ids::DrawableId;
 use kivact_types::paint::{MaskComposite, MaskMode};
 use kivact_types::pixel::{BlendMode, Pixels};
 
-use crate::cache::{ChunkKey, ChunkRecord, LayerRecord};
+use crate::cache::{ChunkKey, ChunkRecord, Indexed, LayerRecord};
 
 /// Index of a target: 0 is the output, the rest are scratch or kept surfaces of this frame.
 pub(crate) type TargetId = u32;
@@ -79,6 +80,18 @@ impl Grid {
             f64::from(self.size.1) / self.scale,
         )
     }
+
+    /// The grid of `cell`, a px rectangle of this grid: its origin at the cell's corner, its size the cell's.
+    pub(crate) fn cell(self, cell: PixelRect) -> Grid {
+        Grid {
+            origin: Point::new(
+                self.origin.x + f64::from(cell.x) / self.scale,
+                self.origin.y + f64::from(cell.y) / self.scale,
+            ),
+            scale: self.scale,
+            size: (cell.width, cell.height),
+        }
+    }
 }
 
 /// What a target holds for the frame's use.
@@ -114,6 +127,8 @@ pub(crate) enum Redraw {
     All,
     /// Only these rectangles (chunk px) changed.
     Rects(Vec<PixelRect>),
+    /// A new pixmap, rastered only in these parts (chunk px); the rest stays transparent.
+    Fresh(Vec<PixelRect>),
 }
 
 /// A chunk to raster before the ops run.
@@ -123,14 +138,18 @@ pub(crate) struct ChunkTask<'a> {
     pub(crate) key: ChunkKey,
     /// What it draws (borrowed from the composition or built by the plan).
     pub(crate) scene: Cow<'a, RenderScene>,
-    /// Layer point at chunk px (0, 0).
+    /// Layer point at chunk px (0, 0) of the chunk's cell.
     pub(crate) origin: Point,
     /// Chunk px per layer unit.
     pub(crate) scale: f64,
-    /// Size in px.
+    /// Size in px of the chunk's cell.
     pub(crate) size: (u32, u32),
+    /// Where the chunk's px (0, 0) lies in its layer grid's px (`index` is in layer grid px).
+    pub(crate) offset: (u32, u32),
     /// The part to raster.
     pub(crate) redraw: Redraw,
+    /// Each command's pixel reach, for culling.
+    pub(crate) index: Arc<[Indexed]>,
 }
 
 /// Where a draw reads its pixels from.
@@ -262,6 +281,17 @@ pub(crate) enum Op<'a> {
         /// The rectangle, None for all of it.
         rect: Option<PixelRect>,
     },
+    /// Copy a chunk's pixels into a target: the chunk's pixels at rect + offset replace the target's.
+    Copy {
+        /// The target.
+        target: TargetId,
+        /// The chunk the pixels come from.
+        source: ChunkKey,
+        /// The offset from target px to chunk px.
+        offset: (i64, i64),
+        /// The rectangles of the target copied.
+        rects: Vec<PixelRect>,
+    },
     /// Draw a source into a target.
     Draw(DrawOp<'a>),
     /// `output` = filter(`input`); both have the same size and space.
@@ -335,6 +365,9 @@ pub(crate) struct Plan<'a> {
     pub(crate) frame: u64,
     /// The statistics this plan decides (the executor adds the raster counts).
     pub(crate) stats: FrameStats,
+    /// Commands hashed while this plan was built (tests only).
+    #[cfg(test)]
+    pub(crate) hashed_commands: usize,
 }
 
 /// Whether the frame's surfaces and chunks are cached or planned for an export (no reuse, no records).

@@ -6,26 +6,27 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use arvane_protocol::{LayerKey, PixelRect};
+use arvane_protocol::{LayerKey, PieceKey, PixelRect};
 use kivact_types::AssetBytes;
+use kivact_types::Matrix4;
 use kivact_types::geometry::Rect;
 use kivact_types::shaped::GlyphRunSnapshot;
 
 /// What a chunk of a layer holds (the key's second half).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ChunkRole {
-    /// The n-th Raster item of the layer.
-    Content(u32),
-    /// Clips of the n-th item (LayerItem::Layer / External).
-    Clip(u32),
+    /// A raster piece of the layer, by its key.
+    Content(PieceKey),
+    /// Clips of the item with this key (a child layer or an external item).
+    Clip(PieceKey),
     /// The layer's own clip (LayerEffects::clip).
     LayerClip,
-    /// The n-th RenderMask.
+    /// The n-th mask of the layer's own mask property (not an item).
     Mask(u32),
-    /// The coverage of the n-th Shader item.
-    Coverage(u32),
-    /// The fallback of the n-th Shader item.
-    Fallback(u32),
+    /// The coverage of the shader item with this key.
+    Coverage(PieceKey),
+    /// The fallback of the shader item with this key.
+    Fallback(PieceKey),
     /// The backdrop shape.
     Backdrop,
 }
@@ -109,6 +110,10 @@ pub(crate) struct ChunkRecord {
     pub(crate) origin: kivact_types::geometry::Point,
     /// Size in px.
     pub(crate) size: (u32, u32),
+    /// The part of the layer's grid the chunk covers, in that grid's px; `None`: it draws nothing.
+    pub(crate) cell: Option<PixelRect>,
+    /// The clusters its commands reach (layer grid px); empty for a chunk that is not a content chunk.
+    pub(crate) drawn: Vec<PixelRect>,
     /// Per command: its index entry.
     pub(crate) index: Arc<[Indexed]>,
     /// The layer's content version the chunk was rastered at (content chunks only).
@@ -127,8 +132,14 @@ pub(crate) struct LayerRecord {
     pub(crate) signature: u64,
     /// Hash of the layer's own drawing parameters and window mapping.
     pub(crate) own: u64,
+    /// The `content_version` the raster items were hashed at, and the folded hash of those items.
+    pub(crate) raster_hash: (u64, u64),
     /// Where the layer's surface lands in the window, None when it drew nothing.
     pub(crate) window_bounds: Option<Rect>,
+    /// Layer space → window px when recorded.
+    pub(crate) to_win: Matrix4,
+    /// Window bounds of its External and Shader items.
+    pub(crate) items_win: Vec<Rect>,
     /// The frame that last used the record.
     pub(crate) frame: u64,
     /// Allocations the signature hashes by address (images, shader and filter pixels).

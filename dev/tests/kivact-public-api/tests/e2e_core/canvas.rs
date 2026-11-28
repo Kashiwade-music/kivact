@@ -1,4 +1,5 @@
 //! Role: Tests for canvas pixels, shaping, compositing, and hit regions.
+use kivact::ErrorKind;
 use kivact::draw::LineCap;
 use kivact::draw::{FillRule, ImageOptions, Layer, Mix};
 use kivact::prelude::*;
@@ -343,4 +344,140 @@ fn snapshot_returns_the_node_pixels() {
         "snapshot includes the drawing and the node background"
     );
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+/// Raised plates, knobs and a bar: each a canvas layer with one drop shadow over one shape
+/// (`twice`: the shape drawn twice, which keeps the layer a compositor surface).
+fn plates(twice: bool) -> impl IntoView {
+    canvas(move |d, _| {
+        let shadow = Shadow::new(0.0, 1.0, 4.0, rgb(0x000000).with_alpha(0.4));
+        for i in 0..20 {
+            let r = Rect::new(
+                10.0 + f64::from(i % 5) * 40.0,
+                10.0 + f64::from(i / 5) * 30.0,
+                24.0,
+                16.0,
+            );
+            d.layer(Layer::new().shadow(shadow), |d| {
+                d.fill_rect(r, rgb(0xd0d0d8));
+                if twice {
+                    d.fill_rect(r, rgb(0xd0d0d8));
+                }
+            });
+        }
+        for i in 0..5 {
+            let center = Point::new(30.0 + f64::from(i) * 40.0, 150.0);
+            d.layer(Layer::new().shadow(shadow), |d| {
+                d.circle(center, 12.0, rgb(0xd0d0d8));
+                if twice {
+                    d.circle(center, 12.0, rgb(0xd0d0d8));
+                }
+            });
+        }
+        let bar = Rect::new(10.0, 175.0, 200.0, 20.0);
+        let wide = Shadow::new(0.0, 2.0, 6.0, rgb(0x000000).with_alpha(0.5));
+        d.layer(Layer::new().shadow(wide), |d| {
+            d.rounded_rect(bar, 6.0, rgb(0xd0d0d8));
+            if twice {
+                d.rounded_rect(bar, 6.0, rgb(0xd0d0d8));
+            }
+        });
+    })
+    .style(style().size(220, 210).background(rgb(0x303038)))
+}
+
+/// A shadow over one simple shape opens no compositor surface and looks like the drop shadow.
+#[test]
+fn a_shadow_over_one_simple_shape_needs_no_surface() {
+    let screen = render(|| plates(false));
+    let shot = screen.screenshot();
+    assert_eq!(
+        screen.frame_stats().targets,
+        1,
+        "a shadowed shape opened a surface"
+    );
+    let expected = render(|| plates(true)).screenshot();
+    let diff = shot.raster_difference(&expected);
+    assert!(
+        diff.within_raster_tolerance(),
+        "the box shadows differ from the drop shadows: {diff:?}"
+    );
+}
+
+/// A shadow over a shape with a NaN corner is dropped and counted as it is without a shadow,
+/// and the frame still draws.
+#[test]
+fn a_shadow_over_a_nan_shape_is_dropped() {
+    let shadowed = render(|| {
+        canvas(|d, _| {
+            let shadow = Shadow::new(0.0, 1.0, 4.0, rgb(0x000000));
+            d.layer(Layer::new().shadow(shadow), |d| {
+                d.fill_rect(Rect::new(f64::NAN, 10.0, 24.0, 16.0), rgb(0xd0d0d8));
+            });
+        })
+        .style(style().size(100, 60))
+    });
+    let bare = render(|| {
+        canvas(|d, _| {
+            d.fill_rect(Rect::new(f64::NAN, 10.0, 24.0, 16.0), rgb(0xd0d0d8));
+        })
+        .style(style().size(100, 60))
+    });
+    let shot = shadowed.screenshot();
+    let expected = bare.screenshot();
+    let errors = shadowed.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(*errors[0].kind(), ErrorKind::Unsupported, "{errors:?}");
+    let bare_errors = bare.errors();
+    assert_eq!(
+        bare_errors
+            .iter()
+            .map(|e| e.kind().clone())
+            .collect::<Vec<_>>(),
+        errors.iter().map(|e| e.kind().clone()).collect::<Vec<_>>(),
+        "the shadow changed the errors: {errors:?} against {bare_errors:?}"
+    );
+    let diff = shot.raster_difference(&expected);
+    assert!(
+        diff.within_raster_tolerance(),
+        "the shadowed frame differs from the bare one: {diff:?}"
+    );
+}
+
+/// A cap over a plate: two stacked drop shadows (a wide soft one, then a tight one), each over
+/// the cap, as a raised control draws its elevation, `dx` px from the window's left edge.
+fn raised_cap(dx: f64) -> impl IntoView {
+    let plate = canvas(|d, _| {
+        d.fill_rect(Rect::new(0.0, 0.0, 44.0, 240.0), rgb(0xc1c0cd));
+        let cap = Rect::new(10.0, 115.660_699_314_283_56, 24.0, 40.0);
+        for shadow in [
+            Shadow::new(0.0, 2.0, 6.0, rgb(0x322f48).with_alpha(0.2)),
+            Shadow::new(0.0, 1.0, 1.0, rgb(0x322f48).with_alpha(0.22)),
+        ] {
+            d.layer(Layer::new().shadow(shadow), |d| {
+                d.fill_rect(cap, rgb(0xd6d4de))
+            });
+        }
+    })
+    .style(style().size(44, 240));
+    row((node().style(style().size(dx, 240)), plate))
+}
+
+/// The same drawing moved by whole pixels gives the same pixels: drop shadows drawn as box
+/// shadows composite alike wherever they lie on the rasterizer's tile grid.
+#[test]
+fn a_moved_canvas_draws_its_shadows_the_same() {
+    let at = |dx: u32| {
+        let shot = render(move || raised_cap(f64::from(dx))).screenshot();
+        (0..240)
+            .flat_map(|y| (0..44).map(move |x| (x, y)))
+            .map(|(x, y)| shot.pixel(dx + x, y))
+            .collect::<Vec<_>>()
+    };
+    let home = at(0);
+    for dx in [1, 2, 3, 78] {
+        let moved = at(dx);
+        let differ = (0..home.len()).filter(|&i| home[i] != moved[i]).count();
+        assert_eq!(differ, 0, "moved by {dx} px: {differ} px differ");
+    }
 }

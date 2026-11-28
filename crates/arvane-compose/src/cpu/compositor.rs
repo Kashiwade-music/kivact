@@ -12,6 +12,7 @@ use kivact_types::gpu::ExternalFrame;
 use kivact_types::ids::DrawableId;
 use kivact_types::pixel::{BlendMode, Pixels};
 
+use super::cull::keep_mask;
 use super::draw::{self, Chunks};
 use super::filters;
 use super::mask;
@@ -93,6 +94,9 @@ struct Executed {
     chunk_forgets: Vec<ChunkKey>,
     /// The layer records to store.
     layer_records: Vec<(LayerKey, LayerRecord)>,
+    /// The pixels the ops visited or copied (tests only).
+    #[cfg(test)]
+    composited: u64,
 }
 
 /// Counts of the rasters of a frame.
@@ -102,6 +106,9 @@ struct Counts {
     chunks: u32,
     /// Pixels rastered.
     pixels: u64,
+    /// Pixels the ops visited or copied (tests only).
+    #[cfg(test)]
+    composited: u64,
 }
 
 /// The CPU compositor: a rasterizer and the frame state kept between frames.
@@ -116,6 +123,9 @@ pub struct CpuCompositor {
     stores: Stores,
     /// Temporary targets kept for reuse by size, at most POOL_BYTES in all.
     pool: Vec<Pixmap>,
+    /// The pixels the last frame's draws visited and copies wrote (tests only).
+    #[cfg(test)]
+    composited: u64,
 }
 
 impl Default for CpuCompositor {
@@ -133,6 +143,8 @@ impl CpuCompositor {
             output: Pixmap::default(),
             stores: Stores::default(),
             pool: Vec::new(),
+            #[cfg(test)]
+            composited: 0,
         }
     }
 
@@ -189,6 +201,10 @@ impl CpuCompositor {
         );
         self.stores.prune(&self.cache, composition);
         self.output = done.output;
+        #[cfg(test)]
+        {
+            self.composited = done.composited;
+        }
         Ok(CpuOutput {
             rgba: &self.output.data,
             width: size.0,
@@ -258,6 +274,10 @@ fn run(
                     ..
                 }
         );
+        #[cfg(test)]
+        {
+            counts.composited += written_pixels(op, &targets);
+        }
         exec(op, &mut targets, &stores.chunks, &mut missed)?;
     }
     let exports = export_frames(composition, &plan.exports, &targets, stores);
@@ -282,10 +302,49 @@ fn run(
         chunk_records: plan.chunk_records,
         chunk_forgets: plan.chunk_forgets,
         layer_records: plan.layer_records,
+        #[cfg(test)]
+        composited: counts.composited,
     })
 }
 
-/// Rasters one chunk task into the chunk store: the whole chunk, or only its changed rectangles.
+/// The pixels an op visits (a draw's spans in its target) or copies (a copy's rectangles), clipped to the target (tests only).
+#[cfg(test)]
+fn written_pixels(op: &Op<'_>, targets: &[Pixmap]) -> u64 {
+    match op {
+        Op::Draw(draw_op) => {
+            let Some((x0, x1, y0, y1)) = plan::pixel_rect(&draw_op.polygon.points) else {
+                return 0;
+            };
+            let size = targets[draw_op.target as usize].size();
+            let bounds = draw::clip_span((x0, x1, y0, y1), size);
+            draw::spans(bounds, &draw_op.scissor)
+                .into_iter()
+                .map(span_area)
+                .sum()
+        }
+        Op::Copy { target, rects, .. } => {
+            let size = targets[*target as usize].size();
+            rects
+                .iter()
+                .map(|r| {
+                    let (x, y) = (i64::from(r.x), i64::from(r.y));
+                    let span = (x, x + i64::from(r.width), y, y + i64::from(r.height));
+                    span_area(draw::clip_span(span, size))
+                })
+                .sum()
+        }
+        _ => 0,
+    }
+}
+
+/// The area of a span, zero when it is empty.
+#[cfg(test)]
+fn span_area((x0, x1, y0, y1): draw::Span) -> u64 {
+    u64::from(x1.saturating_sub(x0)) * u64::from(y1.saturating_sub(y0))
+}
+
+/// Rasters one chunk task into the chunk store: a fresh chunk in its drawn parts, a redrawn one in
+/// its changed rectangles, or else the whole chunk.
 fn raster_chunk(
     raster: &mut CpuFrameRaster<'_>,
     task: &ChunkTask<'_>,
@@ -299,19 +358,70 @@ fn raster_chunk(
     );
     let scene: &RenderScene = &task.scene;
     counts.chunks += 1;
+    if let Redraw::Fresh(parts) = &task.redraw {
+        let mut px = Pixmap::new(w, h);
+        raster_rects(raster, task, parts, size, &mut px, counts)?;
+        chunks.insert(task.key, px);
+        return Ok(());
+    }
     if let Redraw::Rects(rects) = &task.redraw
         && let Some(mut px) = chunks.remove(&task.key)
         && px.size() == task.size
     {
-        raster.raster_rects(scene, task.origin, task.scale, size, rects, &mut px.data)?;
-        counts.pixels += rects.iter().map(area).sum::<u64>();
+        raster_rects(raster, task, rects, size, &mut px, counts)?;
         chunks.insert(task.key, px);
         return Ok(());
     }
     let mut px = Pixmap::new(w, h);
-    raster.raster(scene, task.origin, task.scale, size, None, &mut px.data)?;
+    let whole = PixelRect {
+        x: task.offset.0,
+        y: task.offset.1,
+        width: w,
+        height: h,
+    };
+    let keep = keep_mask(scene, &task.index, whole);
+    raster.raster(
+        scene,
+        task.origin,
+        task.scale,
+        size,
+        None,
+        &mut px.data,
+        Some(keep.as_slice()),
+    )?;
     counts.pixels += u64::from(w) * u64::from(h);
     chunks.insert(task.key, px);
+    Ok(())
+}
+
+/// Rasters the chunk px `rects` of `task` into `px`, each with the mask of its commands.
+fn raster_rects(
+    raster: &mut CpuFrameRaster<'_>,
+    task: &ChunkTask<'_>,
+    rects: &[PixelRect],
+    size: (u16, u16),
+    px: &mut Pixmap,
+    counts: &mut Counts,
+) -> Result<(), RenderError> {
+    let scene: &RenderScene = &task.scene;
+    let masks: Vec<Vec<bool>> = rects
+        .iter()
+        .map(|r| {
+            let region = PixelRect {
+                x: r.x + task.offset.0,
+                y: r.y + task.offset.1,
+                ..*r
+            };
+            keep_mask(scene, &task.index, region)
+        })
+        .collect();
+    let parts: Vec<(PixelRect, &[bool])> = rects
+        .iter()
+        .zip(&masks)
+        .map(|(r, m)| (*r, m.as_slice()))
+        .collect();
+    raster.raster_parts(scene, task.origin, task.scale, size, &parts, &mut px.data)?;
+    counts.pixels += rects.iter().map(area).sum::<u64>();
     Ok(())
 }
 
@@ -400,6 +510,14 @@ fn exec(
 ) -> Result<(), RenderError> {
     match op {
         Op::Clear { target, rect } => targets[*target as usize].clear(*rect),
+        Op::Copy {
+            target,
+            source,
+            offset,
+            rects,
+        } => {
+            targets[*target as usize].copy_rects_from(chunk(chunks, source)?, *offset, rects);
+        }
         Op::Draw(draw_op) => draw::draw(draw_op, targets, chunks, missed)?,
         Op::Filter {
             input,
@@ -514,13 +632,277 @@ fn export_frames(
 #[cfg(test)]
 mod tests {
     //! Role: Tests of the CPU compositor's frame composition.
-    use arvane_protocol::{CompositeLayer, LayerEffects, LayerItem, Plane, RasterGrid};
-    use kivact_types::geometry::Rect;
+    use arvane_protocol::{
+        CompositeLayer, ExternalItem, LayerEffects, LayerItem, PieceKey, Plane, RasterGrid,
+        RasterPaint, RenderBackdrop, RenderCmd,
+    };
+    use kivact_types::Rgba;
+    use kivact_types::geometry::{Affine, Rect};
     use kivact_types::geometry3d::Matrix4;
+    use kivact_types::gpu::ExternalImageId;
     use kivact_types::ids::NodeId;
     use kivact_types::paint::BackfaceVisibility;
+    use kivact_types::scene::Outline;
 
     use super::*;
+
+    /// A composition of one root layer of `size` px whose only item is `scene`.
+    fn root_only(scene: RenderScene, content_version: u64, size: (u32, u32)) -> Composition {
+        let root = CompositeLayer {
+            key: LayerKey::Root,
+            transform: Matrix4::IDENTITY,
+            bounds: Rect::new(0.0, 0.0, f64::from(size.0), f64::from(size.1)),
+            plane: Plane::Flat,
+            backface: BackfaceVisibility::Visible,
+            grid: RasterGrid::Target,
+            effects: LayerEffects::default(),
+            content_version,
+            items: vec![LayerItem::Raster {
+                scene,
+                key: PieceKey {
+                    node: NodeId(0),
+                    n: 0,
+                },
+            }],
+        };
+        Composition {
+            layers: vec![root],
+            exports: Vec::new(),
+        }
+    }
+
+    /// 3 000 squares of 8 × 8 px, one per cell of a 60 × 50 grid of 32 × 20 px
+    /// cells; the square `recolored` (an index) is drawn in another colour.
+    fn grid_scene(recolored: Option<usize>) -> RenderScene {
+        let commands = (0..3000)
+            .map(|i| {
+                let (col, row) = (i % 60, i / 60);
+                let red = if recolored == Some(i) { 0.9 } else { 0.2 };
+                RenderCmd::FillShape {
+                    shape: Outline::Rect(Rect::new(col as f64 * 32.0, row as f64 * 20.0, 8.0, 8.0)),
+                    paint: RasterPaint::Solid(Rgba {
+                        r: red,
+                        g: 0.5,
+                        b: 0.3,
+                        a: 1.0,
+                    }),
+                }
+            })
+            .collect();
+        RenderScene { commands }
+    }
+
+    /// A frame that changes one small square of a large raster composites only that square.
+    #[test]
+    fn a_small_change_composites_only_its_damage() {
+        let size = (2048, 1024);
+        let mut compositor = CpuCompositor::new();
+        compositor
+            .frame(&root_only(grid_scene(None), 1, size), size, 1.0)
+            .expect("frame 1 draws");
+        let damage_pixels = compositor
+            .frame(&root_only(grid_scene(Some(1234)), 2, size), size, 1.0)
+            .expect("frame 2 draws")
+            .report
+            .stats
+            .damage_pixels;
+        assert_eq!(damage_pixels, 64, "one 8 × 8 square changed");
+        assert!(
+            compositor.composited <= 4 * damage_pixels,
+            "frame 2 composited {} px for {damage_pixels} px of damage",
+            compositor.composited
+        );
+    }
+
+    /// A full frame of a root-only composition is one copy of the root's chunk, with no clear.
+    #[test]
+    fn a_full_frame_is_a_copy() {
+        // The squares reach 1 896 px across: the root's cell is the whole 1 920 px window.
+        let size = (1920, 1024);
+        let composition = root_only(grid_scene(None), 1, size);
+        let cache = CacheIndex::default();
+        let plan = plan::build(&composition, size, 1.0, &cache, false).expect("the root plans");
+        assert!(
+            plan.ops.iter().any(|op| matches!(op, Op::Copy { .. })),
+            "a full frame copies its chunk onto the output"
+        );
+        assert!(
+            !plan.ops.iter().any(|op| matches!(op, Op::Clear { .. })),
+            "the copy replaces the output's clear"
+        );
+        let mut compositor = CpuCompositor::new();
+        compositor
+            .frame(&composition, size, 1.0)
+            .expect("the root draws");
+        let chunks: Vec<&Pixmap> = compositor.stores.chunks.values().collect();
+        assert_eq!(chunks.len(), 1, "the root raster is one chunk");
+        assert!(
+            compositor.output.data == chunks[0].data,
+            "the output bytes equal the chunk bytes"
+        );
+    }
+
+    /// An 800 × 600 root of a white raster and a default-effects layer holding the L shape of the
+    /// e2e test: a panel along the right edge and a bar along the bottom that overlaps it by 5 px.
+    fn l_layers() -> Composition {
+        let fill = |r: Rect| RenderCmd::FillShape {
+            shape: Outline::Rect(r),
+            paint: RasterPaint::Solid(Rgba {
+                r: 0.0,
+                g: 0.0,
+                b: 1.0,
+                a: 1.0,
+            }),
+        };
+        let key = |n: u32| PieceKey { node: NodeId(0), n };
+        let layer = |key_of: LayerKey, items: Vec<LayerItem>| CompositeLayer {
+            key: key_of,
+            transform: Matrix4::IDENTITY,
+            bounds: Rect::new(0.0, 0.0, 800.0, 600.0),
+            plane: Plane::Flat,
+            backface: BackfaceVisibility::Visible,
+            grid: RasterGrid::Target,
+            effects: LayerEffects::default(),
+            content_version: 1,
+            items,
+        };
+        let white = RenderScene {
+            commands: vec![RenderCmd::FillShape {
+                shape: Outline::Rect(Rect::new(0.0, 0.0, 800.0, 600.0)),
+                paint: RasterPaint::Solid(Rgba {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                }),
+            }],
+        };
+        let l = RenderScene {
+            commands: vec![
+                fill(Rect::new(600.0, 0.0, 200.0, 580.0)),
+                fill(Rect::new(0.0, 575.0, 800.0, 25.0)),
+            ],
+        };
+        let root = layer(
+            LayerKey::Root,
+            vec![
+                LayerItem::Raster {
+                    scene: white,
+                    key: key(0),
+                },
+                LayerItem::Layer {
+                    index: 1,
+                    clips: Vec::new(),
+                    key: key(1),
+                },
+            ],
+        );
+        let child = layer(
+            LayerKey::Node(NodeId(2)),
+            vec![LayerItem::Raster {
+                scene: l,
+                key: key(0),
+            }],
+        );
+        Composition {
+            layers: vec![root, child],
+            exports: Vec::new(),
+        }
+    }
+
+    /// A chunk is composited only over the clusters it draws, not over its whole cell.
+    #[test]
+    fn a_chunk_composites_only_what_it_draws() {
+        let size = (800, 600);
+        let mut compositor = CpuCompositor::new();
+        compositor
+            .frame(&l_layers(), size, 1.0)
+            .expect("the frame draws");
+        assert!(
+            compositor.composited <= 480_000 + 140_000,
+            "the L chunk was composited over its cell: {} px",
+            compositor.composited
+        );
+    }
+
+    /// A plan that reads the output before its first writer keeps the output's clear and has no copy.
+    #[test]
+    fn an_early_read_of_the_output_keeps_the_clears() {
+        let size = (64, 64);
+        let root = CompositeLayer {
+            key: LayerKey::Root,
+            transform: Matrix4::IDENTITY,
+            bounds: Rect::new(0.0, 0.0, 64.0, 64.0),
+            plane: Plane::Flat,
+            backface: BackfaceVisibility::Visible,
+            grid: RasterGrid::Target,
+            effects: LayerEffects::default(),
+            content_version: 1,
+            items: vec![
+                LayerItem::Layer {
+                    index: 1,
+                    clips: Vec::new(),
+                    key: PieceKey {
+                        node: NodeId(0),
+                        n: 0,
+                    },
+                },
+                LayerItem::Raster {
+                    scene: RenderScene::default(),
+                    key: PieceKey {
+                        node: NodeId(0),
+                        n: 1,
+                    },
+                },
+            ],
+        };
+        // The child's backdrop reads what lies behind it: the output, before the root's raster draws it.
+        let child = CompositeLayer {
+            key: LayerKey::Node(NodeId(1)),
+            transform: Matrix4::IDENTITY,
+            bounds: Rect::new(8.0, 8.0, 32.0, 32.0),
+            plane: Plane::Flat,
+            backface: BackfaceVisibility::Visible,
+            grid: RasterGrid::Target,
+            effects: LayerEffects {
+                backdrop: Some(RenderBackdrop {
+                    shape: Outline::Rect(Rect::new(8.0, 8.0, 32.0, 32.0)),
+                    filters: Vec::new(),
+                }),
+                ..LayerEffects::default()
+            },
+            content_version: 1,
+            items: vec![LayerItem::Raster {
+                scene: RenderScene::default(),
+                key: PieceKey {
+                    node: NodeId(0),
+                    n: 0,
+                },
+            }],
+        };
+        let composition = Composition {
+            layers: vec![root, child],
+            exports: Vec::new(),
+        };
+        let cache = CacheIndex::default();
+        let plan = plan::build(&composition, size, 1.0, &cache, false).expect("the layers plan");
+        assert!(
+            plan.ops
+                .iter()
+                .any(|op| matches!(op, Op::Draw(draw) if matches!(draw.source, Source::Target(0)))),
+            "the backdrop reads the output"
+        );
+        assert!(
+            plan.ops
+                .iter()
+                .any(|op| matches!(op, Op::Clear { target: 0, .. })),
+            "the output keeps its clear"
+        );
+        assert!(
+            !plan.ops.iter().any(|op| matches!(op, Op::Copy { .. })),
+            "a plan that reads the output early has no copy"
+        );
+    }
 
     /// A 64 × 64 px window: a root that draws one blurred child layer, which
     /// is drawn through a temporary target (its filter's input).
@@ -537,6 +919,10 @@ mod tests {
             items: vec![LayerItem::Layer {
                 index: 1,
                 clips: Vec::new(),
+                key: PieceKey {
+                    node: NodeId(0),
+                    n: 0,
+                },
             }],
         };
         let child = CompositeLayer {
@@ -551,7 +937,13 @@ mod tests {
                 ..LayerEffects::default()
             },
             content_version: 1,
-            items: vec![LayerItem::Raster(RenderScene::default())],
+            items: vec![LayerItem::Raster {
+                scene: RenderScene::default(),
+                key: PieceKey {
+                    node: NodeId(0),
+                    n: 0,
+                },
+            }],
         };
         Composition {
             layers: vec![root, child],
@@ -592,5 +984,90 @@ mod tests {
         );
         compositor.invalidate();
         assert!(compositor.pool.is_empty());
+    }
+
+    /// A 64 × 64 root of a white raster and, while `with`, an external item of 16 × 16 red CPU pixels at (8, 8).
+    fn with_external(with: bool) -> Composition {
+        let white = RenderScene {
+            commands: vec![RenderCmd::FillShape {
+                shape: Outline::Rect(Rect::new(0.0, 0.0, 64.0, 64.0)),
+                paint: RasterPaint::Solid(Rgba {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                }),
+            }],
+        };
+        let mut items = vec![LayerItem::Raster {
+            scene: white,
+            key: PieceKey {
+                node: NodeId(0),
+                n: 0,
+            },
+        }];
+        if with {
+            items.push(LayerItem::External(ExternalItem {
+                frame: ExternalFrame {
+                    image: ExternalImageId(1),
+                    slot: 0,
+                    value: 1,
+                },
+                rect: Rect::new(8.0, 8.0, 16.0, 16.0),
+                source: None,
+                transform: Affine::IDENTITY,
+                clips: Vec::new(),
+                opacity: 1.0,
+                pixelated: true,
+                cpu: Some(Pixels::new(16, 16, [255u8, 0, 0, 255].repeat(256))),
+                key: PieceKey {
+                    node: NodeId(0),
+                    n: 1,
+                },
+            }));
+        }
+        let root = CompositeLayer {
+            key: LayerKey::Root,
+            transform: Matrix4::IDENTITY,
+            bounds: Rect::new(0.0, 0.0, 64.0, 64.0),
+            plane: Plane::Flat,
+            backface: BackfaceVisibility::Visible,
+            grid: RasterGrid::Target,
+            effects: LayerEffects::default(),
+            content_version: 1,
+            items,
+        };
+        Composition {
+            layers: vec![root],
+            exports: Vec::new(),
+        }
+    }
+
+    /// An external item that goes away leaves nothing on the output.
+    #[test]
+    fn a_removed_external_leaves_nothing() {
+        let size = (64, 64);
+        let mut compositor = CpuCompositor::new();
+        compositor
+            .frame(&with_external(true), size, 1.0)
+            .expect("frame 1 draws");
+        compositor
+            .frame(&with_external(false), size, 1.0)
+            .expect("frame 2 draws");
+        let mut fresh = CpuCompositor::new();
+        fresh
+            .frame(&with_external(false), size, 1.0)
+            .expect("the fresh frame draws");
+        let differ = compositor
+            .output
+            .data
+            .chunks(4)
+            .zip(fresh.output.data.chunks(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(
+            differ, 0,
+            "after the removed external: {differ} pixels differ"
+        );
     }
 }

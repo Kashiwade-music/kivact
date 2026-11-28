@@ -603,3 +603,408 @@ fn frames_within_keep_time_stay_partial() {
         );
     }
 }
+
+/// A canvas filling the window whose long line, coloured by `colour`, is clipped to the 100 × 60
+/// rectangle at (40, 40).
+fn clipped_line(colour: Signal<u32>) -> impl IntoView {
+    canvas(move |d, _| {
+        let c = rgb(colour.get());
+        d.layer(
+            Layer::new().clip_rect(Rect::new(40.0, 40.0, 100.0, 60.0)),
+            |d| {
+                d.line(
+                    Point::new(-2000.0, 70.0),
+                    Point::new(4000.0, 70.0),
+                    Stroke::new(2.0),
+                    c,
+                );
+            },
+        );
+    })
+    .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// A change inside a clip damages only the clip, and the frame equals a fresh one.
+#[test]
+fn a_clipped_change_damages_only_its_clip() {
+    let (screen, colour) = mount(|| {
+        let colour = signal(BLUE);
+        (colour, clipped_line(colour))
+    });
+    screen.screenshot();
+    colour.set(RED);
+    let changed = screen.screenshot();
+    let damage = screen.frame_stats().damage_pixels;
+    assert!(damage <= 1000, "the damage leaves the clip: {damage} px");
+    let fresh = render(|| clipped_line(signal(RED))).screenshot();
+    assert_same_pixels(&changed, &fresh, 2, "the clipped line");
+}
+
+/// 400 boxes of 8 × 8 in the top-left 200 × 200 and one 20 × 20 box at (760, 560), all coloured by
+/// `colour`.
+fn far_apart(colour: Signal<u32>) -> impl IntoView {
+    canvas(move |d, _| {
+        let c = rgb(colour.get());
+        for i in 0..400 {
+            d.fill_rect(
+                Rect::new(f64::from(i % 20) * 10.0, f64::from(i / 20) * 10.0, 8.0, 8.0),
+                c,
+            );
+        }
+        d.fill_rect(Rect::new(760.0, 560.0, 20.0, 20.0), c);
+    })
+    .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// Changes far apart damage and raster two places, not the space between them.
+#[test]
+fn changes_far_apart_damage_two_places() {
+    let (screen, colour) = mount(|| {
+        let colour = signal(BLUE);
+        (colour, far_apart(colour))
+    });
+    screen.screenshot();
+    colour.set(RED);
+    let changed = screen.screenshot();
+    let stats = screen.frame_stats();
+    assert!(
+        stats.damage_pixels <= 200 * 200 + 20 * 20,
+        "the two places merged: {} px",
+        stats.damage_pixels
+    );
+    assert!(
+        stats.pixels_rastered <= 200 * 200 + 20 * 20,
+        "the raster covers the space between: {} px",
+        stats.pixels_rastered
+    );
+    let fresh = render(|| far_apart(signal(RED))).screenshot();
+    assert_same_pixels(&changed, &fresh, 2, "the two places");
+}
+
+/// Twenty 8 × 8 boxes on a diagonal, each 20 px from the last, coloured by `colour`.
+fn diagonal(colour: Signal<u32>) -> impl IntoView {
+    canvas(move |d, _| {
+        let c = rgb(colour.get());
+        for i in 0..20 {
+            d.fill_rect(
+                Rect::new(f64::from(i) * 20.0, f64::from(i) * 20.0, 8.0, 8.0),
+                c,
+            );
+        }
+    })
+    .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// Twenty scattered changes stay a partial redraw: more clusters than the whole-window limit
+/// become their union, not the whole window.
+#[test]
+fn many_scattered_changes_stay_partial() {
+    let (screen, colour) = mount(|| {
+        let colour = signal(BLUE);
+        (colour, diagonal(colour))
+    });
+    screen.screenshot();
+    colour.set(RED);
+    let changed = screen.screenshot();
+    let damage = screen.frame_stats().damage_pixels;
+    assert!(
+        damage < 800 * 600,
+        "twenty changes redrew the whole window: {damage} px"
+    );
+    let fresh = render(|| diagonal(signal(RED))).screenshot();
+    assert_same_pixels(&changed, &fresh, 2, "the diagonal");
+}
+
+/// A canvas of `n` small rects in a 20-column grid at (`x`, `y`), coloured by `colour`, filling the window.
+fn rects_canvas(n: u32, colour: Signal<u32>, x: f64, y: f64) -> impl IntoView {
+    canvas(move |d, _| {
+        let c = rgb(colour.get());
+        for i in 0..n {
+            d.fill_rect(
+                Rect::new(
+                    x + f64::from(i % 20) * 12.0,
+                    y + f64::from(i / 20) * 12.0,
+                    8.0,
+                    8.0,
+                ),
+                c,
+            );
+        }
+    })
+    .style(style().position(Position::Absolute).inset(0.0))
+}
+
+/// A blurred box, then a canvas of 400 rects at (300, 200) coloured by `c`.
+fn shifted_cell(c: Signal<u32>) -> impl IntoView {
+    node()
+        .child((
+            node().style(
+                at(20, 20, 100, 80)
+                    .background(rgb(GREEN))
+                    .filter(Filter::new().blur(4)),
+            ),
+            rects_canvas(400, c, 300.0, 200.0),
+        ))
+        .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// A chunk whose cell does not start at the grid's corner redraws its part at the right place.
+#[test]
+fn a_shifted_cell_redraws_its_part() {
+    let (screen, c) = mount(|| {
+        let c = signal(BLUE);
+        (c, shifted_cell(c))
+    });
+    screen.screenshot();
+    c.set(RED);
+    let shot = screen.screenshot();
+    let fresh = render(|| shifted_cell(signal(RED))).screenshot();
+    assert_same_pixels(&shot, &fresh, 2, "the shifted cell");
+}
+
+/// A flat child of a window with `space` as its root's transform style: a will-change layer whose canvas
+/// draws 400 rects at (200, 150) inside it, so its content chunk starts away from the grid's corner.
+fn flat_child_window(colour: Signal<u32>, space: TransformStyle) -> impl IntoView {
+    node()
+        .child(
+            node()
+                .style(at(100, 100, 500, 400).will_change(WillChange::Transform))
+                .child(rects_canvas(400, colour, 200.0, 150.0)),
+        )
+        .style(
+            style()
+                .size(800, 600)
+                .background(Color::WHITE)
+                .transform_style(space),
+        )
+}
+
+/// A flat child of a preserve-3d context redraws its part where it lies, and draws as it does flat.
+#[test]
+fn a_flat_child_in_3d_redraws_its_part() {
+    let (screen, c) = mount(|| {
+        let c = signal(BLUE);
+        (c, flat_child_window(c, TransformStyle::Preserve3d))
+    });
+    screen.screenshot();
+    c.set(RED);
+    let shot = screen.screenshot();
+    let fresh = render(|| flat_child_window(signal(RED), TransformStyle::Preserve3d)).screenshot();
+    let flat = render(|| flat_child_window(signal(RED), TransformStyle::Flat)).screenshot();
+    assert_same_pixels(&fresh, &flat, 2, "a flat child in 3D draws as it does flat");
+    assert_same_pixels(&shot, &fresh, 2, "the changed flat child in 3D");
+}
+
+/// Blurred box A, 50 boxes X1, blurred box B while `b` holds, 50 boxes X2, blurred box C, then
+/// 200 boxes Y in the lower half.
+fn pieces(b: Signal<bool>) -> impl IntoView {
+    let boxes = |n: i32, x: i32, y: i32| -> Vec<Node> {
+        (0..n)
+            .map(|i| {
+                node().style(at(x + (i % 10) * 20, y + (i / 10) * 20, 12, 12).background(rgb(BLUE)))
+            })
+            .collect()
+    };
+    let blurred = |x: i32, y: i32| {
+        node().style(
+            at(x, y, 40, 40)
+                .background(rgb(GREEN))
+                .filter(Filter::new().blur(3)),
+        )
+    };
+    node()
+        .child((
+            blurred(700, 10),
+            boxes(50, 10, 10),
+            show(move || b.get(), move || blurred(700, 80)),
+            boxes(50, 250, 10),
+            blurred(700, 150),
+            boxes(200, 10, 300),
+        ))
+        .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// A layer inserted early in a parent leaves the parent's later raster pieces as they were.
+#[test]
+fn an_inserted_layer_keeps_the_later_pieces() {
+    let (screen, b) = mount(|| {
+        let b = signal(false);
+        (b, pieces(b))
+    });
+    screen.screenshot();
+    b.set(true);
+    let shot = screen.screenshot();
+    let rastered = screen.frame_stats().pixels_rastered;
+    // The inserted layer, the new piece and the shrunk first piece are rastered (68 900 px); the
+    // 200 boxes after the layer (their cell, 256 * 344 = 88 064 px) are not. Re-rastering them fails.
+    assert!(
+        rastered < 256 * 344,
+        "the pieces after the new layer were rastered again: {rastered} px"
+    );
+    let fresh = render(|| pieces(signal(true))).screenshot();
+    assert_same_pixels(&shot, &fresh, 2, "after the inserted layer");
+    b.set(false);
+    let shot = screen.screenshot();
+    let fresh = render(|| pieces(signal(false))).screenshot();
+    assert_same_pixels(&shot, &fresh, 2, "after the removed layer");
+}
+
+/// Blurred box A, box X, then while `b` holds a blurred box B and a box Z of 100 × 100 at (100, 400).
+fn tail(b: Signal<bool>) -> impl IntoView {
+    let blurred = |x: i32, y: i32| {
+        node().style(
+            at(x, y, 40, 40)
+                .background(rgb(GREEN))
+                .filter(Filter::new().blur(3)),
+        )
+    };
+    node()
+        .child((
+            blurred(10, 10),
+            node().style(at(100, 100, 100, 100).background(rgb(BLUE))),
+            show(move || b.get(), move || blurred(300, 10)),
+            show(
+                move || b.get(),
+                || node().style(at(100, 400, 100, 100).background(rgb(BLUE))),
+            ),
+        ))
+        .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// A raster piece that goes away leaves nothing on the screen.
+#[test]
+fn a_removed_tail_piece_leaves_nothing() {
+    let (screen, b) = mount(|| {
+        let b = signal(true);
+        (b, tail(b))
+    });
+    screen.screenshot();
+    b.set(false);
+    let shot = screen.screenshot();
+    let fresh = render(|| tail(signal(false))).screenshot();
+    assert_same_pixels(&shot, &fresh, 2, "after the removed tail");
+}
+
+/// A layer moved by `dx` holding a blurred box and, while `b` holds, a box of 100 × 100 at (100, 100).
+fn moved_tail(dx: Signal<f64>, b: Signal<bool>) -> impl IntoView {
+    node()
+        .child(
+            node()
+                .child((
+                    node().style(
+                        at(10, 10, 40, 40)
+                            .background(rgb(GREEN))
+                            .filter(Filter::new().blur(3)),
+                    ),
+                    show(
+                        move || b.get(),
+                        || node().style(at(100, 100, 100, 100).background(rgb(BLUE))),
+                    ),
+                ))
+                .style(move || {
+                    at(0, 0, 400, 300)
+                        .will_change(WillChange::Transform)
+                        .transform(Transform::new().translate(dx.get(), 0.0))
+                }),
+        )
+        .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// A layer that moved and then loses a raster piece leaves nothing at the piece's new place.
+#[test]
+fn a_moved_layer_loses_a_piece() {
+    let (screen, (dx, b)) = mount(|| {
+        let (dx, b) = (signal(0.0), signal(true));
+        ((dx, b), moved_tail(dx, b))
+    });
+    screen.screenshot();
+    dx.set(200.0);
+    screen.screenshot();
+    b.set(false);
+    let shot = screen.screenshot();
+    let fresh = render(|| moved_tail(signal(200.0), signal(false))).screenshot();
+    assert_same_pixels(&shot, &fresh, 2, "after the moved layer lost its piece");
+}
+
+/// While `b` holds a blurred box, then a clipping parent holding a `will_change` layer (its item has clips).
+fn clipped_after(b: Signal<bool>) -> impl IntoView {
+    node()
+        .child((
+            show(
+                move || b.get(),
+                || {
+                    node().style(
+                        at(10, 10, 40, 40)
+                            .background(rgb(GREEN))
+                            .filter(Filter::new().blur(3)),
+                    )
+                },
+            ),
+            node()
+                .child(
+                    node().style(
+                        at(0, 0, 300, 300)
+                            .background(rgb(BLUE))
+                            .will_change(WillChange::Transform),
+                    ),
+                )
+                .style(at(200, 200, 200, 200).overflow(Overflow::Hidden)),
+        ))
+        .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// A layer inserted before a clipped child leaves the child's clip chunk as it was.
+#[test]
+fn an_inserted_layer_keeps_a_later_clip() {
+    let (screen, b) = mount(|| {
+        let b = signal(false);
+        (b, clipped_after(b))
+    });
+    screen.screenshot();
+    b.set(true);
+    let shot = screen.screenshot();
+    let rastered = screen.frame_stats().pixels_rastered;
+    assert!(
+        rastered < 100_000,
+        "the later item's clip was rastered again: {rastered} px"
+    );
+    let fresh = render(|| clipped_after(signal(true))).screenshot();
+    assert_same_pixels(&shot, &fresh, 2, "after the inserted layer");
+}
+
+/// While `on` holds, a layer holding a panel along the right edge and a bar along the bottom
+/// that overlaps it by 5 px, with nothing between.
+fn l_shape(on: Signal<bool>) -> impl IntoView {
+    node()
+        .child(show(
+            move || on.get(),
+            || {
+                node()
+                    .child((
+                        node().style(at(600, 0, 200, 580).background(rgb(BLUE))),
+                        node().style(at(0, 575, 800, 25).background(rgb(BLUE))),
+                    ))
+                    .style(at(0, 0, 800, 600).will_change(WillChange::Transform))
+            },
+        ))
+        .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// A whole redraw rasters only the clusters a chunk draws, not their bounding box.
+#[test]
+fn a_whole_redraw_rasters_only_what_is_drawn() {
+    let (screen, on) = mount(|| {
+        let on = signal(false);
+        (on, l_shape(on))
+    });
+    screen.screenshot();
+    on.set(true);
+    let shown = screen.screenshot();
+    let rastered = screen.frame_stats().pixels_rastered;
+    assert!(
+        rastered <= 200 * 640 + 800 * 64,
+        "a whole redraw rastered the bounding box: {rastered} px"
+    );
+    let fresh = render(|| l_shape(signal(true))).screenshot();
+    assert_same_pixels(&shown, &fresh, 2, "the L shape");
+}

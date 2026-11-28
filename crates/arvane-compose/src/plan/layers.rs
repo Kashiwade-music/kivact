@@ -4,12 +4,13 @@ use std::borrow::Cow;
 use std::f64::consts::SQRT_2;
 
 use arvane_protocol::{
-    CompositeLayer, LayerEffects, LayerItem, Plane, RasterGrid, RenderBackdrop, RenderScene,
+    CompositeLayer, LayerEffects, LayerItem, PieceKey, Plane, RasterGrid, RenderBackdrop,
+    RenderScene,
 };
 use kivact_types::Composite;
 use kivact_types::Matrix4;
 use kivact_types::geometry::{Affine, Point, Rect, Size};
-use kivact_types::geometry3d::Projective;
+use kivact_types::geometry3d::{Polygon, Projective};
 use kivact_types::pixel::BlendMode;
 use kivact_types::scene::Outline;
 
@@ -21,6 +22,7 @@ use super::frame::{
 };
 use super::hash::{self, WordHash};
 use super::ops::{DrawOp, Grid, Op, PlanError, Sampling, Scissor, Source, TargetId, TargetKind};
+use super::polygon::project_rect;
 use crate::cache::{ChunkKey, ChunkRole, LayerRecord, Retained};
 
 /// The largest surface side in px (a larger surface is rastered at a lower scale).
@@ -62,13 +64,35 @@ impl Geo {
     }
 }
 
-/// The scene of a layer that is a single raster with default effects: its chunk is its surface.
-fn chunk_shortcut(layer: &CompositeLayer) -> Option<&RenderScene> {
+/// What a surface's draw reads: its layer-space rectangle and where its px (0, 0) lies in the surface's grid px.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Drawn {
+    /// The layer-space rectangle the draw covers.
+    area: Rect,
+    /// Where the drawn part's px (0, 0) lies in the surface's grid px.
+    offset: (u32, u32),
+}
+
+/// Where a drawn surface lands: the projected points of its area, and the map from target px to the
+/// px of the drawn part (the surface's px less the part's offset).
+pub(super) fn placed(
+    to_t: &Matrix4,
+    ms: &Matrix4,
+    drawn: Drawn,
+) -> Option<(Vec<[f64; 3]>, Projective)> {
+    let points = project_rect(to_t, drawn.area)?;
+    let (ox, oy) = (f64::from(drawn.offset.0), f64::from(drawn.offset.1));
+    let map = px_map(to_t, &ms.then(Matrix4::translate(-ox, -oy, 0.0)))?;
+    Some((points, map))
+}
+
+/// The scene of a layer that is a single raster with default effects, and its key: its chunk is its surface.
+fn chunk_shortcut(layer: &CompositeLayer) -> Option<(&RenderScene, PieceKey)> {
     if layer.effects != LayerEffects::default() || layer.items.len() != 1 {
         return None;
     }
     match &layer.items[0] {
-        LayerItem::Raster(scene) => Some(scene),
+        LayerItem::Raster { scene, key } => Some((scene, *key)),
         _ => None,
     }
 }
@@ -161,6 +185,23 @@ fn layer_retain(layer: &CompositeLayer) -> Vec<Retained> {
         }
     }
     retain
+}
+
+/// The window bounds of a layer's External and Shader items (their content is not rastered into chunks).
+fn item_rects(layer: &CompositeLayer, to_win: &Matrix4) -> Vec<Rect> {
+    layer
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            LayerItem::External(e) => {
+                mapped_bounds(&Matrix4::from_affine(e.transform).then(*to_win), e.rect)
+            }
+            LayerItem::Shader(s) => {
+                mapped_bounds(&Matrix4::from_affine(s.transform).then(*to_win), s.rect)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 impl<'a> Builder<'a> {
@@ -273,17 +314,18 @@ impl<'a> Builder<'a> {
         }
         let mut retain = Vec::new();
         hash::effects(&mut h, &layer.effects, &mut retain);
+        let raster = self.raster_hash(layer);
+        self.rasters.insert(layer.key, raster);
         for item in &layer.items {
             match item {
-                LayerItem::Raster(scene) => {
+                LayerItem::Raster { .. } => {
                     h.tag(1);
-                    for c in hash::scene_hashes(scene, &mut retain) {
-                        h.u64(c);
-                    }
+                    h.u64(raster);
                 }
                 LayerItem::Layer {
                     index: child,
                     clips,
+                    ..
                 } => {
                     h.tag(2);
                     let child_layer = self.layer(*child)?;
@@ -311,6 +353,29 @@ impl<'a> Builder<'a> {
         let sig = h.finish();
         self.signatures.insert(index, (key, sig));
         Ok(sig)
+    }
+
+    /// The folded command hashes of a layer's raster items: the hash kept by
+    /// its record while the layer keeps its content version, else the hashes
+    /// of its scenes now.
+    fn raster_hash(&mut self, layer: &'a CompositeLayer) -> u64 {
+        let cache = self.cache;
+        if let Some(record) = cache.layer(&layer.key)
+            && record.raster_hash.0 == layer.content_version
+        {
+            return record.raster_hash.1;
+        }
+        let mut h = WordHash::new();
+        for item in &layer.items {
+            if let LayerItem::Raster { scene, .. } = item {
+                let hashed = self.hashed(scene);
+                h.len(hashed.hashes.len());
+                for c in &hashed.hashes {
+                    h.u64(*c);
+                }
+            }
+        }
+        h.finish()
     }
 
     /// Plan a layer drawn into `dest` (its target, map and size, with an inherited cover), with `clips` on its item.
@@ -342,7 +407,6 @@ impl<'a> Builder<'a> {
         if inline {
             let cx = ItemCtx {
                 layer,
-                first: 0,
                 items: &layer.items,
                 grid: geo.grid(),
                 dest: Dest {
@@ -356,8 +420,10 @@ impl<'a> Builder<'a> {
             };
             self.emit_items(&cx)?;
         } else {
-            let src = self.build_surface(index, layer, &geo, &to_win, sig)?;
-            self.draw_surface(layer, &geo, src, t, cover);
+            let (src, drawn) = self.build_surface(index, layer, &geo, &to_win, sig)?;
+            if let Some(drawn) = drawn {
+                self.draw_surface(layer, &to_t, &geo, drawn, src, t, cover);
+            }
         }
         self.expand_effects(layer, &geo, mark, &to_win);
         let win = mapped_bounds(&to_win, geo.rect);
@@ -365,7 +431,8 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    /// Plan a layer's surface (or its chunk) and everything that fills it, returning what the parent draws.
+    /// Plan a layer's surface (or its chunk) and everything that fills it. Returns what the parent draws
+    /// and the part of it to draw: None when the chunk draws nothing.
     pub(super) fn build_surface(
         &mut self,
         index: u32,
@@ -373,15 +440,19 @@ impl<'a> Builder<'a> {
         geo: &Geo,
         to_win: &Matrix4,
         sig: u64,
-    ) -> Result<Source<'a>, PlanError> {
-        if let Some(scene) = chunk_shortcut(layer) {
+    ) -> Result<(Source<'a>, Option<Drawn>), PlanError> {
+        if let Some((scene, piece)) = chunk_shortcut(layer) {
             let key = ChunkKey {
                 layer: layer.key,
-                role: ChunkRole::Content(0),
+                role: ChunkRole::Content(piece),
             };
             let version = Some(layer.content_version);
-            self.chunk(key, Cow::Borrowed(scene), geo.grid(), to_win, true, version)?;
-            return Ok(Source::Chunk(key));
+            let cell = self.chunk(key, Cow::Borrowed(scene), geo.grid(), to_win, true, version)?;
+            let drawn = cell.map(|c| Drawn {
+                area: geo.grid().cell(c).rect(),
+                offset: (c.x, c.y),
+            });
+            return Ok((Source::Chunk(key), drawn));
         }
         let cache = self.cache;
         let reuse = self.cacheable()
@@ -399,10 +470,14 @@ impl<'a> Builder<'a> {
         } else {
             self.new_temp(geo.size)
         };
+        let whole = Drawn {
+            area: geo.rect,
+            offset: (0, 0),
+        };
         if reuse {
             self.reused_surfaces += 1;
             self.reuse_subtree(index)?;
-            return Ok(Source::Target(surface));
+            return Ok((Source::Target(surface), Some(whole)));
         }
         if self.cacheable() {
             self.ops.push(Op::Clear {
@@ -420,7 +495,6 @@ impl<'a> Builder<'a> {
         }
         let cx = ItemCtx {
             layer,
-            first: 0,
             items: &layer.items,
             grid: geo.grid(),
             dest: Dest {
@@ -442,7 +516,7 @@ impl<'a> Builder<'a> {
         self.behind.pop();
         emitted?;
         self.emit_effects(layer, geo, content, surface, to_win)?;
-        Ok(Source::Target(surface))
+        Ok((Source::Target(surface), Some(whole)))
     }
 
     /// Draw what lies behind a backdrop layer, filter it, and draw it into the surface under the backdrop's shape.
@@ -580,20 +654,22 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    /// Draw a planned surface into its target.
+    /// Draw the drawn part of a planned surface into its target.
     pub(super) fn draw_surface(
         &mut self,
         layer: &CompositeLayer,
+        to_t: &Matrix4,
         geo: &Geo,
+        drawn: Drawn,
         src: Source<'a>,
         t: TargetId,
         cover: Option<ChunkKey>,
     ) {
-        let Some(map) = geo.h.invert().map(|inv| inv.then(geo.ms.flatten())) else {
+        let Some((points, map)) = placed(to_t, &geo.ms, drawn) else {
             return;
         };
-        let Some(polygon) = geo.h.map_rect(geo.rect) else {
-            return;
+        let polygon = Polygon {
+            points: points.iter().map(|p| Point::new(p[0], p[1])).collect(),
         };
         self.ops.push(Op::Draw(DrawOp {
             target: t,
@@ -647,6 +723,7 @@ impl<'a> Builder<'a> {
             return;
         }
         let own = own_hash(layer, to_win, clips);
+        let items_win = item_rects(layer, to_win);
         let cache = self.cache;
         match cache.layer(&layer.key) {
             None => self.damage.extend(win),
@@ -659,7 +736,8 @@ impl<'a> Builder<'a> {
                     self.damage.extend(prev.window_bounds);
                     self.damage.extend(win);
                 } else {
-                    self.item_damage(layer, to_win);
+                    self.damage.extend(prev.items_win.iter().copied());
+                    self.damage.extend(items_win.iter().copied());
                 }
             }
             Some(_) => {}
@@ -670,28 +748,17 @@ impl<'a> Builder<'a> {
                 signature: sig,
                 own,
                 window_bounds: win,
+                to_win: *to_win,
+                items_win,
                 frame: self.frame,
                 retain: layer_retain(layer),
+                raster_hash: (
+                    layer.content_version,
+                    self.rasters.get(&layer.key).copied().unwrap_or(0),
+                ),
             },
         ));
         self.seen.insert(layer.key);
-    }
-
-    /// Damage the window bounds of a layer's external and shader items (their content is not rastered into chunks).
-    fn item_damage(&mut self, layer: &CompositeLayer, to_win: &Matrix4) {
-        for item in &layer.items {
-            match item {
-                LayerItem::External(e) => {
-                    let m = Matrix4::from_affine(e.transform).then(*to_win);
-                    self.damage.extend(mapped_bounds(&m, e.rect));
-                }
-                LayerItem::Shader(s) => {
-                    let m = Matrix4::from_affine(s.transform).then(*to_win);
-                    self.damage.extend(mapped_bounds(&m, s.rect));
-                }
-                _ => {}
-            }
-        }
     }
 
     /// Mark a reused surface's descendants: their records and chunks are carried over unchanged.

@@ -36,7 +36,7 @@ use crate::lower::fill::Boxes;
 use crate::lower::sanitize;
 
 /// A CSS blur radius as a standard deviation, sanitized.
-fn blur_px(px: f64) -> f64 {
+pub(super) fn blur_px(px: f64) -> f64 {
     if px.is_finite() { px.max(0.0) } else { 0.0 }
 }
 
@@ -209,15 +209,22 @@ impl Context<'_> {
                 }),
             );
         });
-        let item = ShaderItem {
-            shader,
-            rect: shape.rect(),
-            transform: out.space(),
-            coverage: out.within_open(coverage),
-            fallback: out.within_open(fallback),
-            opacity: tint.alpha,
-        };
-        out.item(LayerItem::Shader(item));
+        let transform = out.space();
+        let coverage = out.within_open(coverage);
+        let fallback = out.within_open(fallback);
+        let rect = shape.rect();
+        let opacity = tint.alpha;
+        out.item(|key| {
+            LayerItem::Shader(ShaderItem {
+                key,
+                shader,
+                rect,
+                transform,
+                coverage,
+                fallback,
+                opacity,
+            })
+        });
     }
 
     /// The shader use of `spec` at its clock's time with its images at their
