@@ -102,7 +102,8 @@ impl<C: Canvas> Painter<'_, '_, C> {
     }
 
     /// `shape` blurred by a gaussian of `std_dev`, in `color`, removed from
-    /// what is beneath when `remove`.
+    /// what is beneath when `remove`. On a canvas with `SHADOW_ALONE`, an
+    /// outer shadow is drawn alone in a clip layer (see `Canvas::SHADOW_ALONE`).
     fn blurred(&mut self, shape: &Rounded, std_dev: f64, color: Rgba, remove: bool) {
         let dest_out = convert::dest_out();
         let paint = PaintType::Solid(convert::color(color));
@@ -125,6 +126,15 @@ impl<C: Canvas> Painter<'_, '_, C> {
             let radii = shape.fitted_radii().map(|r| r.x);
             let whole = convert::rect(shape.rect);
             let blur = convert::blur_param(std_dev);
+            let alone = C::SHADOW_ALONE && !remove;
+            if alone {
+                /// Two of the CPU rasterizer's 4 px tiles: the clip's edge tiles hold only transparent pixels.
+                const ALONE_MARGIN_PX: f64 = 8.0;
+                // 2.5 is the blur's cut-off (`convert::shadow_quarters`).
+                let reach = 2.5 * blur + ALONE_MARGIN_PX / self.device_scale;
+                self.canvas
+                    .push_clip_layer(&whole.inflate(reach, reach).to_path(0.1));
+            }
             if remove {
                 self.canvas.set_blend_mode(dest_out);
             }
@@ -145,6 +155,9 @@ impl<C: Canvas> Painter<'_, '_, C> {
             }
             if remove {
                 self.canvas.set_blend_mode(Default::default());
+            }
+            if alone {
+                self.canvas.pop_layer();
             }
             return;
         }
