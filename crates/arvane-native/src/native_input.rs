@@ -39,8 +39,8 @@
 //!   values (no borrow is held across a call out).
 //! - Offsets into [`arvane_shell::ShellImeText::text`] are UTF-16 code units (what
 //!   platform IMEs count); rectangles are logical window pixels.
-//! - A change of the system's reduce-motion preference, mouse settings or
-//!   locale (`WM_SETTINGCHANGE`) is noted and the loop woken; the runner
+//! - A change of the system's reduce-motion preference, mouse settings,
+//!   locale or app color mode (`WM_SETTINGCHANGE`) is noted and the loop woken; the runner
 //!   delivers [`arvane_shell::ShellEvent::EnvironmentChanged`] before the wake.
 //!   Where no message tells of a locale change, the runner reads it again
 //!   when the window regains the focus (`runtime.rs`, at `Focused(true)`;
@@ -72,5 +72,5 @@ pub(crate) use windows::ime_request;
 
 pub(crate) use system::{file_position, pointer_settings, reduced_motion, track_files};
 
-#[cfg(all(windows, feature = "embed"))]
+#[cfg(windows)]
 pub(crate) use windows::theme_hint;

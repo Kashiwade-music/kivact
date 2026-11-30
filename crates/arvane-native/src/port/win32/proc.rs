@@ -87,7 +87,7 @@ fn dispatch(state: &Rc<State>, hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
     match message {
         windows_sys::Win32::UI::WindowsAndMessaging::WM_SETTINGCHANGE
         | windows_sys::Win32::UI::WindowsAndMessaging::WM_THEMECHANGED => {
-            let environment = super::window::environment(state);
+            let environment = super::window::settings_environment(state);
             let changed = *state.environment.borrow() != environment;
             state.environment.replace(environment);
             if changed {
