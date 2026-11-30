@@ -31,10 +31,27 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub(super) struct Window(pub(super) Rc<State>);
 
 pub(super) fn environment(state: &State) -> kivact_types::Environment {
-    environment_of(&state.shared, frame_period(state.native.hwnd()))
+    environment_of(
+        &state.shared,
+        frame_period(state.native.hwnd()),
+        state.input.theme.get(),
+    )
 }
-/// The environment of an embedded child from its shared state and frame period.
-fn environment_of(shared: &Shared, frame_period_ns: u64) -> kivact_types::Environment {
+/// The environment with the app color mode read again first: after a
+/// settings message, as the winit port's subclass does at `WM_SETTINGCHANGE`,
+/// and when the child takes the focus, since Windows broadcasts settings
+/// changes to top-level windows only.
+pub(super) fn settings_environment(state: &State) -> kivact_types::Environment {
+    state.input.theme.set(crate::native_input::theme_hint());
+    environment(state)
+}
+/// The environment of an embedded child from its shared state, frame period and
+/// app color mode (the one its `NativeInput` holds).
+fn environment_of(
+    shared: &Shared,
+    frame_period_ns: u64,
+    theme_hint: kivact_types::ThemeMode,
+) -> kivact_types::Environment {
     let scale = shared.scale();
     let mouse = crate::native_input::pointer_settings(shared.scale());
     kivact_types::Environment {
@@ -44,7 +61,7 @@ fn environment_of(shared: &Shared, frame_period_ns: u64) -> kivact_types::Enviro
             height: f64::from(shared.size().1) / scale,
         },
         frame_period_ns,
-        theme_hint: crate::native_input::theme_hint(),
+        theme_hint,
         reduced_motion: crate::native_input::reduced_motion(),
         locale: crate::native_input::locale::system_locale(),
         pointer: kivact_types::PointerSettings {
@@ -436,7 +453,11 @@ impl State {
             uia: RefCell::new(super::state::Uia::Inactive),
             services: RefCell::new(crate::services::Services::default()),
             input: crate::native_input::state::NativeInput::new(
-                environment_of(&shared, kivact_types::defaults::FRAME_PERIOD_NS),
+                environment_of(
+                    &shared,
+                    kivact_types::defaults::FRAME_PERIOD_NS,
+                    crate::native_input::theme_hint(),
+                ),
                 waker.clone(),
             ),
             target: Arc::new(super::target::Target {

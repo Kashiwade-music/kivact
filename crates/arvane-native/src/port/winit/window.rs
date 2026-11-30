@@ -299,11 +299,7 @@ impl ShellWindow for WinitWindow {
             scale_factor: self.scale(),
             frame_period_ns: self.frame_period_ns,
             reduced_motion: self.reduced_motion(),
-            theme_hint: if self.window.theme() == Some(winit::window::Theme::Dark) {
-                kivact_types::ThemeMode::Dark
-            } else {
-                kivact_types::ThemeMode::Light
-            },
+            theme_hint: self.theme_hint(),
             safe_area: kivact_types::Edges::<f64>::default(),
             pointer: kivact_types::PointerSettings {
                 double_click_ns,
@@ -565,6 +561,22 @@ impl WinitWindow {
         #[cfg(not(windows))]
         {
             false
+        }
+    }
+    /// The app color mode. On Windows, the registry's value the subclass
+    /// reads at each `WM_SETTINGCHANGE` (winit's own theme can lag behind
+    /// that message); elsewhere, winit's theme.
+    #[cfg(windows)]
+    fn theme_hint(&self) -> kivact_types::ThemeMode {
+        self.input.theme.get()
+    }
+    /// The app color mode: winit's theme (the window's `ThemeChanged`).
+    #[cfg(not(windows))]
+    fn theme_hint(&self) -> kivact_types::ThemeMode {
+        if self.window.theme() == Some(winit::window::Theme::Dark) {
+            kivact_types::ThemeMode::Dark
+        } else {
+            kivact_types::ThemeMode::Light
         }
     }
     /// How close in time (ns) and space (logical pixels per axis) a second

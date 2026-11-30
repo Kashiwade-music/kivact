@@ -53,3 +53,8 @@ workspace = true
 name = "smoke"
 harness = false
 required-features = ["test"]
+
+[[test]]
+name = "theme"
+harness = false
+required-features = ["test"]

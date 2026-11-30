@@ -80,6 +80,8 @@ pub(super) fn create_window(
             reduced_motion: crate::native_input::reduced_motion(),
             pointer: crate::native_input::pointer_settings(window.scale_factor()),
             locale: crate::native_input::locale::system_locale(),
+            #[cfg(windows)]
+            theme_hint: crate::native_input::theme_hint(),
             ..Default::default()
         },
         #[cfg(windows)]

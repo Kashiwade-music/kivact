@@ -68,8 +68,10 @@ fn make_hand(hand: Hand, factor: u32) -> HCURSOR {
     let (rgba, side, (hot_x, hot_y)) = hand_rgba(hand, factor);
     // The mask's pixels are opaque or clear, so the BGRA colours are already premultiplied.
     let bgra: Vec<u8> = rgba
-        .chunks_exact(4)
-        .flat_map(|p| [p[2], p[1], p[0], p[3]])
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|[r, g, b, a]| [*b, *g, *r, *a])
         .collect();
     let header = BITMAPINFOHEADER {
         biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,

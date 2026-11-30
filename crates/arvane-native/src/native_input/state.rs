@@ -9,7 +9,7 @@ use kivact_types::cell::LocalMailbox;
 
 use kivact_types::{Environment, PointerSettings};
 
-// xtask-allow(state): record: per-window facts the subclass shares with the runner, one writer each: ime and text by the IME port, scale by the scale-change paths, reduced_motion, mouse and locale by the settings and focus messages, subclass_installed by the subclass install and remove, contacts by the pointer messages
+// xtask-allow(state): record: per-window facts the subclass shares with the runner, one writer each: ime and text by the IME port, scale by the scale-change paths, reduced_motion, mouse, locale and theme by the settings and focus messages, subclass_installed by the subclass install and remove, contacts by the pointer messages
 /// What the window's subclass shares with the window and the runner.
 pub(crate) struct NativeInput {
     pub(crate) ime: RefCell<arvane_shell::pipeline::ImeDriver>,
@@ -34,8 +34,13 @@ pub(crate) struct NativeInput {
     pub(crate) mouse: Cell<PointerSettings>,
     /// The system's locale as last read (`system_locale`).
     pub(crate) locale: RefCell<Option<String>>,
-    /// The reduce-motion preference, the mouse settings or the locale
-    /// changed; the change is not announced yet.
+    /// The app color mode as last read from the registry (`theme_hint`).
+    /// winit's own theme lags behind the settings message, so the window
+    /// reports this one.
+    #[cfg(windows)]
+    pub(crate) theme: Cell<kivact_types::ThemeMode>,
+    /// The reduce-motion preference, the mouse settings, the locale or the
+    /// app color mode changed; the change is not announced yet.
     pub(crate) env_changed: LocalMailbox<()>,
     /// Wakes the event loop when the subclass noted something to deliver
     /// outside a window event (a settings change, the file drag position).
@@ -84,6 +89,8 @@ impl NativeInput {
             reduced_motion: Cell::new(environment.reduced_motion),
             mouse: Cell::new(environment.pointer),
             locale: RefCell::new(environment.locale),
+            #[cfg(windows)]
+            theme: Cell::new(environment.theme_hint),
             env_changed: LocalMailbox::new(),
             #[cfg(windows)]
             waker,

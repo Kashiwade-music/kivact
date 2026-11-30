@@ -87,7 +87,7 @@ fn dispatch(state: &Rc<State>, hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
     match message {
         windows_sys::Win32::UI::WindowsAndMessaging::WM_SETTINGCHANGE
         | windows_sys::Win32::UI::WindowsAndMessaging::WM_THEMECHANGED => {
-            let environment = super::window::environment(state);
+            let environment = super::window::settings_environment(state);
             let changed = *state.environment.borrow() != environment;
             state.environment.replace(environment);
             if changed {
@@ -247,7 +247,9 @@ fn window_message(state: &Rc<State>, hwnd: HWND, message: u32, w: WPARAM, l: LPA
         WM_SETFOCUS | WM_KILLFOCUS => {
             let focused = message == WM_SETFOCUS;
             if focused {
-                let environment = super::window::environment(state);
+                // A child window gets no WM_SETTINGCHANGE broadcast: the app color mode is read
+                // again when it takes the focus.
+                let environment = super::window::settings_environment(state);
                 let changed = *state.environment.borrow() != environment;
                 state.environment.replace(environment);
                 if changed {

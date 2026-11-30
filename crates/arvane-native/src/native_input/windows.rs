@@ -36,8 +36,10 @@
 //! time and distance (`GetDoubleClickTime`, `SM_CXDOUBLECLK` /
 //! `SM_CYDOUBLECLK`), the lines and characters a wheel notch scrolls
 //! (`SPI_GETWHEELSCROLLLINES`, `SPI_GETWHEELSCROLLCHARS`), the animation
-//! effects setting (`SPI_GETCLIENTAREAANIMATION`, reduced motion) and the
-//! locale; when one changed, it notes the change and wakes the loop.
+//! effects setting (`SPI_GETCLIENTAREAANIMATION`, reduced motion), the
+//! locale and the app color mode (`theme_hint`, from the registry: winit's
+//! own theme lags behind this message); when one changed, it notes the
+//! change and wakes the loop.
 //!
 //! With the feature `test` only: the registered message `ArvaneDebugDpiChange` (any
 //! process may post it; `wparam` is a DPI) makes the window send itself the
@@ -45,6 +47,10 @@
 //! harness drives the real scale-change path on machines whose monitors
 //! all have one DPI (Windows refuses a `WM_DPICHANGED` from another
 //! process, and changing the display's scale is a system setting).
+//! The registered message `ArvaneDebugTheme` (`wparam` 1 for light, 2 for
+//! dark, 0 for the registry's value again) sets the color mode that
+//! `theme_hint` reports, so a test changes the theme without writing the
+//! registry.
 #![allow(
     unsafe_code,
     reason = "a window subclass and the IME's request buffers are Win32 FFI; \
@@ -78,6 +84,8 @@ use winit::window::Window;
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 
+#[cfg(feature = "test")]
+use std::sync::atomic::{AtomicU8, Ordering};
 #[cfg(feature = "test")]
 use windows_sys::Win32::Foundation::RECT;
 #[cfg(feature = "test")]
@@ -240,14 +248,7 @@ unsafe extern "system" fn subclass(
             }
         }
         WM_SETTINGCHANGE => {
-            let mouse = pointer_settings(input.scale.get());
-            let mut changed = input.mouse.replace(mouse) != mouse;
-            if let Some(reduce) = reduced_motion() {
-                changed |= input.reduced_motion.replace(reduce) != reduce;
-            }
-            let locale = super::locale::system_locale();
-            changed |= input.locale.replace(locale.clone()) != locale;
-            if changed {
+            if read_settings(input) {
                 input.env_changed.put(());
                 input.wake(WakeReasons::ENVIRONMENT);
             }
@@ -255,6 +256,11 @@ unsafe extern "system" fn subclass(
         #[cfg(feature = "test")]
         _ if message == debug_dpi_message() => {
             debug_dpi_change(hwnd, wparam);
+            return 0;
+        }
+        #[cfg(feature = "test")]
+        _ if message == debug_theme_message() => {
+            DEBUG_THEME.store(u8::try_from(wparam).unwrap_or(0), Ordering::Relaxed);
             return 0;
         }
         WM_NCDESTROY
@@ -275,6 +281,21 @@ unsafe extern "system" fn subclass(
     // SAFETY: forwards the message down the chain, as every subclass
     // procedure must.
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+}
+
+/// Read the system's settings again into `input` (`WM_SETTINGCHANGE`);
+/// whether one of them changed.
+fn read_settings(input: &NativeInput) -> bool {
+    let mouse = pointer_settings(input.scale.get());
+    let mut changed = input.mouse.replace(mouse) != mouse;
+    if let Some(reduce) = reduced_motion() {
+        changed |= input.reduced_motion.replace(reduce) != reduce;
+    }
+    let locale = super::locale::system_locale();
+    changed |= input.locale.replace(locale.clone()) != locale;
+    let theme = theme_hint();
+    changed |= input.theme.replace(theme) != theme;
+    changed
 }
 
 /// The extra info of a mouse message Windows synthesized from a touch or
@@ -536,18 +557,46 @@ fn char_position(hwnd: HWND, text: &ShellImeText, scale: f64, lparam: LPARAM) ->
     true
 }
 
-/// The id of the registered message `ArvaneDebugDpiChange` (`u32::MAX`,
+/// The id of the registered message `name`, registered once (`u32::MAX`,
 /// which no message has, when it cannot be registered).
 #[cfg(feature = "test")]
-fn debug_dpi_message() -> u32 {
-    static ID: kivact_types::cell::SharedDeferred<u32> = kivact_types::cell::SharedDeferred::new();
-    *ID.get_or_init(|| {
-        let name: Vec<u16> = "ArvaneDebugDpiChange".encode_utf16().chain([0]).collect();
+fn registered_message(id: &kivact_types::cell::SharedDeferred<u32>, name: &str) -> u32 {
+    *id.get_or_init(|| {
+        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
         // SAFETY: `name` is a NUL-terminated UTF-16 string that outlives
         // the call.
         let id = unsafe { RegisterWindowMessageW(name.as_ptr()) };
         if id == 0 { u32::MAX } else { id }
     })
+}
+
+/// The id of the registered message `ArvaneDebugDpiChange`.
+#[cfg(feature = "test")]
+fn debug_dpi_message() -> u32 {
+    static ID: kivact_types::cell::SharedDeferred<u32> = kivact_types::cell::SharedDeferred::new();
+    registered_message(&ID, "ArvaneDebugDpiChange")
+}
+
+/// The id of the registered message `ArvaneDebugTheme`.
+#[cfg(feature = "test")]
+fn debug_theme_message() -> u32 {
+    static ID: kivact_types::cell::SharedDeferred<u32> = kivact_types::cell::SharedDeferred::new();
+    registered_message(&ID, "ArvaneDebugTheme")
+}
+
+/// The color mode the `ArvaneDebugTheme` hook set: 0 the registry's, 1
+/// light, 2 dark.
+#[cfg(feature = "test")]
+static DEBUG_THEME: AtomicU8 = AtomicU8::new(0);
+
+/// The color mode the test hook set, if any.
+#[cfg(feature = "test")]
+fn debug_theme() -> Option<kivact_types::ThemeMode> {
+    match DEBUG_THEME.load(Ordering::Relaxed) {
+        1 => Some(kivact_types::ThemeMode::Light),
+        2 => Some(kivact_types::ThemeMode::Dark),
+        _ => None,
+    }
 }
 
 /// Send `hwnd` the `WM_DPICHANGED` of a move to a monitor of `dpi`
@@ -647,9 +696,12 @@ pub(crate) fn pointer_settings(scale: f64) -> kivact_types::PointerSettings {
 }
 
 /// Read the documented per-user app color mode; missing settings use light.
-#[cfg(feature = "embed")]
 pub(crate) fn theme_hint() -> kivact_types::ThemeMode {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    #[cfg(feature = "test")]
+    if let Some(theme) = debug_theme() {
+        return theme;
+    }
     let key = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
         .encode_utf16()
         .chain(std::iter::once(0))
