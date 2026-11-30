@@ -37,8 +37,10 @@ pub(super) fn environment(state: &State) -> kivact_types::Environment {
         state.input.theme.get(),
     )
 }
-/// The environment after a settings message: the app color mode is read
-/// again first, as the winit port's subclass does at `WM_SETTINGCHANGE`.
+/// The environment with the app color mode read again first: after a
+/// settings message, as the winit port's subclass does at `WM_SETTINGCHANGE`,
+/// and when the child takes the focus, since Windows broadcasts settings
+/// changes to top-level windows only.
 pub(super) fn settings_environment(state: &State) -> kivact_types::Environment {
     state.input.theme.set(crate::native_input::theme_hint());
     environment(state)
