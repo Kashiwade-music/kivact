@@ -64,7 +64,9 @@ impl Screen {
         s
     }
 
-    /// Settle: run turns and wait (real time, ≤ 5 s) for blocking jobs.
+    /// Settle: run turns and wait (real time, ≤ 5 s) for blocking jobs and
+    /// for images loading in the background
+    /// ([`RenderOptions::background_assets`]).
     pub fn run_until_idle(&self) {
         self.app.run_until_idle(self.window);
     }
@@ -220,11 +222,18 @@ impl TestApp {
         }
     }
 
-    /// Settle: run turns and wait (real time, ≤ 5 s) for blocking jobs.
+    /// Whether work on another thread is still to come back: a blocking job
+    /// or an image.
+    fn waits(&self) -> bool {
+        self.inspect().outstanding_blocking() > 0 || self.host.borrow().assets_loading()
+    }
+
+    /// Settle: run turns and wait (real time, ≤ 5 s) for the work of other
+    /// threads.
     pub(super) fn run_until_idle(&self, window: WindowId) {
         self.pump(window);
         let start = Instant::now();
-        while self.inspect().outstanding_blocking() > 0 || self.inspect().pending() {
+        while self.waits() || self.inspect().pending() {
             if start.elapsed() > FIND_TIMEOUT {
                 break;
             }

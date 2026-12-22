@@ -1,5 +1,6 @@
 //! Role: Real-window worker completion and font registration scene regressions.
-//! Public Screen fixes assets to inline execution and App fonts to startup.
+//! Public Screen waits for its assets whenever it settles and fixes App fonts
+//! to startup.
 //! These cases use the same AppClient and production test host directly,
 //! with existing normal host operations, to exercise later resource changes.
 use kivact_core::__test::LaunchPolicy;

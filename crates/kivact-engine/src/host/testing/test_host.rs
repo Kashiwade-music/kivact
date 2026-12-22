@@ -511,6 +511,15 @@ impl ArvaneTestHost {
         matches!(self.outcome, StepOutcome::Idle { .. }) && self.probe.woken()
     }
 
+    /// Whether the asset store's worker thread still loads or rasterizes an
+    /// image (never with `TestHostOptions::inline_assets`).
+    pub fn assets_loading(&self) -> bool {
+        match &*self.host.borrow() {
+            Launch::Running(host) => host.app.borrow().assets.borrow().is_loading(),
+            _ => false,
+        }
+    }
+
     /// What the shell does on a wake or a reached deadline: frame ticks due
     /// at the virtual time, the asset store's results and the client's
     /// turn.

@@ -20,10 +20,11 @@
 //! - Settling: `render` mounts the root and settles. A settle runs turns
 //!   while the host has something due, a worker woke it or the core has
 //!   work (a requested turn, a ready task, an effect), then waits in real
-//!   time, at most 5 s, for blocking jobs (a worker's wake unparks the test
-//!   thread). [`Screen::advance`] sets the clock to each next deadline and
-//!   settles; [`Screen::wait_for`] and the `find_by_*` queries step virtual
-//!   time one display frame at a time (5 s by default).
+//!   time, at most 5 s, for blocking jobs and, with
+//!   [`RenderOptions::background_assets`], for images (a worker's wake
+//!   unparks the test thread). [`Screen::advance`] sets the clock to each
+//!   next deadline and settles; [`Screen::wait_for`] and the `find_by_*`
+//!   queries step virtual time one display frame at a time (5 s by default).
 //! - Drawing: every settle draws requested frames and then publishes the
 //!   accessibility tree, following the production redraw path.
 //! - Options: [`RenderOptions`] defaults to 800 × 600 at scale 1, the
