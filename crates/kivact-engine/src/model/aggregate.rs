@@ -92,6 +92,9 @@ pub(crate) struct Model {
     pub(crate) reported_states: std::collections::HashMap<NodeId, kivact_types::StateSet>,
     pub(crate) presence: super::presence::state::Presences,
     pub(crate) assets: Rc<RefCell<crate::lower::assets::ArvaneAssets>>,
+    /// The shared store's finished work this window has taken in
+    /// (`Model::poll_assets`).
+    pub(crate) assets_seen: crate::lower::assets::Finished,
     /// What the DevTools records, shared by every model and the host.
     pub(crate) log: EngineLog,
     pub(crate) paint: PaintState,
@@ -149,6 +152,7 @@ impl Model {
             reported_states: std::collections::HashMap::new(),
             presence: super::presence::state::Presences::default(),
             assets: Rc::clone(&shared.assets),
+            assets_seen: shared.assets.borrow().finished(),
             log: shared.log.clone(),
             paint: PaintState::new(),
             a11y: A11yState::default(),

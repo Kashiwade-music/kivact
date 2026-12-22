@@ -238,6 +238,22 @@ impl Entry {
         }
     }
 
+    /// Whether a job for this entry is still to land: its load, its reload,
+    /// its check for a change or a raster.
+    pub(crate) fn in_flight(&self) -> bool {
+        let state = match &self.state {
+            State::Pending => true,
+            State::Raster { residency, .. } => matches!(residency, Residency::Reloading),
+            State::Vector { .. } => false,
+            State::Failed { recheck, .. } => matches!(recheck, Recheck::Checking { .. }),
+        };
+        state
+            || self
+                .variants
+                .values()
+                .any(|v| matches!(v, Variant::Pending { .. }))
+    }
+
     /// Whether the entry holds only its metadata (no pixels, no variants,
     /// nothing in flight), so removing it loses no work but the load.
     pub(crate) fn is_idle(&self) -> bool {

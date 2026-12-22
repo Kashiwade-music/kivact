@@ -43,12 +43,22 @@ use arvane_asset::{AnimationInfo, AssetStore, ImageState, PixelSize, Region, loa
 use arvane_text::FamilyChoice;
 use kivact_types::{Asset, ComputedTextStyle, NodeId, PlatformResult, Rgba, Size};
 
+/// The store's finished work: how often an image or a raster changed, and
+/// how often an asset failed. The windows of an App share one store, so each
+/// window keeps what it has taken in ([`ArvaneAssets::poll`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Finished {
+    changed: kivact_types::cell::Generation,
+    failed: kivact_types::cell::Generation,
+}
+
 /// UI-thread resource owner with image and font diagnostic deduplication.
 /// Owner keys are supplied by the caller; this manager never traverses a tree.
 pub(crate) struct ArvaneAssets {
     fonts: kivact_types::cell::Generation,
     store: AssetStore,
     revision: kivact_types::cell::Generation,
+    finished: Finished,
     /// Families of the registered font files, in registration order (for
     /// the missing-family diagnostic).
     registered: Vec<String>,
@@ -68,6 +78,7 @@ impl ArvaneAssets {
             fonts: kivact_types::cell::Generation::default(),
             store,
             revision: kivact_types::cell::Generation::new(),
+            finished: Finished::default(),
             registered: Vec::new(),
             reported_images: kivact_types::cell::ReportOnceSet::new(),
             reported_families: kivact_types::cell::ReportOnceSet::new(),
@@ -81,6 +92,11 @@ impl ArvaneAssets {
 
     pub(crate) fn revision(&self) -> kivact_types::cell::Generation {
         self.revision
+    }
+
+    /// The work finished so far: where a new window starts.
+    pub(crate) fn finished(&self) -> Finished {
+        self.finished
     }
 
     fn changed(&mut self) {
@@ -99,6 +115,12 @@ impl ArvaneAssets {
         self.store.release_caches();
         self.registered.shrink_to_fit();
         self.pending.shrink_to_fit();
+    }
+
+    /// Whether the store's worker still has work to finish.
+    #[cfg(feature = "testing")]
+    pub(crate) fn is_loading(&self) -> bool {
+        self.store.is_loading()
     }
 
     /// Consume the store's failure queue without touching evictions or reports.
@@ -192,17 +214,28 @@ impl ArvaneAssets {
     }
 
     /// Applies the store's finished work: whether anything changed, and
-    /// whether any asset failed since (the image nodes are checked then;
-    /// the store names failures by its cache keys, which a relative path's
-    /// prop does not equal).
-    pub(crate) fn poll(&mut self) -> (bool, bool) {
-        let changed = self.store.poll();
+    /// whether any asset failed since the window that had taken in `seen`
+    /// asked last (the image nodes are checked then; the store names
+    /// failures by its cache keys, which a relative path's prop does not
+    /// equal). `seen` is brought up to date. The store gives its work out
+    /// once, to the window that asks first; the others learn of it here.
+    pub(crate) fn poll(&mut self, seen: &mut Finished) -> (bool, bool) {
+        let before = self.finished;
+        if self.store.poll() {
+            self.finished.changed.next();
+        }
         self.store.take_evicted();
-        let failed = !self.store.take_failures().is_empty();
-        if changed || failed {
+        if !self.store.take_failures().is_empty() {
+            self.finished.failed.next();
+        }
+        if self.finished != before {
             self.changed();
         }
-        (changed, failed)
+        let last = std::mem::replace(seen, self.finished);
+        (
+            last.changed != self.finished.changed,
+            last.failed != self.finished.failed,
+        )
     }
 
     /// The report for `Image` node `id` showing `asset` (the source in the

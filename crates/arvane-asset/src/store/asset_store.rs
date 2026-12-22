@@ -325,6 +325,12 @@ impl AssetStore {
         }
     }
 
+    /// Whether a job is still to land (a test waits for it). Always false
+    /// for an inline store.
+    pub fn is_loading(&self) -> bool {
+        self.entries.values().any(Entry::in_flight)
+    }
+
     /// Failures since the last call, each once: the asset and its error.
     pub fn take_failures(&mut self) -> Vec<(Asset, AssetError)> {
         std::mem::take(&mut self.failures)
@@ -578,8 +584,11 @@ impl AssetStore {
 
     /// Stores an SVG raster that landed, stamped with the last request for
     /// it. A raster no longer asked for (not in the current or the previous
-    /// frame) is dropped when the asset has another ready raster to fall
-    /// back on. Returns whether it was stored.
+    /// frame, while a size asked for later is still to land) is dropped
+    /// when the asset has another ready raster to fall back on. The last
+    /// size asked for is always kept: a host that keeps its drawings asks
+    /// once, and the frames of its other windows count too. Returns whether
+    /// it was stored.
     fn land_raster(&mut self, asset: &Asset, key: VariantKey, bitmap: Pixels) -> bool {
         let Some(entry) = self.entries.get(asset) else {
             return false;
@@ -593,7 +602,13 @@ impl AssetStore {
             .iter()
             .any(|(k, v)| *k != key && k.tint.is_none() && matches!(v, Variant::Ready { .. }));
         let requested = requested.unwrap_or_else(|| self.stamp());
-        if !self.protected(requested) && fallback {
+        let superseded = self.entries.get(asset).is_some_and(|entry| {
+            entry
+                .variants
+                .values()
+                .any(|v| matches!(v, Variant::Pending { requested: later } if *later > requested))
+        });
+        if superseded && fallback && !self.protected(requested) {
             if let Some(entry) = self.entries.get_mut(asset) {
                 entry.variants.remove(&key);
             }

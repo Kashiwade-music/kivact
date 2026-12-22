@@ -127,3 +127,36 @@ fn the_worker_decodes_png_jpeg_and_svg_by_their_content() {
     assert!(b.abs_diff(a) <= 1, "premultiplied blue equals alpha");
     assert!(a.abs_diff(128) <= 1, "half transparent: {a}");
 }
+
+#[test]
+fn the_last_size_asked_for_lands_whatever_frames_began_meanwhile() {
+    let (mut store, woken) = store();
+    let svg = Asset::Static(SVG);
+    let at = |width: u32| PixelSize {
+        width,
+        height: width / 2,
+    };
+    store.begin_frame();
+    pixels(&mut store, &woken, &svg, 4, 2);
+    // Two sizes in turn, as while the scale changes. Until they are ready
+    // the raster at hand is drawn, and a host that keeps its drawings does
+    // not ask again. Its other windows begin frames too.
+    for width in [8, 16] {
+        store.begin_frame();
+        let shown = store.pixels(&svg, at(width), None, 0).expect("a raster");
+        assert_eq!(shown.width(), 4);
+    }
+    for _ in 0..3 {
+        store.begin_frame();
+    }
+    let mut changed = false;
+    while store.is_loading() {
+        woken
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the store's worker wakes the host");
+        changed |= store.poll();
+    }
+    assert!(changed, "the host is told to draw again");
+    let sharp = store.pixels(&svg, at(16), None, 0).expect("a raster");
+    assert_eq!(sharp.width(), 16);
+}

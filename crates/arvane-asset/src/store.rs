@@ -38,8 +38,9 @@
 //!   new SVG raster of an asset is pending, it returns that asset's most
 //!   recent raster (scaled by the host), never an empty frame. A raster
 //!   that lands is stamped with the frame its request was last made in, so
-//!   a size no longer asked for is evictable at once (and dropped when the
-//!   asset has another raster to fall back on).
+//!   a size no longer asked for is evictable at once (and dropped when a
+//!   size asked for later is still pending and the asset has another raster
+//!   to fall back on). The last size asked for always lands.
 //! - Results of jobs for entries evicted or replaced meanwhile are dropped
 //!   (each entry has a generation).
 //! - Thread: the store lives on its host's UI thread. Tints are computed

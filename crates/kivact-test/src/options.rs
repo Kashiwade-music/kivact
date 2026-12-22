@@ -53,6 +53,7 @@ pub struct RenderOptions {
     frame_period_ns: u64,
     single_window: bool,
     foreign_windows: bool,
+    background_assets: bool,
     restored_state: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
@@ -72,6 +73,7 @@ impl Default for RenderOptions {
             frame_period_ns: kivact_types::defaults::FRAME_PERIOD_NS,
             single_window: false,
             foreign_windows: false,
+            background_assets: false,
             restored_state: Default::default(),
         }
     }
@@ -190,6 +192,14 @@ impl RenderOptions {
         self.foreign_windows = true;
         self
     }
+    /// Load and rasterize images on the asset worker thread, as a running
+    /// App does: a frame can be drawn before its images are ready, and each
+    /// window draws again once they are. Settling waits for them (real time,
+    /// at most 5 s). Without it images are ready at once.
+    pub fn background_assets(mut self) -> Self {
+        self.background_assets = true;
+        self
+    }
     /// Start the DevTools agent for this test App.
     #[cfg(feature = "devtools")]
     pub fn devtools(mut self) -> Self {
@@ -242,7 +252,7 @@ impl RenderOptions {
             },
             reduced_motion: self.reduced_motion,
             locale: self.host_locale,
-            inline_assets: true,
+            inline_assets: !self.background_assets,
             gpu: match self.gpu {
                 TestGpu::Off => kivact_engine::testing::GpuMode::Off,
                 TestGpu::AtLaunch | TestGpu::OnDemand => kivact_engine::testing::GpuMode::Required,
@@ -277,6 +287,7 @@ impl std::fmt::Debug for RenderOptions {
             .field("gpu", &self.gpu)
             .field("frame_period_ns", &self.frame_period_ns)
             .field("foreign_windows", &self.foreign_windows)
+            .field("background_assets", &self.background_assets)
             .finish_non_exhaustive()
     }
 }

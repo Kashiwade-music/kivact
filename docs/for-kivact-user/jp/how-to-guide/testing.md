@@ -410,6 +410,8 @@ mod tests {
 
 `RenderOptions` は builder です。大きさは `.window_size(width, height)`、倍率は `.scale(value)`、テーマは `.theme(theme)`、言語と文言は `.locale(locale)` と `.messages(messages)` で指定します。システムの設定には `.host_locale(tag)`、`.dark()`、`.reduced_motion()`、フォントには `.fonts(...)`、描画には `.gpu()`、写しには `.mirror(MirrorMode)` を使います。`.frame_period_ns(u64)` はディスプレイの更新間隔（既定は 60 Hz）、`.title(...)` は写しのウィンドウ名です。公開 field の struct literal で組み立てる必要はありません。
 
+テストでは、画像とアイコンは最初からそろっています。動いているアプリは別のスレッドで読み込むので、最初のフレームには画像がまだ無いことがあり、用意ができるとウィンドウごとに描き直します。この経路をテストするには `.background_assets()` を指定します。その場合、テストは処理が落ち着くのを待つたびに、画像も（実時間で最大 5 秒）待ちます。
+
 画面が動いている間は、テストがシステムの役を演じられます: `resize`・`set_scale`・`set_dark`・`set_reduced_motion`・`set_host_locale`・`set_safe_area`・`set_window_focused`・`suspend` と `resume`・`memory_warning`・`lose_surface` と `restore_surface`・`request_close`。プラットフォームのサービスもスクリプト化されています: `clipboard` と `set_clipboard`・`respond_file_dialog`・`respond_files_dialog`・`opened_paths`・`revealed_paths`・`fail_next_platform_request`。[プラットフォームのサービスを使う](platform-services.md) を参照してください。
 
 文字は、既定では**同梱フォント**（Tuffy）で組まれるので、レイアウトと画素はどのマシンでも同じになります。このフォントには日本語などの CJK の字形がありません。そのような文字はどのマシンでも同じ幅を取りますが、空の四角として描かれます。実際の字形でテストするには、同梱するフォントのファイルを使い、`RenderOptions::with_theme(theme.with_fonts([font_bytes]))` でテストを始めるか、`.fonts(TestFonts::System)` でマシンのフォントを使います（その場合、レイアウトはマシンに依存します）。

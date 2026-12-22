@@ -473,6 +473,11 @@ Fields of `RenderOptions`: `width`, `height`, `scale`, `theme`, `locale`,
 dark theme), `reduced_motion`, `fonts`, `window`, `gpu`, `frame_period_ns`
 (the display's refresh interval; default 60 Hz) and `title`.
 
+A test has every image and icon at once. A running App loads them on another
+thread, so its first frame can be drawn without them, and each window draws
+again when they are ready. Set `.background_assets()` to test that path; the
+test then waits for the images (in real time, up to 5 s) whenever it settles.
+
 While the screen runs, the test can play the part of the system:
 `resize`, `set_scale`, `set_dark`, `set_reduced_motion`, `set_host_locale`,
 `set_safe_area`, `set_window_focused`, `suspend` and `resume`, `memory_warning`,

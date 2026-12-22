@@ -371,13 +371,14 @@ impl Model {
         settled
     }
 
-    /// Apply the asset store's finished work: measure again the images
+    /// Take in the asset store's finished work since this window's last call
+    /// (the store is shared by every window): measure again the images
     /// whose natural size changed and draw every node again (a raster at a
     /// new size may have landed, and a kept drawing made before it shows
     /// nothing), report failures. Laying out is left to the next
     /// [`Model::settle`].
     pub(crate) fn poll_assets(&mut self) {
-        let (changed, failed) = self.assets.borrow_mut().poll();
+        let (changed, failed) = self.assets.borrow_mut().poll(&mut self.assets_seen);
         if !changed && !failed {
             return;
         }

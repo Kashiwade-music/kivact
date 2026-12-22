@@ -14,3 +14,4 @@ mod real_window;
 mod scene_cache;
 mod support;
 mod window;
+mod window_assets;
