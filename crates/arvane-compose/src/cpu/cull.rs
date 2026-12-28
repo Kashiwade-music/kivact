@@ -51,7 +51,7 @@ mod tests {
     //! Role: Tests of which commands of a chunk a raster culls.
 
     use arvane_protocol::{Group, PixelRect, RasterPaint, RenderCmd, RenderScene};
-    use arvane_render::CpuRaster;
+    use arvane_render::{Canvas, CpuRaster};
     use kivact_types::geometry::{Point, Rect};
     use kivact_types::pixel::BlendMode;
     use kivact_types::shaped::{FontSource, Glyph, GlyphRun, GlyphRunSnapshot};
@@ -194,9 +194,11 @@ mod tests {
             .frame(|raster| {
                 raster.raster(
                     scene,
-                    Point::new(0.0, 0.0),
-                    1.0,
-                    SIZE,
+                    Canvas {
+                        origin: Point::new(0.0, 0.0),
+                        scale: 1.0,
+                        size: SIZE,
+                    },
                     Some(REGION),
                     &mut out,
                     keep,

@@ -705,7 +705,7 @@ mod tests {
             saved_state: Rc::new(RefCell::new(BTreeMap::new())),
             responders: RefCell::new(Vec::new()),
             now: Clock::default(),
-            capabilities: options.capabilities.clone(),
+            capabilities: options.capabilities,
             clipboard: RefCell::new(String::new()),
             dialogs: RefCell::new(VecDeque::new()),
             opened: RefCell::new(Vec::new()),

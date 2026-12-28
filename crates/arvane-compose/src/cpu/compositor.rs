@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use arvane_protocol::{
     Composition, CpuFrame, ExportMode, FrameReport, LayerFilter, LayerKey, PixelRect, RenderScene,
 };
-use arvane_render::{CpuFrameRaster, CpuRaster, RenderError};
+use arvane_render::{Canvas, CpuFrameRaster, CpuRaster, RenderError};
 use kivact_types::Composite;
 use kivact_types::export::{ExportFrame, ExportedFrame, FrameStats};
 use kivact_types::gpu::ExternalFrame;
@@ -352,15 +352,19 @@ fn raster_chunk(
     counts: &mut Counts,
 ) -> Result<(), RenderError> {
     let (w, h) = task.size;
-    let size = (
-        u16::try_from(w).map_err(|_| RenderError::InvalidSize)?,
-        u16::try_from(h).map_err(|_| RenderError::InvalidSize)?,
-    );
+    let canvas = Canvas {
+        origin: task.origin,
+        scale: task.scale,
+        size: (
+            u16::try_from(w).map_err(|_| RenderError::InvalidSize)?,
+            u16::try_from(h).map_err(|_| RenderError::InvalidSize)?,
+        ),
+    };
     let scene: &RenderScene = &task.scene;
     counts.chunks += 1;
     if let Redraw::Fresh(parts) = &task.redraw {
         let mut px = Pixmap::new(w, h);
-        raster_rects(raster, task, parts, size, &mut px, counts)?;
+        raster_rects(raster, task, parts, canvas, &mut px, counts)?;
         chunks.insert(task.key, px);
         return Ok(());
     }
@@ -368,7 +372,7 @@ fn raster_chunk(
         && let Some(mut px) = chunks.remove(&task.key)
         && px.size() == task.size
     {
-        raster_rects(raster, task, rects, size, &mut px, counts)?;
+        raster_rects(raster, task, rects, canvas, &mut px, counts)?;
         chunks.insert(task.key, px);
         return Ok(());
     }
@@ -380,15 +384,7 @@ fn raster_chunk(
         height: h,
     };
     let keep = keep_mask(scene, &task.index, whole);
-    raster.raster(
-        scene,
-        task.origin,
-        task.scale,
-        size,
-        None,
-        &mut px.data,
-        Some(keep.as_slice()),
-    )?;
+    raster.raster(scene, canvas, None, &mut px.data, Some(keep.as_slice()))?;
     counts.pixels += u64::from(w) * u64::from(h);
     chunks.insert(task.key, px);
     Ok(())
@@ -399,7 +395,7 @@ fn raster_rects(
     raster: &mut CpuFrameRaster<'_>,
     task: &ChunkTask<'_>,
     rects: &[PixelRect],
-    size: (u16, u16),
+    canvas: Canvas,
     px: &mut Pixmap,
     counts: &mut Counts,
 ) -> Result<(), RenderError> {
@@ -420,7 +416,7 @@ fn raster_rects(
         .zip(&masks)
         .map(|(r, m)| (*r, m.as_slice()))
         .collect();
-    raster.raster_parts(scene, task.origin, task.scale, size, &parts, &mut px.data)?;
+    raster.raster_parts(scene, canvas, &parts, &mut px.data)?;
     counts.pixels += rects.iter().map(area).sum::<u64>();
     Ok(())
 }

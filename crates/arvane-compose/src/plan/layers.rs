@@ -386,21 +386,15 @@ impl<'a> Builder<'a> {
         to_win: Matrix4,
         clips: &'a [Outline],
     ) -> Result<(), PlanError> {
-        let Dest {
-            target: t,
-            to: to_t,
-            size: tsize,
-            cover,
-        } = dest;
         let layer = self.layer(index)?;
         if layer.plane == Plane::Preserve3d {
             return self.emit_context(index, dest, to_win, clips);
         }
-        let Some(geo) = self.geometry(layer, &to_t, tsize) else {
+        let Some(geo) = self.geometry(layer, &dest.to, dest.size) else {
             return Ok(());
         };
         let mark = self.damage.len();
-        let sig = self.signature(index, &to_t, tsize)?;
+        let sig = self.signature(index, &dest.to, dest.size)?;
         let inline = self.inline.contains(&index)
             && inline_candidate(self.comp, index)
             && geo.h.as_affine().is_some();
@@ -409,12 +403,7 @@ impl<'a> Builder<'a> {
                 layer,
                 items: &layer.items,
                 grid: geo.grid(),
-                dest: Dest {
-                    target: t,
-                    to: to_t,
-                    size: tsize,
-                    cover,
-                },
+                dest,
                 to_win,
                 cache_chunks: false,
             };
@@ -422,7 +411,7 @@ impl<'a> Builder<'a> {
         } else {
             let (src, drawn) = self.build_surface(index, layer, &geo, &to_win, sig)?;
             if let Some(drawn) = drawn {
-                self.draw_surface(layer, &to_t, &geo, drawn, src, t, cover);
+                self.draw_surface(layer, &geo, drawn, src, &dest);
             }
         }
         self.expand_effects(layer, &geo, mark, &to_win);
@@ -654,25 +643,23 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    /// Draw the drawn part of a planned surface into its target.
+    /// Draw the drawn part of a planned surface into `dest`.
     pub(super) fn draw_surface(
         &mut self,
         layer: &CompositeLayer,
-        to_t: &Matrix4,
         geo: &Geo,
         drawn: Drawn,
         src: Source<'a>,
-        t: TargetId,
-        cover: Option<ChunkKey>,
+        dest: &Dest,
     ) {
-        let Some((points, map)) = placed(to_t, &geo.ms, drawn) else {
+        let Some((points, map)) = placed(&dest.to, &geo.ms, drawn) else {
             return;
         };
         let polygon = Polygon {
             points: points.iter().map(|p| Point::new(p[0], p[1])).collect(),
         };
         self.ops.push(Op::Draw(DrawOp {
-            target: t,
+            target: dest.target,
             source: src,
             polygon,
             split_edges: Vec::new(),
@@ -681,7 +668,7 @@ impl<'a> Builder<'a> {
             blend: layer.effects.blend,
             composite: layer.effects.composite,
             sampling: Sampling::nearest(geo.nearest),
-            coverage: cover,
+            coverage: dest.cover,
             scissor: Scissor::Off,
         }));
     }
