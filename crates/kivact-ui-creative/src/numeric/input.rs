@@ -5,29 +5,18 @@ use kivact::view::{
     PointerPhase, WheelEvent,
 };
 
-use super::machine;
 use super::types::NumericKind;
 use super::view::NumericView;
-
-fn sane_factor(factor: f64) -> f64 {
-    if factor.is_finite() && factor > 0.0 {
-        factor
-    } else {
-        1.0
-    }
-}
 
 impl NumericView {
     pub(super) fn key(&self, e: KeyEvent) -> Handled {
         let range = self.range;
         let reset = self.reset;
         let mixed = self.mixed;
-        let mode = self.mode;
         let typing = self.typing;
         let scalar = self.scalar;
         let pointer = self.pointer;
         let text_entry = self.text_entry;
-        let text_open = move || matches!(mode.get(), machine::State::Typing);
         let set = move |value: f64| {
             scalar.once(|| scalar.set(value));
         };
@@ -44,7 +33,7 @@ impl NumericView {
                 | Key::End
                 | Key::Backspace
         );
-        if text_open() {
+        if self.is_typing() {
             // The text field runs first. Consume the keys it leaves
             // unhandled at the ends of its text, so that none of them
             // writes the value.
@@ -84,70 +73,31 @@ impl NumericView {
 
     pub(super) fn wheel(&self, e: WheelEvent) -> Handled {
         let mixed = self.mixed;
-        let mode = self.mode;
         let scalar = self.scalar;
         let pointer = self.pointer;
-        let text_open = move || matches!(mode.get(), machine::State::Typing);
 
-        if text_open() || mixed.get() {
+        if self.is_typing() || mixed.get() {
             return Handled::No;
         }
         if pointer.is_active() {
             return Handled::Yes;
         }
-        let delta = if e.delta().y != 0.0 {
-            e.delta().y
-        } else {
-            e.delta().x
-        };
-        if delta == 0.0 {
-            return Handled::No;
-        }
-        // A wheel notch points up (positive y) and increases the value.
-        let signed = -delta;
-        let policy = self.scrub_policy();
-        let notch = policy.wheel_notch;
-        let measured = notch.is_finite() && notch > 0.0;
-        let rest = self.wheel_rest.get();
-        // A reversed scroll starts a new accumulation.
-        let rest = if rest * signed < 0.0 { 0.0 } else { rest };
-        let rest = rest + signed;
-        let notches = if measured {
-            (rest / notch).trunc()
-        } else {
-            signed.signum()
-        };
-        if notches != 0.0 {
-            let used = if measured { notches * notch } else { rest };
-            self.wheel_rest.set(rest - used);
-            let fine = if policy.fine.is_some_and(|key| key.is_held(e.modifiers())) {
-                sane_factor(policy.fine_factor)
-            } else {
-                1.0
-            };
-            scalar.once(|| scalar.step_by(notches * fine));
-        } else {
-            // A sub-notch event writes nothing and reports no edit.
-            self.wheel_rest.set(rest);
-        }
-        Handled::Yes
+        scalar.wheel(&e)
     }
 
     pub(super) fn pointer(&self, e: PointerEvent) -> Handled {
         let kind = self.kind;
         let reset = self.reset;
         let mixed = self.mixed;
-        let mode = self.mode;
         let typing = self.typing;
         let scalar = self.scalar;
         let pointer = self.pointer;
         let text_entry = self.text_entry;
-        let text_open = move || matches!(mode.get(), machine::State::Typing);
         let set = move |value: f64| {
             scalar.once(|| scalar.set(value));
         };
 
-        if text_open() {
+        if self.is_typing() {
             return Handled::Yes;
         }
         if mixed.get() {

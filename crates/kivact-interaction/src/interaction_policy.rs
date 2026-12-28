@@ -30,7 +30,8 @@ impl ModifierKey {
 }
 
 /// How modifier keys scale a value control's scrub, arrow keys and wheel, and
-/// which click resets it. Read by the Creative kit's numeric controls.
+/// which click resets it. Read by [`ScalarApi::relative_drag`](crate::ScalarApi::relative_drag),
+/// [`ScalarApi::wheel`](crate::ScalarApi::wheel) and the Creative kit's numeric controls.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScrubPolicy {
     /// Held for a finer scrub, arrow key or wheel notch (default Ctrl).
@@ -76,10 +77,26 @@ impl ScrubPolicy {
         } else {
             None
         };
-        match selected {
-            Some(factor) if factor.is_finite() && factor > 0.0 => factor,
-            _ => 1.0,
+        selected.map_or(1.0, sane)
+    }
+
+    /// The fine factor when the fine key is held, else 1: for a wheel, which
+    /// ignores the coarse key.
+    pub(crate) fn fine_only(&self, modifiers: Modifiers) -> f64 {
+        if self.fine.is_some_and(|key| key.is_held(modifiers)) {
+            sane(self.fine_factor)
+        } else {
+            1.0
         }
+    }
+}
+
+/// `factor`, or 1 when it is not positive and finite.
+fn sane(factor: f64) -> f64 {
+    if factor.is_finite() && factor > 0.0 {
+        factor
+    } else {
+        1.0
     }
 }
 

@@ -2,7 +2,6 @@
 
 mod builder;
 mod input;
-mod machine;
 mod paint;
 mod scrub;
 mod text;

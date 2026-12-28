@@ -8,7 +8,8 @@ use crate::options_cell::OptionsCell;
 use crate::policy::scalar::ScalarStep;
 use kivact_core::custom::Owner;
 use kivact_core::geometry::Rect;
-use kivact_core::state::{Signal, Value, effect, effect_on, on_cleanup, signal};
+use kivact_core::state::{Signal, Value, Var, effect, effect_on, on_cleanup, signal, var};
+use kivact_core::style::{Theme, use_theme};
 use kivact_core::view::{Handled, NodeRef, node_ref};
 
 /// The edit plumbing one [`ScalarApi`] or both thumbs of a
@@ -21,6 +22,10 @@ pub(crate) struct Shared {
     pub(crate) pointer: Pointer,
     pub(crate) drag: DragApi<Grip>,
     pub(crate) settings: OptionsCell<ScalarOptions>,
+    /// The theme, whose scrub policy scales relative drags and the wheel.
+    pub(crate) theme: Value<Theme>,
+    /// The wheel travel that has not made a whole notch yet, in logical pixels.
+    pub(crate) wheel_rest: Var<f64>,
     /// Whether each thumb has the focus; a drag the focus leaves is canceled.
     thumb_focus: Signal<Vec<Value<bool>>>,
 }
@@ -46,6 +51,8 @@ impl Shared {
             pointer,
             drag,
             settings,
+            theme: use_theme(),
+            wheel_rest: var(0.0),
             thumb_focus,
         }
     }
