@@ -26,7 +26,6 @@ use crate::color::{
 };
 use crate::fonts::mono_family;
 
-// xtask-allow(state): independent: accent and text_entry are copied once from the builder in prepare(); absent means the theme's accent
 /// The state a numeric control hands to its scrub, key and paint handlers.
 pub(super) struct NumericView {
     pub(super) label: Value<String>,

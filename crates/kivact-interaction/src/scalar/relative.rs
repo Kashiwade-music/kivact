@@ -8,8 +8,8 @@ use crate::policy::scalar::ScalarStep;
 use crate::{DragApi, DragCoordinates, DragPhase, DragState, DragUpdate, use_drag};
 use kivact_core::custom::Part;
 use kivact_core::geometry::Point;
-use kivact_core::state::{Callback, IntoValue, Value, Var, callback, var};
-use kivact_core::view::{Handled, HandlerResult, Modifiers, Orientation, WheelEvent};
+use kivact_core::state::{Callback, IntoHandler, IntoValue, Value, Var, var};
+use kivact_core::view::{Handled, Modifiers, Orientation, WheelEvent};
 use kivact_macros::Prop;
 
 /// A press that moves no farther than this, in logical pixels, is a click.
@@ -202,8 +202,8 @@ fn notches(rest: f64, scrolled: f64, notch: f64) -> (f64, f64) {
 impl RelativeDragApi {
     /// Call `f` when a press is released without having moved the value, as a
     /// number field opens its text on a click. Setup only.
-    pub fn on_click<R: HandlerResult>(self, f: impl Fn() -> R + 'static) -> Self {
-        let f = callback(move |()| f());
+    pub fn on_click<M>(self, f: impl IntoHandler<(), M>) -> Self {
+        let f = Callback::from_handler(f.into_handler());
         self.click.update(|click| *click = Some(f));
         self
     }
