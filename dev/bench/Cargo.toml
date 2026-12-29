@@ -17,7 +17,7 @@ latency = ["kivact/test"]
 [dependencies]
 kivact = { path = "../../crates/kivact", default-features = false }
 # Resolves allocation sites for `kv_heap` (build it with line tables, see README).
-backtrace = "=0.3.76"
+backtrace = "0.3.76"
 
 [[bin]]
 name = "kv_latency"

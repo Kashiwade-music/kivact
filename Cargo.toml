@@ -66,13 +66,13 @@ repository = "https://github.com/Kashiwade-music/kivact"
 version = "0.1.0"
 
 [workspace.dependencies]
-accesskit = "=0.25.2"
-accesskit_winit = "=0.34.2"
+accesskit = "0.25.2"
+accesskit_winit = "0.34.2"
 ash = "0.38"
 async-channel = "2.5.0"
 fontique = { version = "0.11.1", default-features = false, features = ["fontconfig-dlopen"] }
-kurbo = "=0.13.1"
-naga = { version = "=29.0.4", default-features = false, features = ["wgsl-in"] }
+kurbo = "0.13.1"
+naga = { version = "29.0.4", default-features = false, features = ["wgsl-in"] }
 parley = { version = "0.11.1" }
 png = "0.18.1"
 pollster = "1.0.2"
@@ -90,7 +90,7 @@ unicode-segmentation = "1.13.3"
 vello_common = { version = "0.2.0", default-features = false }
 vello_cpu = { version = "0.2.0", default-features = false, features = ["std", "text", "u8_pipeline"] }
 vello_hybrid = { version = "0.2.0", default-features = false, features = ["wgpu", "text"] }
-wgpu = { version = "=29.0.4", default-features = false, features = ["std", "wgsl", "parking_lot", "vulkan", "dx12", "metal"] }
+wgpu = { version = "29.0.4", default-features = false, features = ["std", "wgsl", "parking_lot", "vulkan", "dx12", "metal"] }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
