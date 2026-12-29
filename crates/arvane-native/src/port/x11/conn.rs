@@ -259,8 +259,9 @@ impl HasDisplayHandle for Native {
     }
 }
 
-impl Drop for Native {
-    fn drop(&mut self) {
+impl Native {
+    /// Destroy the window unless it is already gone. Later calls do nothing.
+    pub(super) fn destroy(&self) {
         if self.exists.end() {
             // A completed external drop must acknowledge destruction on the
             // server, before another connection can still observe this child.
@@ -269,5 +270,10 @@ impl Drop for Native {
             }
         }
         let _ = self.connection.flush();
+    }
+}
+impl Drop for Native {
+    fn drop(&mut self) {
+        self.destroy();
     }
 }
