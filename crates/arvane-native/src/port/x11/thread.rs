@@ -248,6 +248,9 @@ fn run(
     if closed {
         drop(window);
     } else {
+        // Only the App's state is unsafe to release. The host must not keep a
+        // dead editor in its window, as on Win32.
+        window.native.destroy();
         std::mem::forget(window);
     }
     shared.window_gone();
