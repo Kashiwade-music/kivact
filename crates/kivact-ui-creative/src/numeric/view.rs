@@ -3,10 +3,10 @@
 use kivact::draw::Draw;
 use kivact::geometry::{Point, Rect, Size};
 use kivact::interaction::{
-    DragApi, DragCoordinates, FocusReturn, InlineEditApi, ScalarApi, ScalarRange, ScalarStep,
-    ScrubPolicy, use_drag, use_popup, use_scalar,
+    FocusReturn, InlineEditApi, RelativeDragApi, ScalarApi, ScalarRange, ScrubPolicy,
+    use_inline_edit, use_popup, use_scalar,
 };
-use kivact::state::{IntoValue, MachineHandle, Value, Var, binding, machine, memo, signal, var};
+use kivact::state::{IntoValue, Value, binding, memo, signal};
 use kivact::style::linear_gradient;
 use kivact::style::{Align, Color, Justify, Theme, color, pct, style, use_theme};
 use kivact::view::{
@@ -15,8 +15,8 @@ use kivact::view::{
 };
 use std::rc::Rc;
 
-use super::machine;
 use super::paint::{draw_fader, draw_knob};
+use super::scrub::{Travel, relative_drag};
 use super::text::{
     Formatter, TextParser, builtin_formatter, display_value, editor_formatter, scalar_parser,
 };
@@ -26,13 +26,11 @@ use crate::color::{
 };
 use crate::fonts::mono_family;
 
-// xtask-allow(state): independent: accent, drag_distance and text_entry are copied once from the builder in prepare(); wheel_rest is the sub-step wheel remainder, written only by NumericView::wheel; absent means the theme's accent
 /// The state a numeric control hands to its scrub, key and paint handlers.
 pub(super) struct NumericView {
     pub(super) label: Value<String>,
     pub(super) kind: NumericKind,
     pub(super) range: Value<ScalarRange>,
-    pub(super) step: Value<ScalarStep>,
     pub(super) reset: Value<f64>,
     pub(super) tint: Value<PropertyState>,
     pub(super) label_visible: Value<bool>,
@@ -42,19 +40,15 @@ pub(super) struct NumericView {
     pub(super) mixed: Value<bool>,
     pub(super) value: Value<f64>,
     pub(super) typing: InlineEditApi<()>,
-    pub(super) mode: MachineHandle<machine::Machine>,
     pub(super) scalar: ScalarApi,
-    pub(super) pointer: DragApi<f64>,
+    pub(super) pointer: RelativeDragApi,
     pub(super) reference: NodeRef,
-    pub(super) rect: Value<Option<Rect>>,
     pub(super) parse: TextParser,
     pub(super) shown: Value<String>,
     pub(super) edit_text: Formatter,
     pub(super) mapping: kivact::interaction::ScalarMapping,
-    pub(super) drag_distance: Option<Value<f64>>,
     pub(super) text_entry: bool,
     pub(super) theme: Value<Theme>,
-    pub(super) wheel_rest: Var<f64>,
 }
 
 /// Mount the numeric control `setup` on its `root`: its handlers, its text
@@ -64,7 +58,6 @@ pub(super) fn mount(root: Node, setup: Setup) -> Node {
     let view = Rc::new(view);
     let display = view.display();
     let editor = view.editor();
-    let scrub = NumericView::scrub(&view);
     let paint = view.clone();
     let key = view.clone();
     let wheel = view.clone();
@@ -76,10 +69,7 @@ pub(super) fn mount(root: Node, setup: Setup) -> Node {
         .on_key_default(move |event| key.key(event))
         .on_wheel_default(move |event| wheel.wheel(event))
         .on_pointer_default(move |event| pointer.pointer(event))
-        .part(scrub.source_with({
-            let value = view.value;
-            move || value.get_untracked()
-        }))
+        .part(view.pointer.source())
         .child(display)
         .child(editor);
     let act = move |event| act.action(event);
@@ -114,7 +104,7 @@ fn prepare(root: Node, setup: Setup) -> (Node, NumericView) {
         mixed,
     } = setup;
     let value = state.into_value();
-    let (mode, typing) = mode_and_typing();
+    let typing = use_inline_edit(signal(None));
     let scalar = use_scalar(state, range)
         .mapping(mapping.clone())
         .key_step(step)
@@ -123,12 +113,19 @@ fn prepare(root: Node, setup: Setup) -> (Node, NumericView) {
         Some(observer) => scalar.on_edit(move |phase| observer.call(phase)),
         None => scalar,
     };
-    // A scrub is one edit of the scalar from its press: Escape, the
-    // engine and the disposal of the field end it as a Cancel, with the
-    // value it started from written back first.
-    let pointer = scalar.scrub(use_drag::<f64>(DragCoordinates::Local));
     let reference = node_ref();
-    let rect = reference.rect();
+    let travel = Travel {
+        kind,
+        horizontal,
+        distance: drag_distance,
+        step,
+        rect: reference.rect(),
+    };
+    let pointer = relative_drag(scalar, travel).on_click(move || {
+        if text_entry && matches!(kind, NumericKind::Number | NumericKind::Slider) {
+            typing.edit(());
+        }
+    });
     let parse = scalar_parser(text_parser, timecode);
     let shown_format = format
         .clone()
@@ -139,7 +136,6 @@ fn prepare(root: Node, setup: Setup) -> (Node, NumericView) {
         label,
         kind,
         range,
-        step,
         reset,
         tint,
         label_visible,
@@ -149,38 +145,17 @@ fn prepare(root: Node, setup: Setup) -> (Node, NumericView) {
         mixed,
         value,
         typing,
-        mode,
         scalar,
         pointer,
         reference,
-        rect,
         parse,
         shown,
         edit_text,
         mapping,
-        drag_distance,
         text_entry,
         theme: use_theme(),
-        wheel_rest: var(0.0),
     };
     (root, view)
-}
-
-/// Typing text and scrubbing the value are one mode; the text field follows
-/// the mode's `Typing` state.
-fn mode_and_typing() -> (MachineHandle<machine::Machine>, InlineEditApi<()>) {
-    let mode = machine(machine::State::Idle, || machine::Machine, |_, ()| {});
-    let typing = kivact::interaction::use_inline_edit(binding(
-        move || matches!(mode.get(), machine::State::Typing).then_some(()),
-        move |key: Option<()>| {
-            mode.send(if key.is_some() {
-                machine::Event::BeginText
-            } else {
-                machine::Event::EndText
-            });
-        },
-    ));
-    (mode, typing)
 }
 
 impl NumericView {
@@ -193,13 +168,18 @@ impl NumericView {
             .clone()
     }
 
+    /// Whether the text field is open. Untracked in a handler.
+    pub(super) fn is_typing(&self) -> bool {
+        self.typing.editing().get_untracked().is_some()
+    }
+
     fn display(&self) -> impl IntoView {
         let label = self.label;
         let kind = self.kind;
         let label_visible = self.label_visible;
-        let mode = self.mode;
         let shown = self.shown;
-        let text_open = move || matches!(mode.get(), machine::State::Typing);
+        let typing = self.typing;
+        let text_open = move || typing.editing().get().is_some();
         show(
             move || !text_open(),
             move || {
@@ -242,13 +222,12 @@ impl NumericView {
     }
 
     fn editor(&self) -> impl IntoView {
-        let mode = self.mode;
-        let text_open = move || matches!(mode.get(), machine::State::Typing);
         let label = self.label;
         let mixed = self.mixed;
         let range = self.range;
         let value = self.value;
         let typing = self.typing;
+        let text_open = move || typing.editing().get().is_some();
         let scalar = self.scalar;
         let reference = self.reference;
         let parse = self.parse.clone();

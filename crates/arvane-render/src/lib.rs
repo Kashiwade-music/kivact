@@ -26,6 +26,7 @@
 //! Invariant: renderer types never appear in the public API.
 #![forbid(unsafe_code)]
 
+mod canvas;
 mod convert;
 mod cpu;
 mod derived;
@@ -42,10 +43,11 @@ mod paint;
 mod text;
 mod validate;
 
+pub use canvas::Canvas;
 pub use cpu::{CpuFrameRaster, CpuRaster};
 pub use error::RenderError;
 pub use glyph::{glyph_ink_bounds, glyph_outline};
 #[cfg(feature = "gpu")]
-pub use gpu::{Canvas, GpuFrameRaster, GpuRaster, RASTER_FORMAT};
+pub use gpu::{GpuFrameRaster, GpuRaster, RASTER_FORMAT};
 pub use limits::MAX_SCENE_DEPTH;
 pub use validate::{dimensions, raster_plan};

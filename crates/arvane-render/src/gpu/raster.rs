@@ -5,6 +5,7 @@
 //! frame type in `encode.rs`.
 
 use super::images::{AtlasImage, GpuImage, Images, MAX_ATLAS_PATTERNS};
+use crate::canvas::Canvas;
 use crate::derived::DerivedScope;
 use crate::draw;
 use crate::error::RenderError;
@@ -26,18 +27,6 @@ const GLYPH_PAGES: usize = 64;
 /// The side of a glyph atlas page, in pixels (1 MiB each): a page holds
 /// about a thousand glyphs of body text.
 const GLYPH_PAGE: u32 = 512;
-
-/// Where a scene is drawn: a view of `size` px whose top left corner is the
-/// logical point `origin`, at `scale` device px per logical px.
-#[derive(Clone, Copy, Debug)]
-pub struct Canvas {
-    /// The logical point at the view's top left corner.
-    pub origin: Point,
-    /// Device px per logical px.
-    pub scale: f64,
-    /// The view's size in px.
-    pub size: (u16, u16),
-}
 
 /// The GPU rasterizer: a vello_hybrid renderer and its resources, drawing
 /// on the device a caller gives each call.

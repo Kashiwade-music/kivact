@@ -378,7 +378,7 @@ impl<'a> Builder<'a> {
         }
         let bounds = scene_bounds(&scene)?;
         let hashed = match &scene {
-            Cow::Borrowed(borrowed) => self.hashed(*borrowed),
+            Cow::Borrowed(borrowed) => self.hashed(borrowed),
             Cow::Owned(owned) => Rc::new(hash::scene_hashed(owned)),
         };
         let index: Arc<[Indexed]> = hashed

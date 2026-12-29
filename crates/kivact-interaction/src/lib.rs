@@ -123,7 +123,9 @@ pub use popup::{PopupApi, PopupState, use_popup};
 pub use range_scalar::{RangeScalarApi, RangeThumb, use_range_scalar};
 pub use reorder::Reorder;
 pub use reorder_drag::{ReorderDragApi, ReorderPlace, use_reorder_drag};
-pub use scalar::{ScalarApi, ScalarState, TouchSliderGesture, use_scalar};
+pub use scalar::{
+    RelativeDrag, RelativeDragApi, ScalarApi, ScalarState, TouchSliderGesture, use_scalar,
+};
 pub use select::{SelectApi, use_select};
 pub use sheet_tap::{SheetTapApi, use_sheet_tap};
 pub use space_pan::{SpacePanApi, use_space_pan};

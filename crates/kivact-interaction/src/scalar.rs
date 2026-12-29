@@ -4,8 +4,9 @@
 //! step, the key step and assistive technology all write through the
 //! caller's binding. A slider attaches [`ScalarApi::thumb`] and
 //! [`ScalarApi::track`]; a number field attaches [`ScalarApi::input`] to its text
-//! field; a canvas declares the thumb as a region and maps the pointer itself
-//! with [`ScalarApi::scrub`]. A [`ScalarMapping`](crate::ScalarMapping) maps the
+//! field; a dial attaches [`ScalarApi::relative_drag`] and calls
+//! [`ScalarApi::wheel`]; a canvas declares the thumb as a region and maps the
+//! pointer itself with [`ScalarApi::scrub`]. A [`ScalarMapping`](crate::ScalarMapping) maps the
 //! value to the position the pointer and the drawing follow; key steps are in
 //! value units or, with [`ScalarStep::Position`](crate::ScalarStep::Position), in
 //! travel. The slider's thumb and the spin button share this
@@ -55,6 +56,7 @@ mod edit_state;
 mod handle;
 mod ops;
 mod range;
+mod relative;
 mod touch;
 mod touch_data;
 mod touch_machine;
@@ -68,5 +70,6 @@ pub use handle::{ScalarApi, use_scalar};
 pub(crate) use ops::ScalarOps;
 
 pub(crate) use range::{follow_range, follow_ranges};
+pub use relative::{RelativeDrag, RelativeDragApi};
 pub use touch::TouchSliderGesture;
 pub(crate) use track::Grip;

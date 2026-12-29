@@ -10,6 +10,7 @@
 //! CPU rasters are short-lived. The atlas is revisited only once vello_cpu
 //! exposes the atlas page size.
 
+use crate::canvas::Canvas;
 use crate::derived::{Derived, DerivedScope};
 use crate::draw::{self, GlyphRun};
 use crate::error::RenderError;
@@ -121,26 +122,14 @@ pub struct CpuFrameRaster<'a> {
     scratch: &'a mut Vec<u8>,
 }
 
-/// Where a scene is drawn: the logical point at the frame's top left, the
-/// device pixels per logical pixel, and the frame's size in device pixels.
-#[derive(Clone, Copy)]
-struct Target {
-    origin: Point,
-    scale: f64,
-    size: (u16, u16),
-}
-
 impl CpuFrameRaster<'_> {
-    /// Draw `scene` (logical px, `origin` at the frame's top left, `scale`
-    /// device px per logical px) into `out`, a premultiplied RGBA8 frame of
-    /// `size` device px; only `clip` when given. Command `i` is drawn only
+    /// Draw `scene` (logical px) on `canvas` into `out`, a premultiplied RGBA8
+    /// frame of the canvas's `size`; only `clip` when given. Command `i` is drawn only
     /// when `keep[i]` is true; `None` draws every command.
     pub fn raster(
         &mut self,
         scene: &RenderScene,
-        origin: Point,
-        scale: f64,
-        size: (u16, u16),
+        canvas: Canvas,
         clip: Option<PixelRect>,
         out: &mut [u8],
         keep: Option<&[bool]>,
@@ -150,27 +139,20 @@ impl CpuFrameRaster<'_> {
         let full = PixelRect {
             x: 0,
             y: 0,
-            width: u32::from(size.0),
-            height: u32::from(size.1),
+            width: u32::from(canvas.size.0),
+            height: u32::from(canvas.size.1),
         };
         let region = clip.unwrap_or(full);
-        let target = Target {
-            origin,
-            scale,
-            size,
-        };
-        self.render_region(scene, target, region, out, keep)
+        self.render_region(scene, canvas, region, out, keep)
     }
 
-    /// Draw `scene` into each part of `out` (a frame of `size` device px)
+    /// Draw `scene` into each part of `out` (a frame of the canvas's `size`)
     /// with one validation: part `i` is the rectangle `parts[i].0`, drawn
     /// with only the commands its mask `parts[i].1` keeps (`true` keeps).
     pub fn raster_parts(
         &mut self,
         scene: &RenderScene,
-        origin: Point,
-        scale: f64,
-        size: (u16, u16),
+        canvas: Canvas,
         parts: &[(PixelRect, &[bool])],
         out: &mut [u8],
     ) -> Result<(), RenderError> {
@@ -178,33 +160,28 @@ impl CpuFrameRaster<'_> {
             check_mask(scene, Some(keep))?;
         }
         validate::scene(scene, &mut self.caches.validation)?;
-        let target = Target {
-            origin,
-            scale,
-            size,
-        };
         for &(region, keep) in parts {
-            self.render_region(scene, target, region, out, Some(keep))?;
+            self.render_region(scene, canvas, region, out, Some(keep))?;
         }
         Ok(())
     }
 
     /// Draw `scene` into `region` of the frame and copy the region into
-    /// `out` (the whole frame, `target.size` device px). The scene is
+    /// `out` (the whole frame, `canvas.size` device px). The scene is
     /// validated by the caller.
     fn render_region(
         &mut self,
         scene: &RenderScene,
-        target: Target,
+        canvas: Canvas,
         region: PixelRect,
         out: &mut [u8],
         keep: Option<&[bool]>,
     ) -> Result<(), RenderError> {
-        let Target {
+        let Canvas {
             origin,
             scale,
             size,
-        } = target;
+        } = canvas;
         if !scale.is_finite() || scale <= 0.0 {
             return Err(RenderError::InvalidSize);
         }
@@ -468,9 +445,11 @@ mod tests {
         CpuRaster::new().frame(|frame| {
             frame.raster(
                 scene,
-                Point { x: 0.0, y: 0.0 },
-                1.0,
-                (20, 10),
+                Canvas {
+                    origin: Point { x: 0.0, y: 0.0 },
+                    scale: 1.0,
+                    size: (20, 10),
+                },
                 None,
                 &mut out,
                 keep,

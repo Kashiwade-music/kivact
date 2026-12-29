@@ -319,7 +319,9 @@ fn paint_fast(
 /// Source-over of the premultiplied RGBA8 pixels `src` onto `dst` (equal lengths, whole pixels):
 /// a source alpha of 255 copies the pixel, 0 leaves it, else the integer source-over.
 fn blend_row(dst: &mut [u8], src: &[u8]) {
-    for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+    let (dst, _) = dst.as_chunks_mut::<4>();
+    let (src, _) = src.as_chunks::<4>();
+    for (d, s) in dst.iter_mut().zip(src) {
         let a = u16::from(s[3]);
         if a == 255 {
             d.copy_from_slice(s);
