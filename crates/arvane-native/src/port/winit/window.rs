@@ -477,6 +477,17 @@ impl WinitWindow {
         Ok(())
     }
 
+    /// Before a redraw: when the system lost what the window showed, show the
+    /// last frame whole again. The redraw itself presents only what changed.
+    #[cfg(windows)]
+    pub(super) fn repaint_lost(&mut self) {
+        if self.input.content_lost.take().is_some()
+            && let Surface::Live { cpu, .. } = &mut self.surface
+        {
+            cpu.repaint();
+        }
+    }
+
     /// Whether the system asks to reduce motion (Windows: animation effects
     /// are off). A change arrives as [`ShellEvent::EnvironmentChanged`](arvane_shell::ShellEvent::EnvironmentChanged).
     fn reduced_motion(&self) -> bool {

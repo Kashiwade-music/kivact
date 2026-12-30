@@ -9,7 +9,7 @@ use kivact_types::cell::LocalMailbox;
 
 use kivact_types::{Environment, PointerSettings};
 
-// xtask-allow(state): record: per-window facts the subclass shares with the runner, one writer each: ime and text by the IME port, scale by the scale-change paths, reduced_motion, mouse, locale and theme by the settings and focus messages, subclass_installed by the subclass install and remove, contacts by the pointer messages
+// xtask-allow(state): record: per-window facts the subclass shares with the runner, one writer each: ime and text by the IME port, scale by the scale-change paths, reduced_motion, mouse, locale and theme by the settings and focus messages, content_lost by the paint message, subclass_installed by the subclass install and remove, contacts by the pointer messages
 /// What the window's subclass shares with the window and the runner.
 pub(crate) struct NativeInput {
     pub(crate) ime: RefCell<arvane_shell::pipeline::ImeDriver>,
@@ -39,6 +39,10 @@ pub(crate) struct NativeInput {
     /// reports this one.
     #[cfg(windows)]
     pub(crate) theme: Cell<kivact_types::ThemeMode>,
+    /// The system lost what the window shows and asks for all or a part of it
+    /// (the window was hidden, minimized or covered), not repainted yet.
+    #[cfg(windows)]
+    pub(crate) content_lost: LocalMailbox<()>,
     /// The reduce-motion preference, the mouse settings, the locale or the
     /// app color mode changed; the change is not announced yet.
     pub(crate) env_changed: LocalMailbox<()>,
@@ -91,6 +95,8 @@ impl NativeInput {
             locale: RefCell::new(environment.locale),
             #[cfg(windows)]
             theme: Cell::new(environment.theme_hint),
+            #[cfg(windows)]
+            content_lost: LocalMailbox::new(),
             env_changed: LocalMailbox::new(),
             #[cfg(windows)]
             waker,
