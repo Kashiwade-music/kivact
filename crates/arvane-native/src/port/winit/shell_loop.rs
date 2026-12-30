@@ -31,21 +31,21 @@ impl ShellLoop for NativeLoop<'_> {
 
     fn open_window(&mut self, request: WindowRequest) -> Result<(), ShellError> {
         let parent = request.parent.and_then(|id| self.table.get(id));
+        let siblings = request
+            .parent
+            .map_or_else(Vec::new, |id| self.table.children_of(id));
         let mut connections = self.table.foreign_connections_mut();
         let window = create_window(
             self.el,
             &request,
             parent.map(|native| &native.window),
+            &siblings,
             self.waker,
             self.started,
             &mut connections,
         )?;
         drop(connections);
         let winit_id = window.window.id();
-        #[cfg(windows)]
-        let modal_parent = (request.mode == WindowMode::Modal)
-            .then_some(request.parent)
-            .flatten();
         self.table.insert(
             request.id,
             winit_id,
@@ -53,8 +53,7 @@ impl ShellLoop for NativeLoop<'_> {
                 window,
                 input: WindowInput::new(),
                 injected: VecDeque::new(),
-                #[cfg(windows)]
-                modal_parent,
+                parent: request.parent.map(|id| (id, request.mode)),
             },
         );
         self.table.push_pending_show(request.id);
@@ -66,7 +65,7 @@ impl ShellLoop for NativeLoop<'_> {
             return;
         };
         #[cfg(windows)]
-        if let Some(parent) = window.modal_parent {
+        if let Some((parent, WindowMode::Modal)) = window.parent {
             use winit::platform::windows::WindowExtWindows;
             if let Some(parent) = self.table.get(parent) {
                 parent.window.window.set_enable(true);

@@ -273,7 +273,7 @@ chosen when the view is built, not bindings that change later.
 
 | `WindowPlacement` | Where it opens |
 | --- | --- |
-| `Auto` (default) | where the platform puts it; the main window is centered on the primary monitor's work area |
+| `Auto` (default) | where the platform puts it, or, when windows with the same parent are open, one title bar down and right of the newest; the main window is centered on the primary monitor's work area |
 | `CenterOnParent` | centered over the window it was declared in |
 | `NextToParent` | to the right of the parent, or to its left when the right side has no room, or `Auto` when neither has room |
 
