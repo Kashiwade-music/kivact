@@ -345,7 +345,7 @@ itself starts over at every open; one created outside it and captured survives.
 ## Bring a window to the front
 
 `platform::focus_window()` brings the window of the calling owner to the front
-and gives it the keyboard focus. Call it from inside the window you want to
+and gives it the keyboard focus. A minimized window is restored. Call it from inside the window you want to
 raise:
 
 ```rust,no_run

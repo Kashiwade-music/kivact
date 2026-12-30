@@ -32,6 +32,11 @@ impl Screen {
         self.host().window_visible(self.window).unwrap_or(false)
     }
 
+    /// How often the App asked for this window with `platform::focus_window`.
+    pub fn window_focus_requests(&self) -> u32 {
+        self.host().focus_requests(self.window)
+    }
+
     /// Report native window focus loss or restoration (cancels pointer capture).
     pub fn set_window_focused(&self, focused: bool) {
         self.send(kivact_engine::testing::ShellEvent::Focused(focused));

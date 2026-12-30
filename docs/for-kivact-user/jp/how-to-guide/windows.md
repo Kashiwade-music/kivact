@@ -295,7 +295,7 @@ mod tests {
 
 ## ウィンドウを前面に出す
 
-`platform::focus_window()` は、呼び出した owner のウィンドウを前面に出し、キーボードのフォーカスを与えます。前面に出したいウィンドウの中から呼びます。
+`platform::focus_window()` は、呼び出した owner のウィンドウを前面に出し、キーボードのフォーカスを与えます。最小化したウィンドウは元に戻ります。前面に出したいウィンドウの中から呼びます。
 
 ```rust,no_run
 use kivact::platform;
