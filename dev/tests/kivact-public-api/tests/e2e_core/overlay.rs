@@ -379,3 +379,55 @@ fn at_least_anchor_width_on_a_point_overlay_is_reported() {
         errors[0].message()
     );
 }
+
+/// A double click is one gesture: its second press does nothing when the first
+/// one opened or closed an overlay under the pointer. A new click there works.
+#[test]
+fn a_double_click_stays_in_the_layer_of_its_first_press() {
+    let opened = Count::default();
+    let picked = Count::default();
+    let screen = render({
+        let (opened, picked) = (opened.clone(), picked.clone());
+        move || {
+            let open = signal(false);
+            let (opened, picked) = (opened.bump(), picked.bump());
+            (
+                node()
+                    .role(Role::Button)
+                    .name("Open")
+                    .style(style().size(200, 200))
+                    .on_press(move || {
+                        opened();
+                        open.set(true);
+                    }),
+                show(open, move || {
+                    let picked = picked.clone();
+                    overlay_at(
+                        Point::new(0.0, 0.0),
+                        Placement::End,
+                        node()
+                            .role(Role::Button)
+                            .name("Pick")
+                            .style(style().size(200, 200))
+                            .on_press(move || {
+                                picked();
+                                open.set(false);
+                            }),
+                    )
+                    .on_dismiss(move |_| open.set(false))
+                }),
+            )
+        }
+    });
+    screen.click_at(100.0, 100.0);
+    screen.click_at(100.0, 100.0);
+    assert_eq!((opened.get(), picked.get()), (1, 0), "the menu stays open");
+    screen.advance(std::time::Duration::from_secs(1));
+    screen.click_at(100.0, 100.0);
+    screen.click_at(100.0, 100.0);
+    assert_eq!(
+        (opened.get(), picked.get()),
+        (1, 1),
+        "the menu stays closed"
+    );
+}

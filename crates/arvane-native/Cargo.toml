@@ -55,6 +55,11 @@ harness = false
 required-features = ["test"]
 
 [[test]]
+name = "content_lost"
+harness = false
+required-features = ["test"]
+
+[[test]]
 name = "theme"
 harness = false
 required-features = ["test"]

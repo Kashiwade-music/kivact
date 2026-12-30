@@ -1,9 +1,10 @@
 //! Role: The open windows of the native loop, by app id and by winit id.
 
 use crate::port::winit::foreign::ForeignConnections;
+use crate::port::winit::open::outer_rect;
 use crate::port::winit::window::WinitWindow;
 use arvane_shell::{InjectedInput, WindowInput};
-use kivact_types::{RequestId, WindowId};
+use kivact_types::{Rect, RequestId, WindowId, WindowMode};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use winit::window::WindowId as WinitWindowId;
@@ -14,9 +15,9 @@ pub(super) struct NativeWindow {
     pub(super) input: WindowInput,
     /// Injected input batches and the request each finishes.
     pub(super) injected: VecDeque<(Vec<InjectedInput>, RequestId)>,
-    /// The parent of a modal window: closing it re-enables that parent.
-    #[cfg(windows)]
-    pub(super) modal_parent: Option<WindowId>,
+    /// The window it was declared in, and its kind: closing a modal window
+    /// re-enables that parent.
+    pub(super) parent: Option<(WindowId, WindowMode)>,
 }
 
 // xtask-allow(state): independent: placement is the platform capability fixed by WindowTable::new; foreign is the loop's foreign-child connections, written only through foreign_connections_mut while a window opens
@@ -74,6 +75,18 @@ impl WindowTable {
     /// The open windows, ascending by id.
     pub(super) fn ids(&self) -> Vec<WindowId> {
         self.by_id.keys().copied().collect()
+    }
+
+    /// Where the open windows declared in `parent` are, the newest last. A
+    /// minimized window is at no place.
+    pub(super) fn children_of(&self, parent: WindowId) -> Vec<Rect> {
+        self.by_id
+            .values()
+            .filter(|native| native.parent.is_some_and(|(id, _)| id == parent))
+            .map(|native| &native.window.window)
+            .filter(|window| window.is_minimized() != Some(true))
+            .filter_map(|window| outer_rect(window))
+            .collect()
     }
 
     /// Show `id` when the current callback returns.
