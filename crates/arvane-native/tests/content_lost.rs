@@ -8,8 +8,9 @@
 use arvane_protocol::PixelRect;
 use arvane_shell::{
     EventTarget, ShellControl, ShellError, ShellEvent, ShellHandler, ShellLoop, ShellWaker,
+    WakeReasons,
 };
-use kivact_types::{Size, WindowRequest};
+use kivact_types::{Size, WindowId, WindowRequest};
 use raw_window_handle::RawWindowHandle;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{
@@ -24,13 +25,15 @@ const FAR: (i32, i32) = (60, 60);
 
 /// The next redraw of the test window.
 enum Step {
-    /// Present the whole frame, then lose it.
+    /// Present the whole frame. The wake that follows loses it: the end of a paint marks the window
+    /// as painted, so a loss inside the redraw would not ask for another one.
     First,
     /// Present one pixel of it and read what the window shows at `FAR`.
     Partial,
 }
 
 struct Lost {
+    waker: Option<ShellWaker>,
     step: Step,
     shown: Option<u32>,
 }
@@ -51,8 +54,9 @@ impl ShellHandler for Lost {
     fn start(
         &mut self,
         _shell: &mut dyn ShellLoop,
-        _waker: ShellWaker,
+        waker: ShellWaker,
     ) -> Result<ShellControl, ShellError> {
+        self.waker = Some(waker);
         Ok(ShellControl::Wait)
     }
     fn event(
@@ -61,7 +65,10 @@ impl ShellHandler for Lost {
         event: ShellEvent,
         shell: &mut dyn ShellLoop,
     ) -> Result<ShellControl, ShellError> {
-        let (EventTarget::Window(id), ShellEvent::Redraw) = (target, event) else {
+        let (EventTarget::Window(id), ShellEvent::Redraw) = (target, &event) else {
+            if let (ShellEvent::Wake(_), Some(window)) = (&event, shell.window(WindowId::MAIN)) {
+                lose_content(window)?;
+            }
             return Ok(ShellControl::Wait);
         };
         let Some(window) = shell.window(id) else {
@@ -84,29 +91,40 @@ impl ShellHandler for Lost {
                 pixels.fill(FRAME);
                 true
             })?;
-        let hwnd = hwnd(window)?;
-        // SAFETY: `hwnd` is the live window of this thread; the context is
-        // released below.
-        let dc = unsafe { GetDC(hwnd) };
-        let control = match self.step {
+        match self.step {
             Step::First => {
-                // SAFETY: paints over the client area through its own context.
-                unsafe { PatBlt(dc, 0, 0, width as i32, height as i32, WHITENESS) };
-                // SAFETY: marks the whole client area of the live window.
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0) };
                 self.step = Step::Partial;
-                ShellControl::Wait
+                let waker = self.waker.as_ref().expect("the shell has started");
+                waker.wake(WakeReasons::CLIENT);
+                Ok(ShellControl::Wait)
             }
             Step::Partial => {
+                let hwnd = hwnd(window)?;
+                // SAFETY: `hwnd` is the live window of this thread; the context is released below.
+                let dc = unsafe { GetDC(hwnd) };
                 // SAFETY: reads one pixel of the live context.
                 self.shown = Some(unsafe { GetPixel(dc, FAR.0, FAR.1) });
-                ShellControl::Exit
+                // SAFETY: gives back the context taken above.
+                unsafe { ReleaseDC(hwnd, dc) };
+                Ok(ShellControl::Exit)
             }
-        };
-        // SAFETY: gives back the context taken above.
-        unsafe { ReleaseDC(hwnd, dc) };
-        Ok(control)
+        }
     }
+}
+
+/// Wipe what the window shows and mark all of it for painting, as the system does.
+fn lose_content(window: &mut dyn arvane_shell::ShellWindow) -> Result<(), ShellError> {
+    let (width, height) = window.physical_size();
+    let hwnd = hwnd(window)?;
+    // SAFETY: `hwnd` is the live window of this thread; the context is released below.
+    let dc = unsafe { GetDC(hwnd) };
+    // SAFETY: paints over the client area through its own context.
+    unsafe { PatBlt(dc, 0, 0, width as i32, height as i32, WHITENESS) };
+    // SAFETY: gives back the context taken above.
+    unsafe { ReleaseDC(hwnd, dc) };
+    // SAFETY: marks the whole client area of the live window.
+    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0) };
+    Ok(())
 }
 
 #[allow(
@@ -128,6 +146,7 @@ fn main() {
         }
     };
     let mut lost = Lost {
+        waker: None,
         step: Step::First,
         shown: None,
     };
