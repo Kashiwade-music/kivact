@@ -456,7 +456,7 @@ impl Model {
     }
 
     /// The nearest overlay at or above `id`.
-    fn overlay_of(&self, id: NodeId) -> Option<NodeId> {
+    pub(crate) fn overlay_of(&self, id: NodeId) -> Option<NodeId> {
         self.tree.chain(Some(id)).into_iter().find(|c| {
             self.tree
                 .get(*c)

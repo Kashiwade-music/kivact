@@ -62,14 +62,31 @@ pub(crate) struct PointerState {
     /// In id order, so the mouse comes first and the contacts in the order
     /// they began.
     pub(crate) tracks: BTreeMap<u64, Track>,
+    /// Where the mouse's click sequence began.
+    pub(super) mouse_clicks: Layer,
+    /// Where the click sequence of the taps began. It outlasts the contacts:
+    /// each tap of a double tap is a contact of its own.
+    pub(super) tap_clicks: Layer,
 }
 
 impl Default for PointerState {
     fn default() -> Self {
         Self {
             tracks: BTreeMap::from([(PointerId::MOUSE.0, Track::mouse())]),
+            mouse_clicks: Layer::Content,
+            tap_clicks: Layer::Content,
         }
     }
+}
+
+/// The layer of the window a press lands in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Layer {
+    /// The window's content, below every overlay (a press on nothing too).
+    Content,
+    /// An overlay. The id is never reused, so an overlay that closed is
+    /// another layer than every one shown.
+    Overlay(NodeId),
 }
 
 /// Each pointer kind owns only the gestures it supports.

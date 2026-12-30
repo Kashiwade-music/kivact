@@ -460,7 +460,10 @@ pub struct ButtonPress {
     /// double click, ..; never 0. An `Up` has the count of the press it
     /// ends. The window counts it from the system's double-click time and
     /// distance (per axis) from the last press of the same button; a
-    /// contact's taps count the same way from the last contact's `Down`.
+    /// contact's taps count the same way from the last contact's `Down`. All
+    /// presses of a multi-click belong to the layer (the content or one
+    /// overlay) of the first: when that one opened a menu under the pointer,
+    /// the second does nothing in the menu.
     pub clicks: u8,
 }
 
