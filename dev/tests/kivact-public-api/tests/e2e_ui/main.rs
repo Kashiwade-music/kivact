@@ -31,6 +31,7 @@ mod interaction_edit;
 mod interaction_list_nav;
 mod interaction_menu;
 mod interaction_palette;
+mod interaction_relative_drag;
 mod interaction_select;
 mod interaction_show_hide;
 mod interaction_slider;

@@ -136,7 +136,7 @@ Creative jobs の run/stop は独立した一つの入力であり、progress/am
 | a11y の前回 accepted tree | 初期化・action 検証用の受理事実。focus や差分用 model の複製ではない |
 | App の外からの終了要求 | `AppHandle` の `AppLink`（thread をまたぐ唯一の正本）。drain は runtime の `ExitState` |
 | 埋め込み App の panic のメッセージ | 子の PanicSlot。最初の payload の文字列だけを保持し、`Embedded::status` が `ErrorKind::Panicked` として投影する |
-| scrub の起点 | `ScalarApi::relative_drag` の Anchor（kivact-interaction）。直前に適用した値とポインタ位置を持ち、修飾キーの倍率が変わると付け替える |
+| scrub の起点 | `ScalarApi::relative_drag` の Anchor（kivact-interaction）。起点の値（または位置）とポインタ位置、最後のポインタ位置を持ち、修飾キーの倍率が変わったときと、越えた移動を捨てる設定で端を越えたときに付け替える |
 | foreign window の子 | native の `WinitWindow.foreign`。engine は `WindowContent::Foreign` に handle と最後に送った寸法を持ち、core は `ForeignPhase` で `on_destroy` の負債だけを持つ |
 
 catalog でも同じ規則を使う。chat entry は Message(text)/Typing、integrated meter は Unmeasured/Measured と実 Sample/Reset、active section は単一 owner が Observed/Requested を受ける。最後の観測を保持し、geometry、scroll、playing、selection の mirror を足さない。
