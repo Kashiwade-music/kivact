@@ -759,12 +759,12 @@ mod tests {
         );
     }
 
-    /// Two columns of 200 changes far apart stay two narrow columns: the area between them is not
-    /// damaged, and each change is inside one piece.
+    /// Two columns of 200 changes, none near the next, stay narrow columns: the area between
+    /// them is not damaged, and each change is inside one piece.
     #[test]
     fn many_far_changes_stay_bounded_clusters() {
         let changes: Vec<PixelRect> = (0..200)
-            .flat_map(|i| [px(10, i * 9, 4, 5), px(900, i * 9, 4, 5)])
+            .flat_map(|i| [px(10, i * 20, 4, 5), px(900, i * 20, 4, 5)])
             .collect();
         let pieces = cluster(changes.clone());
         assert!(pieces.len() <= MAX_CLUSTERS, "too many pieces: {pieces:?}");
@@ -783,7 +783,7 @@ mod tests {
         );
         let total: u64 = pieces.iter().map(area).sum();
         assert!(
-            total <= 2 * 4 * 1800,
+            total <= 2 * 4 * 4000,
             "the space between the columns is damaged: {pieces:?}"
         );
     }
