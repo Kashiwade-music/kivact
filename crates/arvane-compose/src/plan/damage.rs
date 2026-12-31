@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -389,9 +390,30 @@ fn indexed(command: &RenderCmd, hash: u64, clipped: Option<PixelRect>) -> Indexe
     Indexed { hash, reach, nest }
 }
 
+/// The hasher of keys that are hashes ([`hash::WordHash`]) already: it gives them back.
+#[derive(Default)]
+struct Hashed(u64);
+
+impl Hasher for Hashed {
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("invariant: the keys are u64");
+    }
+
+    fn write_u64(&mut self, hash: u64) {
+        self.0 = hash;
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// Places by the hash of the command.
+type Places = HashMap<u64, usize, BuildHasherDefault<Hashed>>;
+
 /// Where in `index` each command from place `from` on stands last. Most commands of a picture in
 /// motion stand in one of the two pictures only: they need no search.
-fn last_places(index: &[Indexed], from: usize) -> HashMap<u64, usize> {
+fn last_places(index: &[Indexed], from: usize) -> Places {
     let hashes = index.iter().map(|command| command.hash).enumerate();
     hashes.skip(from).map(|(at, hash)| (hash, at)).collect()
 }
