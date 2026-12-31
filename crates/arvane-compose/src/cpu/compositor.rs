@@ -393,6 +393,19 @@ fn raster_chunk(
     Ok(())
 }
 
+/// `rect` in a chunk of `width`, over the whole width when it lacks only a little of it: whole rows
+/// are drawn in place, others beside the chunk and then copied into it.
+fn whole_rows(rect: PixelRect, width: u32) -> PixelRect {
+    if width - rect.width > width / 16 {
+        return rect;
+    }
+    PixelRect {
+        x: 0,
+        width,
+        ..rect
+    }
+}
+
 /// Rasters the chunk px `rects` of `task` into `px`, each with the mask of its commands.
 fn raster_rects(
     raster: &mut CpuFrameRaster<'_>,
@@ -403,6 +416,7 @@ fn raster_rects(
     counts: &mut Counts,
 ) -> Result<(), RenderError> {
     let scene: &RenderScene = &task.scene;
+    let rects: Vec<PixelRect> = rects.iter().map(|r| whole_rows(*r, task.size.0)).collect();
     let masks: Vec<Vec<bool>> = rects
         .iter()
         .map(|r| task.keep(std::slice::from_ref(r)))

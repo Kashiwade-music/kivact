@@ -231,11 +231,13 @@ impl CpuFrameRaster<'_> {
             keep,
         );
         self.context.flush();
-        // A single rect that is the whole frame is drawn straight into `out`.
+        // A region as wide as the frame is a run of whole rows: it is drawn straight into `out`.
         // Its target is covered by the scene, so vello_cpu writes every pixel
         // without clearing first.
-        if region.width == frame_width && region.height == frame_height {
-            let target = PixmapMut::new(width, height, out).ok_or(RenderError::InvalidSize)?;
+        if region.width == frame_width {
+            let row = frame_width as usize * 4;
+            let rows = &mut out[region.y as usize * row..][..region.height as usize * row];
+            let target = PixmapMut::new(width, height, rows).ok_or(RenderError::InvalidSize)?;
             self.context.render(target, &mut *self.resources);
             return Ok(());
         }
@@ -417,7 +419,7 @@ impl draw::Canvas for CpuCanvas<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    //! Role: Tests of the raster's command mask.
+    //! Role: Tests of the raster's command mask and of partial frames.
 
     use super::*;
     use arvane_protocol::{RasterPaint, RenderCmd};
@@ -487,5 +489,45 @@ mod tests {
                 "the raster mask does not match the scene".into()
             ))
         );
+    }
+
+    /// Whole rows are drawn in place and a narrower part beside the frame: both leave the pixels a
+    /// whole frame has in the part, and the rest of the frame alone.
+    #[test]
+    fn a_part_of_a_frame_has_the_pixels_of_the_whole_one() {
+        let scene = RenderScene::from(vec![RenderCmd::Line {
+            from: Point { x: 0.0, y: 0.0 },
+            to: Point { x: 20.0, y: 10.0 },
+            width: 3.0,
+            color: Rgba {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+        }]);
+        let whole = raster_with(&scene, None).unwrap();
+        let canvas = Canvas {
+            origin: Point { x: 0.0, y: 0.0 },
+            scale: 1.0,
+            size: (20, 10),
+        };
+        for (x, width) in [(0, 20), (4, 12)] {
+            let part = PixelRect {
+                x,
+                y: 3,
+                width,
+                height: 4,
+            };
+            let mut out = vec![9u8; 20 * 10 * 4];
+            CpuRaster::new()
+                .frame(|frame| frame.raster(&scene, canvas, Some(part), &mut out, None))
+                .unwrap();
+            for (x, y) in (0..10).flat_map(|y| (0..20).map(move |x| (x, y))) {
+                let inside = (part.x..part.x + width).contains(&(x as u32)) && (3..7).contains(&y);
+                let expected = if inside { pixel(&whole, x, y) } else { [9; 4] };
+                assert_eq!(pixel(&out, x, y), expected, "({x}, {y}) of {part:?}");
+            }
+        }
     }
 }
