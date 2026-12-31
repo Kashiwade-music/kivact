@@ -112,6 +112,7 @@ pub(super) fn drawn(
         // perspective, its parent's or its 3D rendering context's).
         let spatial = host.element_transform(id).is_some_and(|t| !t.is_2d());
         Drawn {
+            local: local.rect,
             rect,
             beyond: local.beyond || spatial,
         }
@@ -127,7 +128,7 @@ pub(super) fn drawn(
 
 /// The ink of `id` before its own filters and transform: its own reach
 /// and, unless it clips, its children's inks at their scrolled locations
-/// (each with its own effects and transform).
+/// (each with its own effects and transform). Kept with [`drawn`]'s.
 pub(super) fn ink_local(
     host: &Model,
     id: NodeId,
@@ -135,7 +136,16 @@ pub(super) fn ink_local(
     layout: &NodeLayout,
     generation: Generation,
 ) -> Rect {
-    drawn_local(host, id, n, layout, generation).rect
+    drawn(host, id, n, layout, generation).map_or_else(
+        || drawn_local(host, id, n, layout, generation).rect,
+        |drawn| drawn.local,
+    )
+}
+
+/// [`drawn_local`]'s result.
+struct Local {
+    rect: Rect,
+    beyond: bool,
 }
 
 /// [`ink_local`], and whether a box of the subtree lands outside it once
@@ -146,7 +156,7 @@ fn drawn_local(
     n: &HostNode,
     layout: &NodeLayout,
     generation: Generation,
-) -> Drawn {
+) -> Local {
     let look = LayerTraits::now(host, id, n);
     let mut rect = reach_local(host, id, n, layout, &look);
     let mut beyond = false;
@@ -178,7 +188,7 @@ fn drawn_local(
             }
         }
     }
-    Drawn { rect, beyond }
+    Local { rect, beyond }
 }
 
 /// How far the text `id` paints out of its box (the font size and the

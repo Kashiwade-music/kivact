@@ -489,11 +489,15 @@ impl Model {
             .copied()
             .unwrap_or(LayerSpec {
                 matrix: kivact_types::geometry3d::Matrix4::IDENTITY,
-                bounds: place.bounds,
                 plane: arvane_protocol::Plane::Flat,
                 backface: kivact_types::paint::BackfaceVisibility::Visible,
                 grid: arvane_protocol::RasterGrid::Target,
             });
+        let bounds = place
+            .step
+            .layer
+            .and_then(|_| self.layer_bounds(place.step.id))
+            .unwrap_or(place.bounds);
         let context = self.painting(pass);
         let effects = place.paint.effects.as_deref();
         let layer_effects = LayerEffects {
@@ -515,7 +519,7 @@ impl Model {
         LayerProps {
             key: LayerKey::Node(place.step.id),
             transform: spec.matrix,
-            bounds: spec.bounds,
+            bounds,
             plane: spec.plane,
             backface: spec.backface,
             grid: spec.grid,

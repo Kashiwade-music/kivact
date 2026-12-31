@@ -85,8 +85,6 @@ struct LayerPlan {
     matrix: Matrix4,
     /// The same map when it is affine (culling maps the clip through it).
     affine: Option<Affine>,
-    /// The content bounds in layer space (before its effects).
-    bounds: Rect,
     /// The content in layer space with its own effects' reach: what the
     /// subtree is culled within when the map is not affine.
     cull: Rect,
@@ -118,8 +116,8 @@ struct Walk<'a> {
     layers: Vec<LayerSpec>,
     /// The listed layers that move every frame.
     moving: Vec<MovingLayer>,
-    /// The layers the walk is inside, outermost first, with their indices.
-    outer: Vec<(NodeId, u32)>,
+    /// The layers the walk is inside, outermost first.
+    outer: Vec<NodeId>,
     /// The listed scroll containers and where they were walked from.
     scrollers: HashMap<NodeId, ScrollerWalk>,
     /// The look each listed node with state styles or a transition was walked with.
@@ -217,8 +215,8 @@ impl Walk<'_> {
         let child_clip = self.child_clip(&look, o, layout.size, clip, clips, presence_clip);
         let (base, perspective) = children_frame(host, id, o, &look);
         let opened = layer.filter(|_| host.is_layer_node(id));
-        if let Some(index) = opened {
-            self.outer.push((id, index));
+        if opened.is_some() {
+            self.outer.push(id);
         }
         self.children(id, n, base, alpha, child_clip, perspective);
         if opened.is_some() {
@@ -312,7 +310,6 @@ impl Walk<'_> {
         Some(LayerPlan {
             matrix,
             affine: matrix.as_affine(),
-            bounds: content,
             cull: grow(content, look.fx),
             plane: if look.plane_3d() {
                 Plane::Preserve3d
@@ -356,7 +353,6 @@ impl Walk<'_> {
             };
             self.layers.push(LayerSpec {
                 matrix: plan.matrix,
-                bounds: plan.bounds,
                 plane: plan.plane,
                 backface: plan.backface,
                 grid: plan.grid,
@@ -368,7 +364,7 @@ impl Walk<'_> {
                     index,
                     origin: plan.origin,
                     perspective: plan.perspective,
-                    outer: self.outer.iter().rev().copied().collect(),
+                    outermost: self.outer.first().copied(),
                 });
             }
             return Some((None, clip, Point::default(), Some(index)));
@@ -736,15 +732,15 @@ impl Model {
                 spec.matrix = matrix;
             }
         }
-        self.refresh_outer_bounds(&mut list);
+        self.forget_moving_inks(&list);
         self.paint.list = list;
     }
 
-    /// The bounds of the layers that hold a moving one: their ink holds its
-    /// moving box, so the inks from it up to them are taken again.
-    fn refresh_outer_bounds(&self, list: &mut PaintList) {
+    /// Forget the inks that hold a moving layer inside another: from it up
+    /// to the outermost layer, whose bounds follow its motion.
+    fn forget_moving_inks(&self, list: &PaintList) {
         for m in &list.moving {
-            let Some(&(outermost, _)) = m.outer.last() else {
+            let Some(outermost) = m.outermost else {
                 continue;
             };
             let tree = self.tree();
@@ -758,16 +754,15 @@ impl Model {
                 }
                 at = tree.get(id).and_then(|n| tree.flat_parent(n));
             }
-            for &(id, index) in &m.outer {
-                let Some(n) = self.node(id) else {
-                    continue;
-                };
-                let layout = self.layout_at(n.index).unwrap_or_default();
-                if let Some(spec) = list.layers.get_mut(index as usize) {
-                    spec.bounds = ink_local(self, id, n, &layout, list.ink_gen);
-                }
-            }
         }
+    }
+
+    /// What the layer of the listed node `id` draws on, in its own space:
+    /// its ink, so a drawing that reaches further grows it without a new list.
+    pub(in crate::paint) fn layer_bounds(&self, id: NodeId) -> Option<Rect> {
+        let n = self.node(id)?;
+        let layout = self.layout_at(n.index).unwrap_or_default();
+        Some(ink_local(self, id, n, &layout, self.paint.list.ink_gen))
     }
 
     /// Bring `facts` up to date with the nodes marked stale since the last list.
