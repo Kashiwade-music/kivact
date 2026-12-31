@@ -152,7 +152,6 @@ pub(crate) enum LayerChange {
     Untracked,
 }
 
-// xtask-allow(state): touched says a command not kept from the last frame reached it (SceneOut::touch); first names the open chunk's opener only while the chunk is non-empty; independent
 /// A layer under construction: its properties, the clips its parent
 /// applies, its finished pieces and the open chunk.
 #[derive(Debug)]
@@ -401,7 +400,6 @@ fn holds_pixels(command: &D) -> bool {
     }
 }
 
-// xtask-allow(state): keeping marks the commands kept from the last frame (set_keeping); independent
 /// Draw commands and composition pieces being built in paint order. The
 /// open layers form a stack; the root layer is never closed.
 #[derive(Debug)]
