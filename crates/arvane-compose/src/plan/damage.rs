@@ -389,6 +389,13 @@ fn indexed(command: &RenderCmd, hash: u64, clipped: Option<PixelRect>) -> Indexe
     Indexed { hash, reach, nest }
 }
 
+/// Where in `index` each command from place `from` on stands last. Most commands of a picture in
+/// motion stand in one of the two pictures only: they need no search.
+fn last_places(index: &[Indexed], from: usize) -> HashMap<u64, usize> {
+    let hashes = index.iter().map(|command| command.hash).enumerate();
+    hashes.skip(from).map(|(at, hash)| (hash, at)).collect()
+}
+
 /// The rectangles of a chunk's commands that changed between two indexes (old and new bounds).
 fn diff(old: &[Indexed], new: &[Indexed]) -> Vec<PixelRect> {
     let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
@@ -402,6 +409,10 @@ fn diff(old: &[Indexed], new: &[Indexed]) -> Vec<PixelRect> {
         .count();
     let (mut i, end_old) = (head, old.len() - tail);
     let (mut j, end_new) = (head, new.len() - tail);
+    let (last_old, last_new) = (
+        last_places(&old[..end_old], i),
+        last_places(&new[..end_new], j),
+    );
     let mut changed: Vec<PixelRect> = Vec::new();
     while i < end_old || j < end_new {
         if i < end_old && j < end_new {
@@ -411,14 +422,18 @@ fn diff(old: &[Indexed], new: &[Indexed]) -> Vec<PixelRect> {
                 continue;
             }
             // A deletion: the old command reappears further on in the new list.
-            let deleted = (i + 1..end_old.min(i + SEARCH)).find(|&k| old[k] == new[j]);
+            let deleted = last_old
+                .get(&new[j].hash)
+                .and_then(|&last| (i + 1..=last.min(i + SEARCH - 1)).find(|&k| old[k] == new[j]));
             if let Some(k) = deleted {
                 changed.extend(old[i..k].iter().filter_map(Indexed::damage));
                 i = k;
                 continue;
             }
             // An insertion: the new command reappears further on in the old list.
-            let inserted = (j + 1..end_new.min(j + SEARCH)).find(|&k| new[k] == old[i]);
+            let inserted = last_new
+                .get(&old[i].hash)
+                .and_then(|&last| (j + 1..=last.min(j + SEARCH - 1)).find(|&k| new[k] == old[i]));
             if let Some(k) = inserted {
                 changed.extend(new[j..k].iter().filter_map(Indexed::damage));
                 j = k;
@@ -721,7 +736,7 @@ impl<'a> Builder<'a> {
 
 #[cfg(test)]
 mod tests {
-    //! Role: Tests of the clusters that window damage and chunk draws are cut into.
+    //! Role: Tests of what changed between two pictures and the clusters it is cut into.
     use super::*;
 
     /// A rect of `x, y, width, height`.
@@ -799,5 +814,46 @@ mod tests {
             "the pieces were not capped: {pieces:?}"
         );
         assert!(disjoint(&pieces), "the pieces overlap: {pieces:?}");
+    }
+
+    /// A command that draws alone in its column of a picture.
+    fn command(hash: u64) -> Indexed {
+        Indexed {
+            hash,
+            reach: Reach::Draws(px(100 * hash as u32, 0, 1, 1)),
+            nest: Nest::Flat,
+        }
+    }
+
+    /// The columns that differ between two pictures of the commands `old` and `new`.
+    fn columns(old: &[u64], new: &[u64]) -> Vec<u32> {
+        let index =
+            |hashes: &[u64]| -> Vec<Indexed> { hashes.iter().map(|h| command(*h)).collect() };
+        let changed = diff(&index(old), &index(new));
+        let mut columns: Vec<u32> = changed
+            .iter()
+            .flat_map(|r| (r.x / 100)..=((r.x + r.width - 1) / 100))
+            .collect();
+        columns.sort_unstable();
+        columns.dedup();
+        columns
+    }
+
+    #[test]
+    fn a_diff_finds_what_was_added_removed_and_replaced() {
+        assert_eq!(columns(&[1, 2, 3], &[1, 2, 3]), []);
+        assert_eq!(columns(&[1, 9, 2, 3], &[1, 2, 3]), [9], "removed");
+        assert_eq!(columns(&[1, 2, 3], &[1, 9, 2, 3]), [9], "added");
+        assert_eq!(columns(&[1, 2, 3], &[1, 9, 3]), [2, 9], "replaced");
+        assert_eq!(
+            columns(&[1, 5, 2, 6, 3], &[1, 2, 7, 3]),
+            [5, 6, 7],
+            "removed before one that stays, and replaced"
+        );
+        assert_eq!(
+            columns(&[1, 1, 2, 1], &[1, 2, 1]),
+            [1],
+            "one of several alike"
+        );
     }
 }
