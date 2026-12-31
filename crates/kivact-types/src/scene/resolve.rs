@@ -105,20 +105,23 @@ impl Outline {
             y: p.y + by.y,
         };
         let rule = self.rule();
-        Outline::Path {
-            rule,
-            cmds: self
-                .outline()
-                .into_iter()
-                .map(|cmd| match cmd {
-                    PathCmd::MoveTo(p) => PathCmd::MoveTo(at(p)),
-                    PathCmd::LineTo(p) => PathCmd::LineTo(at(p)),
-                    PathCmd::QuadTo(p, q) => PathCmd::QuadTo(at(p), at(q)),
-                    PathCmd::CubicTo(p, q, r) => PathCmd::CubicTo(at(p), at(q), at(r)),
-                    other => other,
-                })
-                .collect(),
+        let has_arc = |cmds: &[PathCmd]| {
+            cmds.iter()
+                .any(|cmd| matches!(cmd, PathCmd::ArcTo { .. } | PathCmd::Arc { .. }))
+        };
+        let mut cmds = match self {
+            Outline::Path { cmds, .. } if !has_arc(&cmds) => cmds,
+            other => other.outline(),
+        };
+        for cmd in &mut cmds {
+            match cmd {
+                PathCmd::MoveTo(p) | PathCmd::LineTo(p) => *p = at(*p),
+                PathCmd::QuadTo(p, q) => (*p, *q) = (at(*p), at(*q)),
+                PathCmd::CubicTo(p, q, r) => (*p, *q, *r) = (at(*p), at(*q), at(*r)),
+                _ => {}
+            }
         }
+        Outline::Path { rule, cmds }
     }
 }
 

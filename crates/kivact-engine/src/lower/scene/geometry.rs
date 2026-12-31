@@ -130,26 +130,28 @@ impl Context<'_> {
             width: local.width,
             height: local.height,
         };
-        let mut push = |paint| {
+        let mut push = |shape, paint| {
             state.out.push(match &painted.stroke {
                 Some(stroke) => D::StrokeShape {
-                    shape: shape.clone(),
+                    shape,
                     stroke: stroke.clone(),
                     paint,
                 },
-                None => D::FillShape {
-                    shape: shape.clone(),
-                    paint,
-                },
+                None => D::FillShape { shape, paint },
             })
         };
         match &painted.paint {
-            Fill::Solid(color) => push(arvane_protocol::RasterPaint::Solid(tint.color(*color))),
+            Fill::Solid(color) => {
+                push(
+                    shape,
+                    arvane_protocol::RasterPaint::Solid(tint.color(*color)),
+                );
+            }
             Fill::Layers(layers) => {
                 for layer in layers.iter().rev() {
                     match self.layer_paint(layer, area, origin_point) {
                         Some(paint) if sanitize::fill(&paint) => {
-                            push(tint.paint(paint));
+                            push(shape.clone(), tint.paint(paint));
                         }
                         Some(_) => self.drop_command(),
                         None => {}
