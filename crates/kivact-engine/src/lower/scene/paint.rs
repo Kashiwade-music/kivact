@@ -83,7 +83,7 @@ impl Context<'_> {
         );
         let dependencies = self.dependencies.borrow()[mark..].to_vec();
         let Some(lowered) = Run::of(lowered.into_scene())
-            .filter(|run| prefix + run.depth() + 1 <= arvane_render::MAX_SCENE_DEPTH)
+            .filter(|run| prefix + run.depth() < arvane_render::MAX_SCENE_DEPTH)
         else {
             self.restore(checkpoint);
             self.lower_scene(scene, inherited, origin, tint, engine, out);
