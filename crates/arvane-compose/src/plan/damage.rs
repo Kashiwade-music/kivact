@@ -329,7 +329,7 @@ fn shifted(r: PixelRect, by: (i64, i64), inside: PixelRect) -> Option<PixelRect>
         let start = (i64::from(at) - by).max(i64::from(from));
         let end = (i64::from(at) + i64::from(len) - by).min(i64::from(from) + i64::from(room));
         // Both lie in `inside`, whose px are `u32`.
-        (start < end).then(|| (start as u32, end as u32))
+        (start < end).then_some((start as u32, end as u32))
     };
     let (x0, x1) = along(r.x, r.width, by.0, inside.x, inside.width)?;
     let (y0, y1) = along(r.y, r.height, by.1, inside.y, inside.height)?;
