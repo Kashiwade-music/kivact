@@ -25,10 +25,7 @@ pub(crate) fn toggle_root(
             FlexDirection::Row
         })
         .align_items(Align::Stretch)
-        .gap(
-            look.spacing
-                .map_or(theme.get(&GAP_VAR), |spacing| spacing * 4.0),
-        )
+        .gap(look.gap.unwrap_or_else(|| theme.get(&GAP_VAR)))
 }
 
 pub(crate) fn toggle_item(
@@ -43,7 +40,8 @@ pub(crate) fn toggle_item(
 pub struct ToggleGroupState {
     pub orientation: Orientation,
     pub size: ControlSize,
-    pub spacing: Option<f64>,
+    /// The gap the caller gave, in logical px.
+    pub gap: Option<f64>,
     pub rtl: bool,
 }
 

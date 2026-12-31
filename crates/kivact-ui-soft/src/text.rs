@@ -130,7 +130,7 @@ pub enum TextWrap {
     Wrap,
     /// Disable line wrapping.
     NoWrap,
-    /// Enable wrapping; currently uses the same native rules as Wrap.
+    /// Give the lines about the same length.
     Balance,
     /// Enable wrapping; currently uses the same native rules as Wrap.
     Pretty,
@@ -191,7 +191,11 @@ pub fn styled_text(
                 _ => TextAlign::End,
             });
             if let Some(wrap) = wrap {
-                look = look.text_wrap(wrap != TextWrap::NoWrap);
+                look = look.text_wrap(match wrap {
+                    TextWrap::Wrap | TextWrap::Pretty => kivact::style::TextWrap::Wrap,
+                    TextWrap::NoWrap => kivact::style::TextWrap::NoWrap,
+                    TextWrap::Balance => kivact::style::TextWrap::Balance,
+                });
             }
             look = match max_lines.get() {
                 0 => look,

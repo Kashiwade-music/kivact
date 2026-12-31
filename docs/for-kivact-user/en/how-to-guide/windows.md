@@ -200,7 +200,7 @@ fn app() -> impl IntoView {
     column((
         text(move || if dirty.get() { "Unsaved changes" } else { "Saved" }),
         dialog("Save changes?", asking)
-            .mode(DialogKind::AlertModal)
+            .kind(DialogKind::AlertModal)
             .content(|| text("Your changes are lost if you do not save them."))
             .footer(move || {
                 row((

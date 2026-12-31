@@ -111,13 +111,6 @@ pub struct DiamondSteps;
 
 impl Variant for DiamondSteps {}
 
-/// Compact business-conversation bubbles with a hidden visible author line:
-/// `kivact::ui::chat_message(..).variant(ChatBubbleVariant)`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]
-pub struct ChatBubbleVariant;
-
-impl Variant for ChatBubbleVariant {}
-
 /// A loading indicator of dots: `kivact::ui::spinner(..).variant(SpinnerVariant::Dots)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Prop)]
 pub enum SpinnerVariant {

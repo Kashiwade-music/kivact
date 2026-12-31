@@ -62,13 +62,13 @@ impl LayoutTree for NodeTree {
         (n.layout(), n.hidden())
     }
     #[inline]
-    fn overlay_width_anchor(&self, slot: usize) -> Option<NodeId> {
+    fn overlay_width_anchor(&self, slot: usize) -> Option<(NodeId, f64)> {
         let overlay = self.nodes.at(NodeIndex(slot)).overlay()?;
         match overlay.at {
             OverlayAt::Anchor {
-                node,
-                at_least_width: true,
-            } => node,
+                node: Some(node),
+                at_least_width: Some(extra),
+            } => Some((node, extra)),
             _ => None,
         }
     }

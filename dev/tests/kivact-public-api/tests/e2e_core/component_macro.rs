@@ -441,7 +441,7 @@ fn a_callback_prop_keeps_the_handled_result() {
     for (handled, parent_expected) in [(Handled::Yes, false), (Handled::No, true)] {
         let (screen, parent_saw) = mount(move || {
             let parent_saw = signal(false);
-            let view = column((keys(move |_| handled),)).on_key(move |_| {
+            let view = column(keys(move |_| handled)).on_key(move |_| {
                 parent_saw.set(true);
                 Handled::No
             });
@@ -454,7 +454,7 @@ fn a_callback_prop_keeps_the_handled_result() {
     let (screen, parent_saw) = mount(|| {
         let parent_saw = signal(false);
         let go = callback(|_: ()| Handled::Yes);
-        let view = column((press_through(go),)).on_key(move |_| {
+        let view = column(press_through(go)).on_key(move |_| {
             parent_saw.set(true);
             Handled::No
         });
@@ -643,15 +643,15 @@ fn lazy_children_are_made_inside_the_components_context() {
     struct Depth(u8);
     #[component]
     fn shelf(children: kivact::view::Children) -> impl Element {
-        column((kivact::state::provide(Depth(7), move || {
+        column(kivact::state::provide(Depth(7), move || {
             column(children.into_views())
-        }),))
+        }))
     }
     #[component]
     fn depth_text() -> impl Element {
         text(use_context::<Depth>().0.to_string())
     }
-    let (screen, _) = mount(|| ((), shelf((depth_text(),))));
+    let (screen, _) = mount(|| ((), shelf(depth_text())));
     assert!(screen.query_by_text("7").is_some());
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }

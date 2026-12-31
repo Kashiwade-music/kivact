@@ -357,11 +357,11 @@ pub(super) fn menus_dropdown_search(
                     ],
                 )
                 .on_activate(move |key: &'static str| status.set(format!("Add · {key}")))
-                .offset(0.0)
+                .placement(kivact::view::Placement::Below)
                 .attach(
                     kivact::ui::button("Add")
                         .variant(kivact::ui::ButtonVariant::Secondary)
-                        .trailing(kivact::view::icon("chevron-down")),
+                        .end(kivact::view::icon("chevron-down")),
                 ),
                 kivact::ui::menu(
                     "Select",
@@ -372,11 +372,11 @@ pub(super) fn menus_dropdown_search(
                     ],
                 )
                 .on_activate(move |key: &'static str| status.set(format!("Select · {key}")))
-                .offset(0.0)
+                .placement(kivact::view::Placement::Below)
                 .attach(
                     kivact::ui::button("Select")
                         .variant(kivact::ui::ButtonVariant::Secondary)
-                        .trailing(kivact::view::icon("chevron-down")),
+                        .end(kivact::view::icon("chevron-down")),
                 ),
                 kivact::ui::button("Operator Search")
                     .variant(kivact::ui::ButtonVariant::Secondary)
@@ -454,9 +454,7 @@ pub(super) fn dialogs_tooltip() -> kivact::view::Node {
                     "Camera View",
                     kivact::ui::button("Hover me").variant(kivact::ui::ButtonVariant::Secondary),
                 )
-                .placement(kivact::view::Placement::Below)
-                .align(kivact::view::OverlayAlign::Center)
-                .offset(6.0)
+                .placement(kivact::view::Placement::Below.offset(6.0))
                 .content(move || {
                     column((
                         text("Camera View").style(style().font_weight(600)),
@@ -474,9 +472,7 @@ pub(super) fn dialogs_tooltip() -> kivact::view::Node {
                     "Scale",
                     kivact::ui::button("S").variant(kivact::ui::ButtonVariant::Secondary),
                 )
-                .placement(kivact::view::Placement::Below)
-                .align(kivact::view::OverlayAlign::Center)
-                .offset(6.0)
+                .placement(kivact::view::Placement::Below.offset(6.0))
                 .content(move || {
                     column((
                         text("Scale").style(style().font_weight(600)),
@@ -497,9 +493,7 @@ pub(super) fn dialogs_tooltip() -> kivact::view::Node {
                         .hide_label(true)
                         .icon(kivact::view::icon("info")),
                 )
-                .placement(kivact::view::Placement::Below)
-                .align(kivact::view::OverlayAlign::Center)
-                .offset(6.0)
+                .placement(kivact::view::Placement::Below.offset(6.0))
                 .content(move || {
                     column((
                         text("Tool information").style(style().font_weight(600)),

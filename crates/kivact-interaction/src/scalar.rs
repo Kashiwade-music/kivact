@@ -11,8 +11,8 @@
 //! value units or, with [`ScalarStep::Position`](crate::ScalarStep::Position), in
 //! travel. The slider's thumb and the spin button share this
 //! private implementation, except that the spin button leaves the value text
-//! to the native editor. [`RangeScalarApi`](crate::RangeScalarApi) builds two ends
-//! on the same plumbing. The reading direction a horizontal track mirrors in
+//! to the native editor. [`RangeScalarApi`](crate::RangeScalarApi) builds several
+//! thumbs on the same plumbing. The reading direction a horizontal track mirrors in
 //! comes from `kivact::view::ReadingDirection` (`provide_direction`,
 //! `use_direction`).
 //!
@@ -72,4 +72,4 @@ pub(crate) use ops::ScalarOps;
 pub(crate) use range::{follow_range, follow_ranges};
 pub use relative::{Overshoot, RelativeDrag, RelativeDragApi};
 pub use touch::TouchSliderGesture;
-pub(crate) use track::Grip;
+pub(crate) use track::{Grip, ThumbValues};

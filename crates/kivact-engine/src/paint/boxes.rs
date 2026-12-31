@@ -59,7 +59,7 @@ impl Model {
         };
         Boxes {
             border: *outline,
-            padding: outline.inset(shape::border_widths(p.border.as_ref())),
+            padding: shape::padding_box(border, p),
             content: outline.inset(inside),
             glyphs,
             frames: (0..layers.len())

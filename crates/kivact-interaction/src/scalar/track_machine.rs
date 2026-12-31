@@ -1,12 +1,12 @@
 //! Role: Keep track attachment geometry and the current grab in one phase.
 use super::track_data::{Geometry, Grab};
 use kivact_core::state::{Machine as MachineTrait, Step};
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum TrackGesture {
     Idle,
     Grabbing(Grab),
 }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum State {
     Detached,
     Attached {
@@ -30,7 +30,7 @@ impl MachineTrait for Machine {
             (State::Attached { gesture, .. }, Event::Attach(geometry)) => {
                 Step::to(State::Attached {
                     geometry,
-                    gesture: *gesture,
+                    gesture: gesture.clone(),
                 })
             }
             (State::Detached, Event::Attach(geometry)) => Step::to(State::Attached {

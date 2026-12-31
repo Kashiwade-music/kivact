@@ -119,7 +119,7 @@ pub(crate) fn create_dialog(scene: Demo) -> impl IntoView {
                         scene.hide(Overlay::Create);
                         use_toaster().push(
                             Toast::new("Operation created")
-                                .body(title.get())
+                                .description(title.get())
                                 .tone(Tone::Success)
                                 .duration(Some(Duration::from_secs(4))),
                         );
@@ -132,7 +132,7 @@ pub(crate) fn delete_dialog(scene: Demo) -> impl IntoView {
     let confirmation = editing(scene.overlay, Overlay::Delete);
     // An irreversible question: an outside press does not answer it.
     kivact::ui::dialog("Delete operation", scene.open(Overlay::Delete))
-        .mode(kivact::ui::DialogKind::AlertModal)
+        .kind(kivact::ui::DialogKind::AlertModal)
         .content(move || {
             list((
                 row((
@@ -161,7 +161,7 @@ pub(crate) fn delete_dialog(scene: Demo) -> impl IntoView {
                             .update(|rows| rows.retain(|r| !ids.contains(&r.id)));
                         scene.selected.set(Vec::new());
                         scene.hide(Overlay::Delete);
-                        use_toaster().push(Toast::new("Deleted").body(format!("Deleted {} operations.", ids.len())).tone(Tone::Danger).duration(Some(Duration::from_secs(4))));
+                        use_toaster().push(Toast::new("Deleted").description(format!("Deleted {} operations.", ids.len())).tone(Tone::Danger).duration(Some(Duration::from_secs(4))));
                     }),
             )
         })
@@ -221,9 +221,10 @@ pub(crate) fn overlay_layer(scene: Demo) -> Node {
         create_dialog(scene),
         delete_dialog(scene),
         drawer_dialog(scene),
-        kivact::ui::command_palette(palette_commands(), scene.open(Overlay::Palette))
+        kivact::ui::command_palette(palette_commands())
+            .open(scene.open(Overlay::Palette))
             .on_activate(move |command| run_command(scene, command))
-            .footer(g::mono("Up/Down move     Enter run     Esc close")),
+            .footer(|| g::mono("Up/Down move     Enter run     Esc close")),
     ))
 }
 
@@ -244,7 +245,7 @@ fn run_command(scene: Demo, command: PaletteCommand) {
         PaletteCommand::Notify => {
             kivact::interaction::use_toaster().push(
                 Toast::new("Notice")
-                    .body("The system is running normally.")
+                    .description("The system is running normally.")
                     .tone(Tone::Info)
                     .duration(Some(Duration::from_secs(4))),
             );
@@ -255,9 +256,7 @@ fn run_command(scene: Demo, command: PaletteCommand) {
 
 fn drawer_dialog(scene: Demo) -> impl IntoView {
     kivact::ui::dialog("Operation details", scene.open(Overlay::Drawer))
-        .mode(kivact::ui::DialogKind::Drawer(
-            kivact::geometry::Edge::Right,
-        ))
+        .kind(kivact::ui::DialogKind::Sheet(kivact::geometry::Edge::Right))
         .content(drawer_body)
         .footer(move || {
             (

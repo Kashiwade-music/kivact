@@ -210,7 +210,7 @@ impl ArrangementView {
             loop_min_duration,
             on_edit,
             track_data,
-            selected,
+            selected: collection.selected,
             selection: collection.selection,
             playhead,
             frame,
@@ -226,7 +226,7 @@ impl ArrangementView {
             markers,
             snap,
             step,
-            active_auto: collection.active_auto,
+            point: collection.point,
             edit,
             press,
             gesture,
@@ -274,7 +274,8 @@ fn validated_length(length: Value<f64>) -> Value<f64> {
 struct CollectionInputs {
     selection: Value<Vec<u64>>,
     regions: Value<crate::editors::arrangement::a11y::targets::Regions>,
-    active_auto: kivact::state::Signal<Option<(u64, u64)>>,
+    selected: kivact::state::Signal<Vec<u64>>,
+    point: kivact::state::Signal<Option<(u64, u64)>>,
     choose: kivact::interaction::ListApi<u64>,
 }
 fn collection_inputs(
@@ -283,8 +284,25 @@ fn collection_inputs(
     selected: kivact::state::Signal<Vec<u64>>,
 ) -> CollectionInputs {
     let selection = selected.into_value();
-    let (regions, active_auto) =
+    let (regions, stored) =
         crate::editors::arrangement::a11y::targets::create(track_data, data, selection);
+    // The editor selects clips or one point: writing the clips lets go of the
+    // point, and clips the application selects win over it.
+    let selected = kivact::state::binding(
+        move || selected.get(),
+        move |ids| {
+            stored.set(None);
+            selected.set(ids);
+        },
+    );
+    let point = kivact::state::binding(
+        move || {
+            stored
+                .get()
+                .filter(|_| selection.with(|clips| clips.is_empty()))
+        },
+        move |point| stored.set(point),
+    );
     let order = kivact::state::memo(move || {
         data.get()
             .into_iter()
@@ -295,8 +313,9 @@ fn collection_inputs(
     let choose = crate::editors::shared::selection::controller(order, selected);
     CollectionInputs {
         selection,
+        selected,
         regions,
-        active_auto,
+        point,
         choose,
     }
 }

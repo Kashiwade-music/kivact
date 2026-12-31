@@ -116,7 +116,8 @@ pub(crate) fn paint(p: &mut PaintProps) {
     }
     if let Some(ring) = &mut p.ring {
         ring.width = extent(ring.width);
-        ring.offset = extent(ring.offset);
+        // A negative offset draws the outline inside the box, as in CSS.
+        ring.offset = offset(ring.offset);
     }
     corners(&mut p.radius);
     if let Some(Fill::Layers(layers)) = &mut p.background {

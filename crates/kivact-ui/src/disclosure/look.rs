@@ -9,7 +9,8 @@ use std::time::Duration;
 /// Timing of a disclosure's opening and closing. Configure it through [`DisclosureTheme`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct DisclosureMotion {
-    /// Whether the content animates its size.
+    /// Whether the content of a disclosure animates its size. A code block
+    /// that folds under its title always does, with the same transition.
     pub animate: bool,
     /// The duration of the size animation.
     pub duration: Duration,
@@ -60,27 +61,28 @@ pub(crate) fn disclosure_indicator(_: &Theme, state: &Look<DisclosureRecipeState
 /// A disclosure's content under the trigger.
 pub(crate) fn disclosure_content(t: &Theme, _: &Look<DisclosureRecipeState>) -> Style {
     style()
-        .enter_size(kivact_core::view::Orientation::Vertical)
-        .exit_size(kivact_core::view::Orientation::Vertical)
         .flex_direction(FlexDirection::Column)
         .padding_bottom(t.get(&kivact_core::style::space::MD_VAR))
         .color(kivact_core::style::color::TEXT_MUTED)
 }
 
-/// A panel's fixed position within its accordion.
+/// Where a section stands in its disclosure group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisclosureGroupPosition {
-    /// Zero-based panel index.
+    /// The section's index, from 0.
     pub index: usize,
-    /// Number of panels in the group.
+    /// How many sections the group has.
     pub count: usize,
 }
 
-/// Actual disclosure state with optional group geometry for theme decoration.
+/// What a disclosure's recipes read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisclosureRecipeState {
+    /// The input state of the trigger or the content.
     pub input: kivact_core::custom::PartState,
+    /// Whether the section is open.
     pub open: bool,
+    /// Where the section stands in its group; `None` outside a group.
     pub group: Option<DisclosureGroupPosition>,
 }
 

@@ -47,20 +47,19 @@ use kivact::prelude::*;
 use kivact_ui_pop as pop;
 #[component]
 fn customer() -> impl Element {
-    kivact::ui::item_list((
+    kivact::ui::item_list(
         kivact::ui::item_row("Haruka Sato").description("Team plan")
-            .media(kivact::ui::avatar("HS").fallback_content(||text("HS"))
+            .media(kivact::ui::avatar("HS").initials("HS")
                 .variant(pop::AvatarSize(48.0))
                 .variant(pop::AvatarHue(330.0))
                 .status_content(pop::avatar_decorations().size(48.0).hue(330.0).halo(true).online(true)))
-            .actions(kivact::ui::button("Open")),
-    ))
+            .actions(kivact::ui::button("Open")))
 }
 ```
 
 `item_row` exposes a list item, with `.media(..)`, `.description(..)` and `.actions(..)` slots. An icon tile can use `.media(icon("user")).variant(pop::Hue::Blue)`.
 
-`AvatarSize` and `AvatarHue` set the pixel diameter and the continuous hue angle of an avatar. `pop::avatar_decorations()` draws the halo ring and the online dot; mount it in `.status_content(..)`. Supply initials through `.fallback_content(|| text("HS"))`. Standard avatar image, shape and semantic status options remain available.
+`AvatarSize` and `AvatarHue` set the pixel diameter and the continuous hue angle of an avatar. `pop::avatar_decorations()` draws the halo ring and the online dot; mount it in `.status_content(..)`. Supply initials through `.initials("HS")`. Standard avatar image, shape and semantic status options remain available.
 
 ## Navigation and steps
 

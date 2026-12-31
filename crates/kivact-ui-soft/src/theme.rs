@@ -12,11 +12,10 @@ use kivact::style::{
     rgb, space,
 };
 use kivact::ui::theme::{
-    AvatarTheme, DataTableTheme, DialogCenter, DialogTheme, DisclosureTheme, ItemListTheme,
-    ProgressTheme, SkeletonTheme, SpinnerTheme, ToastTheme, ToggleButtonTheme, avatar_group,
-    button, button_group, calendar, carousel, combobox, data_table, date_input, dropzone,
-    hover_card, sidebar, skeleton, spinner, stepper, syntax, time_input, toast, toggle_group,
-    toolbar,
+    AvatarTheme, DataTableTheme, DisclosureTheme, ItemListTheme, ProgressTheme, SkeletonTheme,
+    SpinnerTheme, ToastTheme, ToggleButtonTheme, avatar_group, button, button_group, calendar,
+    carousel, combobox, data_table, date_input, dropzone, hover_card, sidebar, skeleton, spinner,
+    stepper, syntax, time_input, toast, toggle_group, toolbar,
 };
 use kivact::ui::{DisclosureMotion, ProgressMotion, ToggleLabelReservation};
 
@@ -179,7 +178,6 @@ fn set_ui_layout(theme: Theme) -> Theme {
         .set(&button_group::TEXT_BACKGROUND_VAR, &c::BG_MUTED_VAR)
         .set(&button_group::TEXT_COLOR_VAR, &c::TEXT_PRIMARY_VAR)
         .set(&toggle_group::GAP_VAR, &s::SPACE_S1_VAR)
-        .set(&hover_card::OFFSET_VAR, &s::SPACE_S1_VAR)
         .set(
             &hover_card::VIEWPORT_MARGIN_VAR,
             &s::SPACE_LAYER_VIEWPORT_GUTTER_VAR,
@@ -208,12 +206,10 @@ fn set_ui_table(theme: Theme, mode: ThemeMode) -> Theme {
         .set(&combobox::MUTED_VAR, &c::TEXT_SECONDARY_VAR)
         .set(&combobox::BACKGROUND_VAR, &c::BG_POPOVER_VAR)
         .set(&combobox::BORDER_VAR, &c::BORDER_VAR)
-        .set(&combobox::ACTIVE_BACKGROUND_VAR, &c::OVERLAY_HOVER_VAR)
         .set(&combobox::CHIP_BACKGROUND_VAR, &c::ACCENT_MUTED_VAR)
         .set(&combobox::FOCUS_VAR, &c::ACCENT_VAR)
         .set(&combobox::FIELD_RADIUS_VAR, &r::RADIUS_ELEMENT_VAR)
         .set(&combobox::CHIP_RADIUS_VAR, &r::RADIUS_ELEMENT_VAR)
-        .set(&combobox::OPTION_RADIUS_VAR, &r::RADIUS_ELEMENT_VAR)
         .set(&combobox::FOCUS_RING_VAR, m::FOCUS_RING_WIDTH)
         .set(&combobox::DISABLED_OPACITY_VAR, m::DISABLED_OPACITY)
         .set(&combobox::EMPTY_FONT_SIZE_VAR, t::BODY.size_px)
@@ -257,7 +253,6 @@ fn settings(theme: Theme) -> Theme {
         t.title_lines(Some(1)).description_lines(Some(1))
     });
     let theme = tune(theme, |t: AvatarTheme| t.name_tooltip(true));
-    let theme = tune(theme, |t: DialogTheme| t.center(DialogCenter::Window));
     let theme = tune(theme, |t: DisclosureTheme| {
         t.motion(DisclosureMotion {
             transition: Some(Transition::spring(Spring {

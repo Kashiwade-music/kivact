@@ -5,6 +5,8 @@ use super::types::{
     DataTable, DataTableContext, PagePlan, PageSetting, Paging, RowName, SortSetting,
 };
 use crate::data_table::look::DataTableTheme;
+use crate::layer::with_base_recipe_style;
+use kivact_core::custom::PartState;
 use kivact_core::i18n::message;
 use kivact_core::state::{IntoValue, Signal};
 use kivact_core::view::Element;
@@ -12,7 +14,7 @@ use kivact_core::view::Element;
 use kivact_core::state::{binding, memo, signal};
 use kivact_core::style::{Length, pct, style};
 use kivact_core::view::{IntoView, Role, View, for_each, show};
-use kivact_core::view::{column, scroll, text};
+use kivact_core::view::{column, node, scroll, text};
 use kivact_interaction::{ScalarRange, Selection, SortOrder, use_data_table, use_data_table_model};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -123,8 +125,12 @@ where
         model: plan.model,
         selection: table.selection,
         sort: navigation.sort,
-        filter: table.filter,
-        column_filters: table.column_filters,
+        filter: table
+            .filter
+            .map(|query| first_page_after(query, plan.paging)),
+        column_filters: table
+            .column_filters
+            .map(|queries| first_page_after(queries, plan.paging)),
         typed_column_filters: table.typed_column_filters,
         paging,
     };
@@ -144,11 +150,11 @@ where
     );
     let grid = grid_plan(&mut table, &plan, navigation);
     regions(
-        crate::layer::with_base_recipe_style(
+        with_base_recipe_style(
             table.root,
             |r: &DataTableTheme| r.frame_recipe(),
             &variants,
-            kivact_core::custom::PartState::default,
+            PartState::default,
         ),
         toolbar,
         footer,
@@ -157,6 +163,19 @@ where
         plan.page_rows,
         table.empty,
     )
+}
+/// `state` that shows the first page whenever it is written.
+fn first_page_after<T: kivact_core::state::PropValue>(
+    state: Signal<T>,
+    paging: PagingPlan,
+) -> Signal<T> {
+    let Some((page, _)) = paging.page() else {
+        return state;
+    };
+    binding(state, move |next: T| {
+        state.set(next);
+        page.set(0);
+    })
 }
 fn model_plan<R, K>(table: &mut DataTable<R, K>) -> ModelPlan<R, K>
 where
@@ -644,6 +663,7 @@ where
     } else {
         page_rows
     };
+    let variants = grid.variants.clone();
     let head = rows::header(&grid);
     let key = grid.key.clone();
     let behavior = grid.behavior;
@@ -662,24 +682,31 @@ where
             },
         )
     };
-    let empty_view = show(
-        move || page_rows.with(Vec::is_empty),
-        move || {
-            empty.as_ref().map_or_else(
-                || {
-                    text(message("data_table.empty", "No results found."))
-                        .style(
-                            style()
-                                .padding(24)
-                                .color(kivact_core::style::color::TEXT_MUTED),
-                        )
-                        .into_view()
-                },
-                |empty| empty(),
-            )
-        },
+    let empty_view = {
+        let variants = variants.clone();
+        show(
+            move || page_rows.with(Vec::is_empty),
+            move || {
+                let content = match &empty {
+                    Some(empty) => empty(),
+                    None => text(message("data_table.empty", "No results found.")).into_view(),
+                };
+                with_base_recipe_style(
+                    node().child(content),
+                    |r: &DataTableTheme| r.empty_recipe(),
+                    &variants,
+                    PartState::default,
+                )
+            },
+        )
+    };
+    let body = with_base_recipe_style(
+        column((body, empty_view)),
+        |r: &DataTableTheme| r.body_recipe(),
+        &variants,
+        PartState::default,
     );
-    let mut grid = column((head, column((body, empty_view)).role(Role::RowGroup)))
+    let mut grid = column((head, body.role(Role::RowGroup)))
         .part(behavior.grid())
         .row_count(move || row_metadata.with(|metadata| metadata.count))
         .column_count(move || column_metadata.with(|metadata| metadata.0))
@@ -693,11 +720,14 @@ where
     if let Some(sticky) = &sticky {
         grid = grid.node_ref(sticky.content);
     }
-    let mut scroller = scroll(grid)
-        .axes(kivact_core::view::ScrollAxes::Horizontal)
-        // The rows keep their height in a bounded parent: the caller's own
-        // scroll view carries them.
-        .style(style().flex_shrink(0));
+    // The rows keep their height in a bounded parent: the caller's own
+    // scroll view carries them.
+    let mut scroller = with_base_recipe_style(
+        scroll(grid).axes(kivact_core::view::ScrollAxes::Horizontal),
+        |r: &DataTableTheme| r.grid_recipe(),
+        &variants,
+        PartState::default,
+    );
     if let Some(sticky) = &sticky {
         scroller = scroller.node_ref(sticky.viewport);
     }

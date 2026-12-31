@@ -105,7 +105,7 @@ fn button_variants(scene: Demo) -> impl kivact::view::Element {
                 .on_press(move || {
                     use_toaster().push(
                         Toast::new("Approve")
-                            .body("Operation approved.")
+                            .description("Operation approved.")
                             .tone(Tone::Success)
                             .duration(Some(Duration::from_secs(3))),
                     );
@@ -153,9 +153,7 @@ fn button_sizes(scene: Demo) -> impl kivact::view::Element {
                     .variant(kivact::ui::ButtonVariant::Secondary)
                     .style(style().width(34).padding_x(0)),
             )
-            .placement(kivact::view::Placement::Below)
-            .align(kivact::view::OverlayAlign::Center)
-            .offset(6.),
+            .placement(kivact::view::Placement::Below.offset(6.)),
             kivact::ui::tooltip(
                 "Add",
                 kivact::ui::button("Add")
@@ -164,9 +162,7 @@ fn button_sizes(scene: Demo) -> impl kivact::view::Element {
                     .hide_label(true)
                     .style(style().width(34).padding_x(0)),
             )
-            .placement(kivact::view::Placement::Below)
-            .align(kivact::view::OverlayAlign::Center)
-            .offset(6.),
+            .placement(kivact::view::Placement::Below.offset(6.)),
         )),
     )
 }
@@ -230,7 +226,7 @@ fn button_group(
                     ],
                 )
                 .on_activate(move |_: &'static str| scene.show(Overlay::Create))
-                .offset(0.)
+                .placement(kivact::view::Placement::Below)
                 .attach(
                     kivact::ui::button("▾")
                         .variant(kivact::ui::Slant)
@@ -252,9 +248,7 @@ fn button_toolbar(
         line((
             kivact::ui::toolbar("Console tools").start((
                 kivact::ui::tooltip("Undo  Ctrl+Z", g::tool_button("Undo"))
-                    .placement(kivact::view::Placement::Below)
-                    .align(kivact::view::OverlayAlign::Center)
-                    .offset(6.),
+                    .placement(kivact::view::Placement::Below.offset(6.)),
                 g::tool_button("Copy").on_press(|| {
                     spawn(platform::copy_text("OPS-2041"));
                 }),
@@ -286,7 +280,7 @@ fn chevron_action(note: impl IntoView) -> impl kivact::view::Element {
             .child(g::chevron("▷ DEPLOY", "READY").on_press(move || {
                 use_toaster().push(
                     Toast::new("Deploy complete")
-                        .body("All workers started.")
+                        .description("All workers started.")
                         .tone(Tone::Success)
                         .duration(Some(Duration::from_secs(4))),
                 );

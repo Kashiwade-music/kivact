@@ -2,7 +2,6 @@
 
 /// Accessibility role of a node or scene region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-/// Role.
 pub enum Role {
     /// Generic.
     Generic,
@@ -112,6 +111,23 @@ pub enum Role {
     Main,
     /// A named section of the application.
     Region,
+}
+
+impl Role {
+    /// Whether the texts and images inside name a node of this role that has
+    /// no name of its own: "Save" names the button around it.
+    pub fn is_named_by_content(self) -> bool {
+        matches!(
+            self,
+            Self::Button
+                | Self::CheckBox
+                | Self::Link
+                | Self::MenuItem
+                | Self::MenuItemCheckBox
+                | Self::MenuItemRadio
+                | Self::RadioButton
+        )
+    }
 }
 
 /// The meaning of the current item in a related set.

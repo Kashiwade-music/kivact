@@ -23,20 +23,28 @@ pub(crate) fn badge_label(_: &Theme, _: &Look<BadgeState>) -> Style {
     style()
 }
 
+/// The box of an icon, and of the view at the end.
+pub(crate) fn badge_icon(_: &Theme, _: &Look<BadgeState>) -> Style {
+    style().flex_shrink(0)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct BadgeState {
     pub tone: Tone,
     pub input: kivact_core::custom::PartState,
     /// Whether the badge has an activation callback.
     pub actionable: bool,
-    pub leading_icon: bool,
-    pub trailing_icon: bool,
+    pub has_icon: bool,
+    pub has_end: bool,
+    /// Whether the caller marked it with `.invalid(..)`.
+    pub invalid: bool,
 }
 
 recipe_table! {
-    /// The recipes of a badge: its root and its label.
+    /// The recipes of a badge: its root, its label and the box of each icon.
     BadgeTheme {
         root(root_recipe): BadgeState = badge,
         label(label_recipe): BadgeState = badge_label,
+        icon(icon_recipe): BadgeState = badge_icon,
     }
 }

@@ -321,7 +321,7 @@ fn popup_surface_mounts_the_content_at_its_trigger() {
                     .part(popup.trigger())
                     .name("Options")
                     .child(text("Options")),
-                popup.surface(Placement::Below, || column((button("Inside"),))),
+                popup.surface(Placement::Below, || column(button("Inside"))),
             )),
         )
     });
@@ -349,7 +349,7 @@ fn a_surface_opens_with_the_given_align_and_offset() {
                     .test_id("trigger"),
                 popup.surface(
                     Placement::Below.align(OverlayAlign::Start).offset(8.0),
-                    || column((button("Inside"),)).test_id("surface"),
+                    || column(button("Inside")).test_id("surface"),
                 ),
             )),
         )

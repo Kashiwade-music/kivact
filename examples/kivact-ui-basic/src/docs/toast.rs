@@ -1,56 +1,91 @@
-//! Catalog page of Toast: pushed notifications, variants, actions and durations.
+//! Catalog page of Toast: a notice with an action, one that follows a task, tones and durations.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::interaction::{Tone, use_toaster};
 use kivact::prelude::*;
-use kivact_ui_basic as basic;
 use std::time::Duration;
 
 pub(crate) fn page() -> Page {
     Page::new("toast", "Toast", "Components", include_str!("toast.rs"))
-        .description("A notice that briefly reports the result of an action. Put the standard toast_region(use_toaster()).hold_all_on_hover(true) once at the root of the app, and push with use_toaster().push(Toast::new(title).tone(tone)). The body is the second line, the length is duration, and the action is added as a method of Toast; the icon is drawn by the kit's theme for each tone. With several, the new one stacks slightly behind the others; pointing at them or focusing them opens the list with spacing. While it is open, the timers of all the notices stop, and Escape closes it.")
-        .usage("use kivact::prelude::*;\nuse kivact::ui::{ControlSize};
-use kivact::interaction::{Toast, Tone, use_toaster};\nuse kivact_ui_basic as basic;\nuse std::time::Duration;")
+        .description("A notice that briefly reports the result of an action. Put toast_region(use_toaster()) once at the root of the app, and push from any handler with use_toaster().push(Toast::new(title)). Several stack behind the newest one; the pointer or the focus opens the stack into a list and stops the time of all of them. Escape or a swipe to the right dismisses a toast.")
+        .usage("use kivact::prelude::*;\nuse kivact::interaction::{Tone, use_toaster};\nuse kivact::ui::toast_region;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
-            "default",
-            "Default",
-            "A notice with a title and a body. It disappears after 5 seconds and stacks at the bottom right. The toast_region sits at the root of this catalog.",
-            default,
-        ))
-        .example(Example::new(
-            "variants",
-            "Variants",
-            "tone chooses Neutral, Success, Info, Warning or Danger. Warning and Danger are read out more emphatically to assistive technology. Loading passes a spinner as the icon and sets duration to None, so it stays until it is closed.",
-            variants,
-        ))
+            "basic",
+            "Basic",
+            "A title and a description. The toast leaves after 5 seconds.",
+            basic_toast,
+        ).centered())
         .example(Example::new(
             "action",
-            "With action",
-            "action adds a button. Pressing it calls the callback and closes the notice. Make the callback in the setup and pass it from the handler.",
+            "With Action",
+            "action adds a button, which dismisses the toast and runs the function.",
             with_action,
+        ).centered())
+        .example(Example::new(
+            "promise",
+            "Promise",
+            "Toast::loading stays with a spinner; update gives it the result when the task is done.",
+            follow_a_task,
+        ).centered())
+        .example(Example::new(
+            "tones",
+            "Tones",
+            "tone chooses the icon. Warning and Danger are read out at once by assistive technology.",
+            tones,
         ))
         .example(Example::new(
             "duration",
             "Duration",
-            "duration changes how long it shows. None keeps it until it is closed, and the returned ToastId closes it.",
+            "duration changes how long the toast stays. With None it stays until it is closed.",
             duration,
         ))
 }
 
-// example: default
-fn default() -> impl IntoView {
+// example: basic
+fn basic_toast() -> impl IntoView {
+    button("Show Toast")
+        .variant(ButtonVariant::Outline)
+        .on_press(|| {
+            use_toaster()
+                .push(Toast::new("Event created").description("Sunday, December 3 at 9:00 AM"));
+        })
+}
+// end example
+
+// example: action
+fn with_action() -> impl IntoView {
     button("Show Toast")
         .variant(ButtonVariant::Outline)
         .on_press(|| {
             use_toaster().push(
-                Toast::new("Event has been created").body("Sunday, December 03, 2023 at 9:00 AM"),
+                Toast::new("Event created")
+                    .description("You can undo this action.")
+                    .action("Undo", || {
+                        use_toaster().push(Toast::new("").description("Event creation undone."));
+                    }),
             );
         })
 }
 // end example
 
-// example: variants
-fn variants() -> impl IntoView {
+// example: promise
+fn follow_a_task() -> impl IntoView {
+    button("Create Event")
+        .variant(ButtonVariant::Outline)
+        .on_press(|| {
+            let toaster = use_toaster();
+            let id = toaster.push(Toast::loading("Creating event…"));
+            spawn(async move {
+                sleep(Duration::from_secs(2)).await;
+                toaster.update(id, Toast::new("Event created.").tone(Tone::Success));
+            });
+        })
+}
+// end example
+
+// example: tones
+fn tones() -> impl IntoView {
     let show = |label: &'static str, tone: Tone| {
         button(label)
             .variant(ButtonVariant::Outline)
@@ -60,66 +95,34 @@ fn variants() -> impl IntoView {
             })
     };
     row((
-        show("Default", Tone::Neutral),
+        show("Neutral", Tone::Neutral),
         show("Success", Tone::Success),
         show("Info", Tone::Info),
         show("Warning", Tone::Warning),
         show("Error", Tone::Danger),
-        button("Loading")
-            .variant(ButtonVariant::Outline)
-            .size(ControlSize::Small)
-            .on_press(|| {
-                use_toaster().push(
-                    Toast::new("Loading toast")
-                        .icon_name("loader-circle")
-                        .duration(None),
-                );
-            }),
     ))
-    .style(style().gap(8).align_items(Align::Center))
-}
-// end example
-
-// example: action
-fn with_action() -> impl IntoView {
-    let undone = signal(0);
-    column((
-        button("Create Event")
-            .variant(ButtonVariant::Outline)
-            .on_press(move || {
-                use_toaster().push(
-                    Toast::new("Event created")
-                        .action("Undo", move || undone.update(|count| *count += 1)),
-                );
-            }),
-        basic::muted(move || format!("Undone {} time(s).", undone.get())),
-    ))
-    .style(style().gap(12).align_items(Align::Center))
+    .style(
+        style()
+            .gap(8)
+            .flex_wrap(true)
+            .justify_content(Justify::Center),
+    )
 }
 // end example
 
 // example: duration
 fn duration() -> impl IntoView {
-    let last = signal(None);
+    let show = |label: &'static str, duration: Option<Duration>| {
+        button(label)
+            .variant(ButtonVariant::Outline)
+            .on_press(move || {
+                use_toaster().push(Toast::new(label).duration(duration));
+            })
+    };
     row((
-        button("For 2 seconds")
-            .variant(ButtonVariant::Outline)
-            .on_press(|| {
-                use_toaster().push(Toast::new("Gone soon").duration(Some(Duration::from_secs(2))));
-            }),
-        button("Until dismissed")
-            .variant(ButtonVariant::Outline)
-            .on_press(move || {
-                last.set(Some(use_toaster().push(Toast::new("Stays").duration(None))));
-            }),
-        button("Dismiss it")
-            .variant(ButtonVariant::Ghost)
-            .on_press(move || {
-                if let Some(id) = last.get() {
-                    use_toaster().dismiss(id);
-                }
-            }),
+        show("For 2 seconds", Some(Duration::from_secs(2))),
+        show("Until closed", None),
     ))
-    .style(style().gap(8).align_items(Align::Center))
+    .style(style().gap(8).justify_content(Justify::Center))
 }
 // end example

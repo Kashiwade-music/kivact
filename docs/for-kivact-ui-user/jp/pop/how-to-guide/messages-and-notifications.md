@@ -43,7 +43,7 @@ fn app() -> impl IntoView {
             toaster.push(
                 Toast::new("Saved")
                     .tone(Tone::Success)
-                    .body("Your draft is stored.")
+                    .description("Your draft is stored.")
                     .duration(Some(Duration::from_secs(4))),
             );
         }),
@@ -59,7 +59,7 @@ fn main() -> kivact::Result<()> {
 }
 ```
 
-- `Toast::new(title)` が 1 行目です。`.body(text)` は 2 行目を足し、`.tone(Tone::..)` はアイコンと色を決めます。Pop テーマは、色調のアイコンを右下に置いた角丸のカードを描きます。
+- `Toast::new(title)` が 1 行目です。`.description(text)` は 2 行目を足し、`.tone(Tone::..)` はアイコンと色を決めます。Pop テーマは、色調のアイコンを右下に置いた角丸のカードを描きます。
 - `.duration(Some(d))` は表示する時間を決めます（既定は 5 秒）。`.duration(None)` は閉じるまで残します。ポインターかキーボードのフォーカスが載っているあいだは止まります。
 - `.action(label, handler)` は、トーストにボタンを足します（たとえば「元に戻す」）。押すとハンドラーが動き、トーストが閉じます。
 - `.icon(|| view)` は色調のアイコンを置き換えます。たとえば `.icon(|| icon("gift"))` です。
@@ -144,7 +144,7 @@ fn orders(loading: Signal<bool>, count: Signal<usize>) -> impl Element {
 - [日付と期間を選ぶ](dates-and-calendars.md)。カレンダーの文言のキーは、こちらを参照してください。
 - トーストの API は、`cargo doc -p kivact --open` で `kivact::interaction::Toast`、`kivact::interaction::ToasterApi`、`kivact::ui::toast_region` を見てください。Pop のコンポーネントの全体は `cargo doc -p kivact-ui-pop --open` です。
 
-メッセージのログには、標準の `chat_thread`、`chat_message(author)`、`chat_composer`、`typing_indicator` を使います。`ChatBubbleVariant` は、コンパクトな会話の吹き出しを選びます。`.sender(..)` は著者とは独立した送り手、`.content(..)` はビューを受け取り、`.time(..)` はアプリが整形した時刻を保ちます。段落のまとまりは、個々のメッセージを `ChatBubbleGroup::First`、`Middle`、`Last` で描いて作ります。最初にアバター、最後に時刻を置きます。共有のログが末尾への追従を持ち、メッセージの履歴、ストリーミング、revision はアプリが持ちます。`pop::thread` は、選択、未読数、プレビューを持つ会話の一覧の行のままです。標準の `code_block` は、行番号、ハイライト、折り返し、コピーの表示を提供します。
+メッセージのログには、標準の `chat_thread`、`chat_message(content)`、`chat_bubble(..)`、`chat_composer`、`typing_indicator` を使います。`.sender(..)` は `.author(..)` とは独立した送り手です。吹き出しは文字列か任意のビューを受け取り、`.time(..)` はアプリが整形した時刻を保ちます。段落のまとまりは、1 つのメッセージに複数の吹き出しを入れ、`ChatBubbleGroup::First`、`Middle`、`Last` を付けて作ります。アバターと時刻は共有されます。共有のログが末尾への追従を持ち、メッセージの履歴、ストリーミング、revision はアプリが持ちます。`pop::thread` は、選択、未読数、プレビューを持つ会話の一覧の行のままです。標準の `code_block` は、行番号、ハイライト、折り返し、コピーの表示を提供します。
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -154,11 +154,10 @@ fn conversation() -> impl Element {
     let draft=signal(String::new());
     let sent=signal(Vec::<String>::new());
     kivact::ui::chat_thread((
-        kivact::ui::chat_message("Haruka").content(text("The report is ready."))
-            .time("09:12").variant(pop::ChatBubbleVariant),
-        for_index(sent,|_,message|kivact::ui::chat_message("You")
-            .sender(kivact::ui::ChatSender::User)
-            .content(text(message)).variant(pop::ChatBubbleVariant)),
+        kivact::ui::chat_message(kivact::ui::chat_bubble("The report is ready."))
+            .author("Haruka").time("09:12"),
+        for_index(sent,|_,message|kivact::ui::chat_message(kivact::ui::chat_bubble(text(message)))
+            .sender(kivact::ui::ChatSender::User)),
     )).composer(kivact::ui::chat_composer(draft)
         .on_submit(move|message|sent.update(|sent|sent.push(message))))
 }

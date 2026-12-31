@@ -19,8 +19,9 @@ pub(crate) fn toast() -> ToastTheme {
     ToastTheme::default()
         .region(toast_region)
         .toast(toast_card)
+        .content(toast_content)
         .title(toast_title)
-        .body(toast_body)
+        .description(toast_description)
         .icon(toast_icon)
         .close(toast_close)
 }
@@ -40,13 +41,10 @@ fn toast_region(_t: &Theme, _s: &Look<PartState>, _base: Style) -> Style {
 fn toast_card(_t: &Theme, s: &Look<ToastState>, _base: Style) -> Style {
     let color = s.tone.color();
     style()
-        .flex_direction(kivact::style::FlexDirection::Row)
         .width(340)
         .max_width(kivact::style::pct(100))
         .padding(12)
-        .gap(10)
         .border_radius(9)
-        .align_items(kivact::style::Align::Start)
         .color(color::TEXT)
         .background(color::OVERLAY_SURFACE)
         .backdrop_blur(22)
@@ -59,11 +57,16 @@ fn toast_card(_t: &Theme, s: &Look<ToastState>, _base: Style) -> Style {
         ))
 }
 
+/// The icon, the texts and the buttons of a toast in a row.
+fn toast_content(_: &Theme, _: &Look<ToastState>, base: Style) -> Style {
+    base.gap(10)
+}
+
 fn toast_title(_t: &Theme, _s: &Look<ToastState>, _base: Style) -> Style {
     style().font_weight(600)
 }
 
-fn toast_body(_t: &Theme, _s: &Look<ToastState>, _base: Style) -> Style {
+fn toast_description(_t: &Theme, _s: &Look<ToastState>, _base: Style) -> Style {
     style().font_size(11.5)
 }
 

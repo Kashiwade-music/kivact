@@ -2,7 +2,7 @@
 
 [日本語](../../jp/how-to-guide/slides-and-files.md)
 
-`ui::carousel(index, slides)` edits the caller's index with previous/next buttons and arrow keys. Horizontal arrows follow reading direction; vertical carousels use Up/Down. `.looping()` wraps at the ends and `.items_per_view(2.0)` shows several slides. `CarouselMode::Scroll` uses native scrolling; `Snap::Mandatory` settles on the nearest slide after 120 ms without scrolling. `Snap::None` preserves free scrolling while reporting the nearest index.
+`ui::carousel(index, slides)` edits the caller's index with previous/next buttons and arrow keys. Horizontal arrows follow reading direction; vertical carousels use Up/Down. `.looping(true)` wraps at the ends and `.items_per_view(2.0)` shows several slides, with the current one where `.align(CarouselAlign::Center)` says. `.autoplay(Duration::from_secs(5))` moves on by itself; it rests while the pointer or the focus is in the carousel and does nothing under reduced motion. `.button_variant(..)` and `.button_size(..)` change the two buttons. `CarouselMode::Scroll` uses native scrolling; `Snap::Mandatory` settles on the nearest slide after 120 ms without scrolling. `Snap::None` preserves free scrolling while reporting the nearest index.
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -32,6 +32,6 @@ Selection storage, clearing and selected-name display belong to the caller: stor
 
 Carousel recipes expose root, viewport, track, slide, previous and next. Dropzone recipes expose root, label, hint and status. Each component's theme variables in `kivact::ui::theme::{carousel, dropzone}` hold the optional overrides; default visual values remain in the standard recipes.
 
-The [APG carousel pattern](https://www.w3.org/WAI/ARIA/apg/patterns/carousel/) informs the native semantics. Native groups use names containing Carousel/Slide because role descriptions are unavailable. A focusable carousel group additionally supports arrow navigation. There is no automatic rotation; the regular buttons retain keyboard focus when activated. Headless custom views can use `interaction::use_carousel` and `interaction::use_dropzone`.
+The [APG carousel pattern](https://www.w3.org/WAI/ARIA/apg/patterns/carousel/) informs the native semantics. Native groups use names containing Carousel/Slide because role descriptions are unavailable. A focusable carousel group additionally supports arrow navigation. Automatic rotation is off unless `.autoplay(..)` is given; the regular buttons retain keyboard focus when activated. Headless custom views can use `interaction::use_carousel` and `interaction::use_dropzone`.
 
 `.accept_drop(enabled)` gates drag/drop input independently of `.pick_on_press(true)`. A reactive change to false ends any current drag-over visit through the shared leave event, while native picking remains available. Use this for a compact picker-only field.

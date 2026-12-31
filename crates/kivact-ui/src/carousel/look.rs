@@ -1,5 +1,7 @@
 //! Role: The carousel recipe state, recipe table and default looks.
 
+use crate::button::look::ButtonVariant;
+use crate::control_size::ControlSize;
 use crate::recipe::recipe_table;
 use crate::theme::Look;
 use kivact_core::style::{FlexDirection, Style, Theme, style};
@@ -78,5 +80,13 @@ recipe_table! {
         slide(slide_recipe): CarouselSurfaceState = carousel_slide,
         previous(previous_recipe): CarouselSurfaceState = carousel_control,
         next(next_recipe): CarouselSurfaceState = carousel_control,
+    }
+    settings {
+        /// The variant of the two buttons, for a carousel without
+        /// [`button_variant`](crate::Carousel::button_variant).
+        button_variant(button_variant_value): ButtonVariant = ButtonVariant::Primary,
+        /// The size of the two buttons, for a carousel without
+        /// [`button_size`](crate::Carousel::button_size).
+        button_size(button_size_value): ControlSize = ControlSize::Medium,
     }
 }

@@ -14,6 +14,7 @@ use std::rc::Rc;
 #[derive(Clone, Copy)]
 pub(super) enum Choice {
     Single(Signal<Option<CalendarDate>>),
+    Multiple(Signal<Vec<CalendarDate>>),
     Range {
         value: Signal<Option<DateRange>>,
         pick: MachineHandle<machine::Machine>,
@@ -23,6 +24,7 @@ pub(super) enum Choice {
 // xtask-allow(state): independent: selection_status is the announced selection text, written by State::pick and the effects of selection_choice; month is the shown month, a Signal from the caller's binding (state::create), written by the caller's binding and by the calendar's moves (State::go_to, State::pick and the month buttons of the calendar handle); the day grid's state is read from the Part that grid() returns;
 pub(super) struct State {
     pub(super) chosen_message: Value<String>,
+    pub(super) removed_message: Value<String>,
     pub(super) selection_status: Signal<String>,
     pub(super) owner: Owner,
     /// The App's root when the grid was created: a day of another App has
@@ -51,6 +53,7 @@ pub(super) fn create(
     let registry = roving.clone();
     let selection_status = signal(String::new());
     let chosen = kivact_core::i18n::message("calendar.chosen", "Date selected");
+    let removed = kivact_core::i18n::message("calendar.removed", "Date removed");
     let choice = selection_choice(selection, selection_status);
     let count = policy.months;
     let disabled = policy.disabled.clone();
@@ -79,6 +82,7 @@ pub(super) fn create(
         };
         let anchor = match choice {
             Choice::Single(value) => value.get(),
+            Choice::Multiple(value) => value.with(|days| days.first().copied()),
             Choice::Range { value, .. } => value.get().map(DateRange::start),
         };
         [requested.get(), anchor, initial]
@@ -89,6 +93,7 @@ pub(super) fn create(
     });
     let state = Rc::new(State {
         chosen_message: chosen,
+        removed_message: removed,
         selection_status,
         owner,
         root,
@@ -140,7 +145,7 @@ impl State {
                     }
                     RangePick::Idle => false,
                 },
-                Choice::Single(_) => false,
+                Choice::Single(_) | Choice::Multiple(_) => false,
             }
     }
 
@@ -207,6 +212,10 @@ impl State {
                 }
                 true
             }
+            Choice::Multiple(value) => {
+                self.toggle(value, day);
+                true
+            }
             Choice::Range { pick, .. } => {
                 if matches!(pick.get(),RangePick::Picking{anchor,..} if anchor==day)
                     && self.policy.min_span.get() > 1
@@ -225,6 +234,22 @@ impl State {
         if done && let Some(commit) = self.policy.on_commit {
             commit.call(day);
         }
+    }
+
+    /// Add `day` to the chosen days, or take it away, and announce which.
+    fn toggle(&self, chosen: Signal<Vec<CalendarDate>>, day: CalendarDate) {
+        let mut days = chosen.get_untracked();
+        let message = if let Some(at) = days.iter().position(|chosen| *chosen == day) {
+            days.remove(at);
+            self.removed_message
+        } else {
+            days.push(day);
+            days.sort();
+            self.chosen_message
+        };
+        chosen.set(days);
+        self.selection_status
+            .set(format!("{}: {day}", message.get_untracked()));
     }
 
     /// The arrow, Home, End and Page keys of a focused day.
@@ -274,6 +299,7 @@ fn selection_choice(selection: CalendarSelection, selection_status: Signal<Strin
         kivact_core::i18n::message("calendar.range_cancelled", "Range selection cancelled");
     match selection {
         CalendarSelection::Single(value) => Choice::Single(value),
+        CalendarSelection::Multiple(value) => Choice::Multiple(value),
         CalendarSelection::Range(value) => {
             let pick = machine(
                 RangePick::Idle,

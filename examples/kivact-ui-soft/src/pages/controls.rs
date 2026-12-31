@@ -4,8 +4,8 @@ use kivact::interaction::ListItem;
 use kivact::state::signal;
 use kivact::style::style;
 use kivact::ui::{
-    ButtonVariant, ControlSize, button, button_group, checkbox, progress, radio_group,
-    range_slider, slider, switch, toggle_button,
+    ButtonVariant, ControlSize, button, button_group, checkbox, progress, radio_group, slider,
+    switch, toggle_button,
 };
 use kivact::ui::{RadioGroupVariant, toolbar};
 use kivact::view::Orientation;
@@ -78,8 +78,8 @@ pub(super) fn example_toolbar() -> Node {
         "Keyboard navigation between tools",
         with_key_hints(Orientation::Horizontal, || {
             toolbar("Editing")
-                .start((keyboard_hint(button("Undo")),))
-                .end((keyboard_hint(button("Redo")),))
+                .start(keyboard_hint(button("Undo")))
+                .end(keyboard_hint(button("Redo")))
         }),
     )
 }
@@ -181,7 +181,7 @@ pub(super) fn example_slider() -> Node {
                 .label("Volume")
                 .range(0.0..=100.0)
                 .style(style().width(224)),
-            range_slider(signal(20.0), signal(70.0))
+            slider([signal(20.0), signal(70.0)])
                 .label("Limits")
                 .range(0.0..=100.0)
                 .style(style().width(224)),

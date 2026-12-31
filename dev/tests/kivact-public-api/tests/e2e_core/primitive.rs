@@ -90,15 +90,17 @@ fn a_primitives_draw_layer_runs_again_when_its_size_changes() {
     let drawn: Rc<RefCell<Vec<Size>>> = Rc::new(RefCell::new(Vec::new()));
     let log = drawn.clone();
     let (screen, ()) = mount(move || {
-        let view = column((primitive()
-            .measure((), |_: &(), c: Constraints| {
-                Size::new(c.max_width().unwrap_or(100.0), 20.0)
-            })
-            .draw(move |d, size| {
-                log.borrow_mut().push(size);
-                d.fill_rect(size.to_rect(), kivact::style::color::ACCENT);
-            })
-            .test_id("bar"),));
+        let view = column(
+            primitive()
+                .measure((), |_: &(), c: Constraints| {
+                    Size::new(c.max_width().unwrap_or(100.0), 20.0)
+                })
+                .draw(move |d, size| {
+                    log.borrow_mut().push(size);
+                    d.fill_rect(size.to_rect(), kivact::style::color::ACCENT);
+                })
+                .test_id("bar"),
+        );
         ((), view)
     });
     let first = rect(&screen, "bar");

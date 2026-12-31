@@ -57,7 +57,7 @@ use kivact_types::{A11yRequest, NodeId, OverlayProps};
 
 use kivact_runtime::{IntoValue, Prop as InputProp};
 
-use crate::view::descriptor::{IntoView, View, view_fn};
+use crate::view::descriptor::{IntoView, Mcx, View, view_fn};
 use crate::view::element_data::{Content, Element, Node};
 use crate::view::input::{DismissReason, Key, KeyEvent, Modifiers};
 use crate::view::mount::mount_host;
@@ -108,15 +108,19 @@ pub use kivact_types::SurfacePlacement;
 /// Where an overlay is placed, chosen by its constructor: the reactive source
 /// of [`kivact_types::OverlayAt`] (the same two cases).
 enum Place {
-    /// [`overlay`]: against the node `node` is bound to; `at_least_width`
-    /// from [`Overlay::at_least_anchor_width`].
-    Anchor { node: NodeRef, at_least_width: bool },
+    /// [`overlay`]: against the node `node` is bound to; `at_least_width`,
+    /// how much wider than it, from [`Overlay::at_least_anchor_width`] and
+    /// [`Overlay::wider_than_anchor`].
+    Anchor {
+        node: NodeRef,
+        at_least_width: Option<InputProp<f64>>,
+    },
     /// [`overlay_at`]: at a window point, constant or reactive.
-    /// `width_misuse`: where `.at_least_anchor_width()` was called on it,
-    /// reported once at mount and ignored (a point has no width).
+    /// `width_misuse`: the name of the anchor width setting called on it and
+    /// where, reported once at mount and ignored (a point has no width).
     Point {
         point: InputProp<Point>,
-        width_misuse: Option<&'static Location<'static>>,
+        width_misuse: Option<(&'static str, &'static Location<'static>)>,
     },
 }
 
@@ -128,6 +132,9 @@ pub struct Overlay {
     placement: InputProp<Placement>,
     align: InputProp<OverlayAlign>,
     offset: InputProp<f64>,
+    align_offset: InputProp<f64>,
+    /// The nodes [`Overlay::line_up`] puts over each other: inside, outside.
+    line_up: Option<(NodeRef, NodeRef)>,
     viewport_margin: Option<InputProp<f64>>,
     keep_anchor_clear: bool,
     modal: bool,
@@ -183,11 +190,13 @@ pub fn overlay(
     Overlay {
         place: Place::Anchor {
             node: anchor,
-            at_least_width: false,
+            at_least_width: None,
         },
         placement: placement.into_prop(),
         align: InputProp::constant(OverlayAlign::Start),
         offset: InputProp::constant(0.0),
+        align_offset: InputProp::constant(0.0),
+        line_up: None,
         viewport_margin: None,
         keep_anchor_clear: false,
         modal: false,
@@ -240,6 +249,8 @@ pub fn overlay_at(
         placement: placement.into_prop(),
         align: InputProp::constant(OverlayAlign::Start),
         offset: InputProp::constant(0.0),
+        align_offset: InputProp::constant(0.0),
+        line_up: None,
         viewport_margin: None,
         keep_anchor_clear: false,
         modal: false,
@@ -269,8 +280,42 @@ impl Overlay {
         self
     }
 
+    /// Move the overlay along the anchor's side from where its alignment puts
+    /// it, in logical px: inwards from an aligned edge, forwards when centred.
+    pub fn align_offset(mut self, px: impl IntoValue<f64>) -> Self {
+        self.align_offset = px.into_prop();
+        self
+    }
+
+    /// Take the alignment, the gap and the move along the side that
+    /// `placement` asks for; what it leaves open keeps the overlay's own.
+    pub fn placed(self, placement: SurfacePlacement) -> Self {
+        let layer = match placement.align {
+            Some(align) => self.align(align),
+            None => self,
+        };
+        let layer = match placement.offset {
+            Some(offset) => layer.offset(offset),
+            None => layer,
+        };
+        match placement.align_offset {
+            Some(align_offset) => layer.align_offset(align_offset),
+            None => layer,
+        }
+    }
+
+    /// Lay the overlay over its anchor so that `inside`, a node of the
+    /// overlay, covers `outside`: their start edges and vertical centres meet.
+    /// It is then kept inside the window. While either is bound to no node the
+    /// overlay is on its side of the anchor. A select's list uses it to open
+    /// with the chosen option on the trigger's text.
+    pub fn line_up(mut self, inside: NodeRef, outside: NodeRef) -> Self {
+        self.line_up = Some((inside, outside));
+        self
+    }
+
     /// Inset the available window area by this many logical pixels.
-    /// Overrides the theme's [`kivact_style::Theme::overlay_margin`].
+    /// Overrides the theme's `Theme::overlay_margin`.
     pub fn viewport_margin(mut self, px: impl IntoValue<f64>) -> Self {
         self.viewport_margin = Some(px.into_prop());
         self
@@ -298,10 +343,26 @@ impl Overlay {
     /// (`ErrorKind::Unsupported`) and ignored; with an unbound anchor it does
     /// nothing. A select's list under its trigger uses it.
     #[track_caller]
-    pub fn at_least_anchor_width(mut self) -> Self {
+    pub fn at_least_anchor_width(self) -> Self {
+        self.anchor_width("at_least_anchor_width", InputProp::constant(0.0))
+    }
+
+    /// [`at_least_anchor_width`](Self::at_least_anchor_width) and `extra` px
+    /// more, constant or reactive (CSS
+    /// `min-width: calc(var(--anchor-width) + extra)`). An `extra` that is
+    /// not finite counts as 0.
+    #[track_caller]
+    pub fn wider_than_anchor(self, extra: impl IntoValue<f64>) -> Self {
+        self.anchor_width("wider_than_anchor", extra.into_prop())
+    }
+
+    /// `method`, the setting the caller wrote: at least `extra` px wider than
+    /// the anchor.
+    #[track_caller]
+    fn anchor_width(mut self, method: &'static str, extra: InputProp<f64>) -> Self {
         match &mut self.place {
-            Place::Anchor { at_least_width, .. } => *at_least_width = true,
-            Place::Point { width_misuse, .. } => *width_misuse = Some(Location::caller()),
+            Place::Anchor { at_least_width, .. } => *at_least_width = Some(extra),
+            Place::Point { width_misuse, .. } => *width_misuse = Some((method, Location::caller())),
         }
         self
     }
@@ -380,6 +441,34 @@ fn theme_overlay_margin() -> f64 {
         .get(&kivact_style::control::OVERLAY_MARGIN_VAR)
 }
 
+/// Report an anchor width setting on an overlay placed at a point.
+fn report_width_misuse(cx: &Mcx<'_>, place: &Place) {
+    if let Place::Point {
+        width_misuse: Some((method, loc)),
+        ..
+    } = place
+    {
+        cx.rt.report(
+            Some(cx.owner),
+            UiError::new(
+                ErrorKind::Unsupported,
+                format!(
+                    "`.{method}()` on an overlay placed at a point (`overlay_at`): a point has no width; ignored"
+                ),
+                Some(loc),
+            ),
+        );
+    }
+}
+
+/// The nodes of [`Overlay::line_up`] once both are bound.
+fn bound_line_up((inside, outside): &(NodeRef, NodeRef)) -> Option<kivact_types::LineUp> {
+    Some(kivact_types::LineUp {
+        inside: node_ref::node_value(inside)?,
+        outside: node_ref::node_value(outside)?,
+    })
+}
+
 impl IntoView for Overlay {
     fn into_view(self) -> View {
         view_fn(move |cx| {
@@ -388,6 +477,8 @@ impl IntoView for Overlay {
                 placement,
                 align,
                 offset,
+                align_offset,
+                line_up,
                 viewport_margin,
                 keep_anchor_clear,
                 modal,
@@ -398,20 +489,7 @@ impl IntoView for Overlay {
             let mut common = root.into_modifiers(cx, "an overlay", at);
             let part_modal = std::mem::take(&mut common.part_modal);
             let modal = modal || part_modal;
-            if let Place::Point {
-                width_misuse: Some(loc),
-                ..
-            } = &place
-            {
-                cx.rt.report(
-                    Some(cx.owner),
-                    UiError::new(
-                        ErrorKind::Unsupported,
-                        "`.at_least_anchor_width()` on an overlay placed at a point (`overlay_at`): a point has no width; ignored",
-                        Some(loc),
-                    ),
-                );
-            }
+            report_width_misuse(cx, &place);
             let id = mount_host(cx, NodeType::Overlay, common, Some(at));
             let weak = cx.weak();
             cx.effect(EffectKind::Render, at, move || {
@@ -421,7 +499,7 @@ impl IntoView for Overlay {
                         at_least_width,
                     } => kivact_types::OverlayAt::Anchor {
                         node: node_ref::node_value(node),
-                        at_least_width: *at_least_width,
+                        at_least_width: at_least_width.as_ref().map(InputProp::get),
                     },
                     Place::Point { point, .. } => {
                         kivact_types::OverlayAt::Point(kivact_runtime::Prop::get(point))
@@ -433,6 +511,8 @@ impl IntoView for Overlay {
                         placement: placement.get(),
                         align: align.get(),
                         offset: offset.get(),
+                        align_offset: align_offset.get(),
+                        line_up: line_up.as_ref().and_then(bound_line_up),
                         fit: Some(kivact_types::OverlayFit {
                             margin: viewport_margin
                                 .as_ref()

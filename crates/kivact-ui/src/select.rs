@@ -2,7 +2,11 @@
 
 pub(crate) mod look;
 pub(crate) mod presentation;
+pub(crate) mod rows;
+mod scroll_arrow;
+pub(crate) mod trigger;
 
 mod view;
 
-pub use view::{Select, SelectSheetOption, select};
+pub use look::SelectSheetOption;
+pub use view::{Select, select};

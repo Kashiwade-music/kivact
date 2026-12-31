@@ -5,7 +5,7 @@
 use kivact_types::color_space::{ColorSpace, SpaceColor};
 use kivact_types::motion::TransitionProp;
 use kivact_types::paint::{
-    CornerRadius, Corners, ElementTransform, Fill, FilterOp, Len, PaintProps, Shadow,
+    CornerRadius, Corners, ElementTransform, Fill, FillImage, FilterOp, Len, PaintProps, Shadow,
 };
 use kivact_types::{Edges, Point, Rgba};
 
@@ -145,7 +145,13 @@ fn apply_plain(prop: TransitionProp, v: &[f64], out: &mut PaintProps, text: &mut
     use TransitionProp as P;
     match prop {
         P::Opacity => out.opacity = v[0].clamp(0.0, 1.0),
-        P::Background => out.background = Some(Fill::Solid(rgba4(&v[0..4]))),
+        P::Background => {
+            let color = rgba4(&v[0..4]);
+            match out.background.as_mut().and_then(solid_layer) {
+                Some(layer) => *layer = color,
+                None => out.background = Some(Fill::Solid(color)),
+            }
+        }
         P::BorderColor => {
             if let Some(b) = out.border.as_mut() {
                 b.colors = Edges {
@@ -212,13 +218,34 @@ fn rgba4(v: &[f64]) -> Rgba {
     SpaceColor::new(ColorSpace::Oklab, channels, a).to_srgb()
 }
 
-/// The color of a background; no background is transparent, a layered one
-/// cannot be interpolated.
+/// The color of a background; no background is transparent. Of the layered
+/// ones only a single color can be interpolated, such as one clipped to the
+/// padding box; its clip is the target's from the start.
 fn solid(fill: Option<&Fill>) -> Option<Rgba> {
     match fill {
         None => Some(Rgba::TRANSPARENT),
         Some(Fill::Solid(c)) => Some(*c),
-        Some(Fill::Layers(_)) => None,
+        Some(Fill::Layers(layers)) => match layers.as_slice() {
+            [layer] => match layer.image {
+                FillImage::Solid(c) => Some(c),
+                _ => None,
+            },
+            _ => None,
+        },
+    }
+}
+
+/// The color of a background that is one layer of one color.
+fn solid_layer(fill: &mut Fill) -> Option<&mut Rgba> {
+    let Fill::Layers(layers) = fill else {
+        return None;
+    };
+    match layers.as_mut_slice() {
+        [layer] => match &mut layer.image {
+            FillImage::Solid(c) => Some(c),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

@@ -1,11 +1,16 @@
 //! Role: The date-range field's builder, its ordered draft editing, presets and picker.
 
+use crate::button_group::{fills_group, joined_row};
+use crate::control_semantics::{ControlSemantics, either};
+use crate::control_size::{ControlSize, default_control_size};
+use crate::date_parts::trigger::FieldPresentation;
 use crate::date_range_input::draft::{FieldValidity, RangeFields};
 use crate::date_range_input::look::DateRangeInputTheme;
-use crate::{Calendar, DatePresentation, button, calendar, date_input, dialog};
+use crate::helpers::open_while_enabled;
+use crate::{ButtonVariant, Calendar, DatePresentation, button, calendar, date_input, dialog};
 use kivact_core::i18n::{CalendarDate, DateRange, DateStyle, Weekday, message};
 use kivact_core::state::{IntoText, IntoValue, Signal, Value, binding};
-use kivact_core::view::{Element, IntoView, Node, View, column, node, row};
+use kivact_core::view::{Element, IntoView, Node, View, column, icon, node, row};
 use kivact_interaction::{DraftApi, DraftCommit, DraftOptions, use_draft};
 use std::rc::Rc;
 /// A named range evaluated when the user activates it.
@@ -30,7 +35,7 @@ impl DateRangePreset {
     }
 }
 type Constraint = Rc<dyn Fn(CalendarDate) -> bool>;
-// xtask-allow(state): independent: picker_label, placeholder (else derived from the format), valid (a caller output binding), week_start, presets and constraint (a caller rule each date must pass, absent when none is given) are optional inputs, each set only by its by-value setter
+// xtask-allow(state): independent: picker_label, placeholder (else derived from the format), valid (a caller output binding), week_start, presets and constraint (a caller rule each date must pass, absent when none is given) are optional inputs, size an optional size of its own; each set only by its by-value setter
 /// A range field whose endpoints always form an ordered [`DateRange`].
 pub struct DateRangeInput {
     picker_label: Option<Value<String>>,
@@ -42,6 +47,7 @@ pub struct DateRangeInput {
     format: Value<DateStyle>,
     custom_format: Option<Rc<dyn Fn(CalendarDate) -> String>>,
     placeholder: Option<Value<String>>,
+    size: Option<Value<ControlSize>>,
     valid: Option<Signal<bool>>,
     min: Value<Option<CalendarDate>>,
     max: Value<Option<CalendarDate>>,
@@ -66,6 +72,7 @@ pub fn date_range_input(range: Signal<Option<DateRange>>) -> DateRangeInput {
         format: DateStyle::Iso.into_value(),
         custom_format: None,
         placeholder: None,
+        size: None,
         valid: None,
         min: None.into_value(),
         max: None.into_value(),
@@ -124,6 +131,12 @@ impl DateRangeInput {
     #[track_caller]
     pub fn placeholder(mut self, text: impl IntoText) -> Self {
         self.placeholder = Some(text.into_text_value());
+        self
+    }
+    /// The size of the field; by default that of the group around it.
+    #[track_caller]
+    pub fn size(mut self, size: impl IntoValue<ControlSize>) -> Self {
+        self.size = Some(size.into_value());
         self
     }
     /// Publish whether both endpoint drafts are valid.
@@ -191,65 +204,65 @@ impl Element for DateRangeInput {
 }
 impl IntoView for DateRangeInput {
     fn into_view(self) -> View {
-        self.render(crate::date_parts::trigger::FieldPresentation::Text)
+        self.render(FieldPresentation::Text).into_view()
     }
 }
 impl DateRangeInput {
     /// Open the shared range picker from a caller-owned trigger, without endpoint editors.
-    pub fn attach<T: Element + IntoView + 'static>(self, trigger: T) -> View {
-        self.render(crate::date_parts::trigger::FieldPresentation::trigger(
-            trigger,
-        ))
+    pub fn attach<T: Element + IntoView + 'static>(self, trigger: T) -> Node {
+        self.render(FieldPresentation::trigger(trigger))
     }
-    fn render(self, field: crate::date_parts::trigger::FieldPresentation) -> View {
-        let variants = self.root.authored().variants();
+    fn render(self, field: FieldPresentation) -> Node {
+        let caller = self.root.authored();
+        let variants = caller.variants();
+        let semantics = ControlSemantics::of(&caller, None);
         let accept = self.range_validator();
         let draft = range_draft(self.value, self.valid, accept.clone());
         let open = kivact_core::state::signal(false);
         let trigger_focus = match &field {
-            crate::date_parts::trigger::FieldPresentation::Trigger(attach) => Some(attach.focus),
-            crate::date_parts::trigger::FieldPresentation::Text => None,
+            FieldPresentation::Trigger(attach) => Some(attach.focus),
+            FieldPresentation::Text => None,
         };
         let content = self.picker_content(open, accept.clone(), trigger_focus);
-        if let crate::date_parts::trigger::FieldPresentation::Trigger(attach) = field {
-            return self
-                .root
-                .child(
-                    attach.view(
-                        dialog(self.label, open)
-                            .with_variants(&variants)
-                            .mode(self.presentation.mode())
-                            .hide_title(true)
-                            .content(move || content.call(())),
-                    ),
-                )
-                .into_view();
+        let picker = self
+            .presentation
+            .surface(dialog(
+                self.label,
+                open_while_enabled(open, semantics.disabled),
+            ))
+            .with_variants(&variants)
+            .flush(!self.presentation.sheet())
+            .hide_title(true)
+            .content(move || content.call(()));
+        if let FieldPresentation::Trigger(attach) = field {
+            return self.root.child(attach.view(picker, semantics.disabled));
         }
+        let size = self.size.unwrap_or_else(default_control_size);
         let editors = range_editors(draft);
         let (order_ref, order_error) = order_diagnostic(editors.draft);
-        let (first, last) = self.endpoint_fields(&editors, order_ref);
+        let trigger = button(
+            self.picker_label
+                .unwrap_or_else(|| message("date.range_open", "Choose date range")),
+        )
+        .variant(ButtonVariant::Ghost)
+        .size(size)
+        .disabled(semantics.is_disabled())
+        .hide_label(true)
+        .icon(icon("calendar"));
+        let (first, last) = self.endpoint_fields(&editors, order_ref, semantics, size);
         let root = crate::layer::with_base_recipe_style(
             self.root,
             |r: &DateRangeInputTheme| r.root_recipe(),
             &variants,
             kivact_core::custom::PartState::default,
         );
-        let trigger = button(
-            self.picker_label
-                .unwrap_or_else(|| message("date.range_open", "Choose date range")),
-        );
-        root.child(row((
-            first,
-            last,
-            dialog(self.label, open)
-                .with_variants(&variants)
-                .mode(self.presentation.mode())
-                .hide_title(true)
-                .content(move || content.call(()))
-                .attach(trigger),
-        )))
-        .child(order_error)
-        .into_view()
+        fills_group(root)
+            .child(joined_row(vec![
+                first.into_view(),
+                last.into_view(),
+                picker.attach(trigger),
+            ]))
+            .child(order_error)
     }
 }
 
@@ -344,12 +357,12 @@ impl DateRangeInput {
                     )
                 },
             );
-            row((
-                kivact_core::view::node()
+            let choices = presets.map(|_| {
+                node()
                     .child(choices)
-                    .style(kivact_core::style::style().width(180)),
-                picker,
-            ))
+                    .style(kivact_core::style::style().width(180))
+            });
+            row((choices, picker))
         })
     }
     /// Render independently validated endpoint editors with the shared order diagnostic.
@@ -357,6 +370,8 @@ impl DateRangeInput {
         &self,
         editors: &RangeEditors,
         order_ref: kivact_core::view::NodeRef,
+        semantics: ControlSemantics,
+        size: Value<ControlSize>,
     ) -> (crate::DateInput, crate::DateInput) {
         let variants = self.root.authored().variants();
         let RangeEditors {
@@ -366,40 +381,28 @@ impl DateRangeInput {
             start_valid,
             end_valid,
         } = *editors;
-        let (start_label, end_label, format, min, max, presentation, placeholder, week_start) = (
-            self.start_label,
-            self.end_label,
-            self.format,
-            self.min,
-            self.max,
-            self.presentation,
-            self.placeholder,
-            self.week_start,
-        );
-        let variants = &variants;
-        let mut first = date_input(start)
-            .label(start_label)
-            .format(format)
-            .min(min)
-            .max(max)
-            .presentation(presentation)
-            .with_variants(variants);
-        let mut last = date_input(end)
-            .label(end_label)
-            .format(format)
-            .min(min)
-            .max(max)
-            .presentation(presentation)
-            .with_variants(variants);
-        first = first
-            .valid(start_valid)
-            .invalid(move || draft.draft().get().order_invalid())
-            .with_node(|node| node.described_by(order_ref));
-        last = last
-            .valid(end_valid)
-            .invalid(move || draft.draft().get().order_invalid())
-            .with_node(|node| node.described_by(order_ref));
-        if let Some(placeholder) = placeholder {
+        let endpoint = |value, label, valid| {
+            let order: Value<bool> = (move || draft.draft().get().order_invalid()).into_value();
+            let mut described_by = vec![order_ref];
+            described_by.extend(&semantics.described_by);
+            let marks = ControlSemantics {
+                described_by,
+                invalid: either(Some(order), semantics.invalid),
+                ..semantics.of_part(label)
+            };
+            let field = date_input(value)
+                .format(self.format)
+                .size(size)
+                .min(self.min)
+                .max(self.max)
+                .presentation(self.presentation)
+                .with_variants(&variants)
+                .valid(valid);
+            marks.give_to(field)
+        };
+        let mut first = endpoint(start, self.start_label, start_valid);
+        let mut last = endpoint(end, self.end_label, end_valid);
+        if let Some(placeholder) = self.placeholder {
             first = first.placeholder(placeholder);
             last = last.placeholder(placeholder);
         }
@@ -408,7 +411,7 @@ impl DateRangeInput {
             first = first.format_with(move |date| first_format(date));
             last = last.format_with(move |date| format(date));
         }
-        if let Some(day) = week_start {
+        if let Some(day) = self.week_start {
             first = first.week_start(day);
             last = last.week_start(day);
         }

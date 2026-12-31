@@ -37,7 +37,6 @@ mod indicator;
 mod key_hints;
 mod layout;
 mod lightbox;
-mod link;
 mod markdown;
 mod markdown_parser;
 mod media_overlay;
@@ -74,6 +73,7 @@ mod recipes_groups;
 mod recipes_input;
 mod recipes_metrics;
 mod recipes_navigation;
+mod recipes_navigation_link;
 mod recipes_navigation_pagination;
 mod recipes_navigation_sidebar;
 mod recipes_navigation_stepper;
@@ -211,7 +211,6 @@ pub use layout::{
     layout_panel,
 };
 pub use lightbox::{Lightbox, LightboxHandle, LightboxMedia, lightbox, use_lightbox};
-pub use link::{Link, LinkColor, link};
 pub use markdown::{ContentAlign, HeadingLinks, Markdown, MarkdownDensity, markdown};
 pub use media_overlay::{MediaOverlay, OverlayPosition, OverlayScrim, ShowOn, media_overlay};
 pub use media_query::Breakpoint;
@@ -273,15 +272,14 @@ pub use top_nav::{
 };
 pub use variants::{
     AvatarGroupShape, AvatarSize, BadgeVariant, BannerVariant, BreadcrumbsVariant,
-    ButtonGroupVariant, CardPadding, CardVariant, ChatBubbleVariant, ChatDensity,
-    CodeBlockContainer, CodeBlockSize, CodeBlockWidth, ComposerElevation, DisclosureChevron,
-    DisclosureDensity, DisclosureDividers, DropzoneVariant, Elevation, EmptyStateVariant,
-    HeadingDisplay, ItemAlign, ItemDensity, ItemHighlighted, ItemLayout, LabelPosition,
-    ListDividers, ListEdge, MetadataColumns, MetadataLabelWidth, MetadataOrientation,
-    PaginationSize, RowStatusDot, SectionVariant, SegmentedIconOnly, SegmentedLayout,
-    SkeletonRadius, SpinnerShade, SpinnerVariant, StepCollapsedVariant, StepDensity,
-    StepIndicatorPosition, SystemMessageVariant, TableCellAlign, TableCellDivider,
-    TableRowDividers, TableRowHover, TableRowStriped, TabsDivider, TabsFullBleed, TabsLayout,
-    ToolbarVariant, TreeGuides,
+    ButtonGroupVariant, CardPadding, CardVariant, ChatDensity, CodeBlockContainer, CodeBlockSize,
+    CodeBlockWidth, ComposerElevation, DisclosureChevron, DisclosureDensity, DisclosureDividers,
+    DropzoneVariant, Elevation, EmptyStateVariant, HeadingDisplay, ItemAlign, ItemDensity,
+    ItemHighlighted, ItemLayout, LabelPosition, LinkColor, ListDividers, ListEdge, MetadataColumns,
+    MetadataLabelWidth, MetadataOrientation, PaginationSize, RowStatusDot, SectionVariant,
+    SegmentedIconOnly, SegmentedLayout, SkeletonRadius, SpinnerShade, SpinnerVariant,
+    StepCollapsedVariant, StepDensity, StepIndicatorPosition, SystemMessageVariant, TableCellAlign,
+    TableCellDivider, TableRowDividers, TableRowHover, TableRowStriped, TabsDivider, TabsFullBleed,
+    TabsLayout, ToolbarVariant, TreeGuides,
 };
 pub use visually_hidden::{VisuallyHidden, visually_hidden};

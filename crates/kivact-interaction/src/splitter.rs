@@ -12,3 +12,4 @@ mod handle;
 mod machine;
 mod options;
 pub use handle::{SplitterApi, SplitterState, use_splitter};
+pub use options::SplitterSide;

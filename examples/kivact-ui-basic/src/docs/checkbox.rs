@@ -1,94 +1,179 @@
-//! Catalog page of Checkbox: basic, description, disabled and select all.
+//! Catalog page of Checkbox: label, description, states, cards, a table and a group.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
+use kivact::ui::{
+    ControlSide, FieldOrientation, FieldVariant, table, table_body, table_cell, table_head,
+    table_header, table_row,
+};
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("checkbox", "Checkbox", "Components", include_str!("checkbox.rs"))
-        .description("A checkbox that turns on and off. It is the standard kivact::ui::checkbox in the Lyra look; the caller's signal holds the state.")
-        .usage("use kivact::prelude::*;\nuse kivact_ui_basic as basic;")
+        .description("A box that is on or off. It is the standard kivact::ui::checkbox in the Lyra look; the caller's signal holds the state.")
+        .usage("use kivact::prelude::*;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
             "basic",
             "Basic",
-            "Pass a label and a signal and it works. Click or Space toggles it.",
+            "Pass a label and a bool signal. A click or Space turns it over.",
             basic,
         ))
         .example(Example::new(
             "description",
-            "With description",
-            "An example with a supporting sentence under the label.",
+            "With Description",
+            "A horizontal field with the check box at the start puts the description under the label.",
             description,
-        ))
-        .example(Example::new(
-            "disabled",
-            "Disabled",
-            "A disabled checkbox is drawn faint and cannot be operated.",
-            disabled,
         ))
         .example(Example::new(
             "invalid",
             "Invalid",
-            "invalid set to true makes the border the destructive color and adds a faint ring. Assistive technology hears it too.",
+            "invalid colors the border, the ring and the label, and assistive technology hears it too.",
             invalid,
         ))
         .example(Example::new(
-            "select-all",
-            "Select all",
-            "indeterminate shows that only some of the items are selected. The state of the parent is derived from the signals of the children.",
-            select_all,
+            "disabled",
+            "Disabled",
+            "A disabled check box is drawn faint and cannot be operated.",
+            disabled,
         ))
         .example(Example::new(
-            "field",
-            "In a field",
-            "Put several checkboxes in a basic::field_set and give it a title and a description.",
-            in_field,
+            "title",
+            "With Title",
+            "FieldVariant::Card makes the whole field pressable; selected tints it while the box is checked.",
+            with_title,
+        ))
+        .example(Example::new(
+            "table",
+            "In Table",
+            "hide_label leaves only the box. The box in the header is derived from the selected rows.",
+            in_table,
+        ))
+        .example(Example::new(
+            "group",
+            "Group",
+            "One field can hold several check boxes.",
+            group,
+        ))
+        .example(Example::new(
+            "select-all",
+            "Select All",
+            "indeterminate shows that only some of the items are selected. The state of the parent is derived from the signals of the children.",
+            select_all,
         ))
 }
 
 // example: basic
 fn basic() -> impl IntoView {
-    let accepted = signal(false);
-    column((
-        checkbox("Accept terms and conditions", accepted),
-        text(move || {
-            if accepted.get() {
-                "Accepted".to_string()
-            } else {
-                "Not accepted".to_string()
-            }
-        })
-        .style(style().font_size(12)),
-    ))
-    .style(style().gap(12))
+    checkbox("Accept terms and conditions", signal(false))
 }
 // end example
 
 // example: description
 fn description() -> impl IntoView {
-    let marketing = signal(true);
-    column((
-        checkbox("Marketing emails", marketing),
-        basic::muted("Receive product news and special offers.").style(style().padding_left(24)),
-    ))
-    .style(style().gap(4))
-}
-// end example
-
-// example: disabled
-fn disabled() -> impl IntoView {
-    column((
-        checkbox("Enable notifications", signal(false)).disabled(true),
-        checkbox("Sync across devices", signal(true)).disabled(true),
-    ))
-    .style(style().gap(12))
+    field(
+        "Accept terms and conditions",
+        checkbox("Accept terms and conditions", signal(true)),
+    )
+    .hint("By clicking this checkbox, you agree to the terms and conditions.")
+    .orientation(FieldOrientation::Horizontal)
+    .control_side(ControlSide::Start)
 }
 // end example
 
 // example: invalid
 fn invalid() -> impl IntoView {
-    let accepted = signal(false);
-    checkbox("Accept terms and conditions", accepted).invalid(move || !accepted.get())
+    checkbox("Accept terms and conditions", signal(false)).invalid(true)
+}
+// end example
+
+// example: disabled
+fn disabled() -> impl IntoView {
+    checkbox("Enable notifications", signal(false)).disabled(true)
+}
+// end example
+
+// example: title
+fn with_title() -> impl IntoView {
+    let card = |on: Signal<bool>| {
+        field("Enable notifications", checkbox("Enable notifications", on))
+            .hint("You can enable or disable notifications at any time.")
+            .orientation(FieldOrientation::Horizontal)
+            .control_side(ControlSide::Start)
+            .variant(FieldVariant::Card)
+            .selected(on)
+    };
+    basic::field_group((card(signal(true)), card(signal(false)).disabled(true)))
+}
+// end example
+
+// example: table
+fn in_table() -> impl IntoView {
+    let people = [
+        ("Sarah Chen", "sarah.chen@example.com", "Admin"),
+        ("Marcus Rodriguez", "marcus.rodriguez@example.com", "User"),
+        ("Priya Patel", "priya.patel@example.com", "User"),
+        ("David Kim", "david.kim@example.com", "Editor"),
+    ];
+    let selected = signal(vec!["Sarah Chen"]);
+    let all = binding(
+        move || selected.with(|names| names.len() == people.len()),
+        move |on| {
+            selected.set(if on {
+                people.iter().map(|person| person.0).collect()
+            } else {
+                Vec::new()
+            });
+        },
+    );
+    let rows = people.map(|(name, email, role)| {
+        let on = binding(
+            move || selected.with(|names| names.contains(&name)),
+            move |on| {
+                selected.update(|names| {
+                    names.retain(|other| *other != name);
+                    if on {
+                        names.push(name);
+                    }
+                });
+            },
+        );
+        table_row((
+            table_cell(checkbox(format!("Select {name}"), on).hide_label(true))
+                .width(24)
+                .style(style().padding_right(0)),
+            table_cell(text(name).style(style().font_weight(500))),
+            table_cell(email),
+            table_cell(role),
+        ))
+        .selected(on)
+    });
+    table((
+        table_header(table_row((
+            table_head(checkbox("Select all", all).hide_label(true))
+                .width(24)
+                .style(style().padding_right(0)),
+            table_head("Name"),
+            table_head("Email"),
+            table_head("Role"),
+        ))),
+        table_body(Vec::from(rows)),
+    ))
+}
+// end example
+
+// example: group
+fn group() -> impl IntoView {
+    field(
+        "Show these items on the desktop:",
+        column((
+            checkbox("Hard disks", signal(false)),
+            checkbox("External disks", signal(false)),
+            checkbox("CDs, DVDs, and iPods", signal(false)),
+            checkbox("Connected servers", signal(false)),
+        ))
+        .style(style().gap(8)),
+    )
 }
 // end example
 
@@ -110,16 +195,5 @@ fn select_all() -> impl IntoView {
         .style(style().gap(12).padding_left(24)),
     ))
     .style(style().gap(12))
-}
-// end example
-
-// example: field
-fn in_field() -> impl IntoView {
-    let (a, b) = (signal(true), signal(false));
-    basic::field_set(
-        column((checkbox("Hard disks", a), checkbox("External disks", b))).style(style().gap(12)),
-    )
-    .legend("Show on desktop")
-    .description("Select the items to show on the desktop.")
 }
 // end example

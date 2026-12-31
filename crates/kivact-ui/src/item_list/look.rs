@@ -88,6 +88,15 @@ pub(crate) fn list_header(t: &Theme, _: &Look<PartState>) -> Style {
         .font_weight(600)
 }
 
+/// The rule between two rows of a separated list.
+pub(crate) fn separator(_: &Theme, _: &Look<PartState>) -> Style {
+    style()
+        .width(pct(100))
+        .height(1)
+        .flex_shrink(0)
+        .background(kivact_core::style::color::BORDER)
+}
+
 pub(crate) fn marker(_: &Theme, _: &Look<ItemRowState>) -> Style {
     style()
         .flex_shrink(0)
@@ -104,8 +113,6 @@ pub struct ItemRowState {
     pub position: Option<ItemPosition>,
     pub marker: ItemListMarker,
     pub start: u32,
-    pub title_lines: Option<u32>,
-    pub description_lines: Option<u32>,
 }
 
 impl std::ops::Deref for ItemRowState {
@@ -121,6 +128,7 @@ recipe_table! {
         list_header(list_header_recipe): PartState = list_header,
         marker(marker_recipe): ItemRowState = marker,
         root(root_recipe): PartState = item_list_root,
+        separator(separator_recipe): PartState = separator,
         item(item_recipe): ItemRowState = item,
         body(body_recipe): ItemRowState = item_body,
         content(content_recipe): ItemRowState = content,
@@ -139,10 +147,12 @@ recipe_table! {
     }
 }
 
-/// Actual zero-based position and collection size; this record owns no ordering state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The place of a row in its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Prop)]
 pub struct ItemPosition {
+    /// The zero-based index of the row.
     pub index: usize,
+    /// The number of rows.
     pub count: usize,
 }
 

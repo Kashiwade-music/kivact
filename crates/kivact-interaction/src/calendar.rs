@@ -1,7 +1,7 @@
 //! Role: A calendar grid behavior attaches month, week, day and month-paging parts.
 //!
 //! [`use_calendar_grid`] takes the shown month (the first of the months drawn
-//! side by side), the caller's [`CalendarSelection`] (one day or a range) and
+//! side by side), the caller's [`CalendarSelection`] (one day, several days or a range) and
 //! a [`CalendarOptions`]. The caller draws everything: for each shown month
 //! a container with [`grid`](CalendarGridApi::grid), a [`row`](CalendarGridApi::row)
 //! per week and a [`cell`](CalendarGridApi::cell) per day (a month's days and
@@ -23,6 +23,7 @@
 //! focus nor a choice.
 //!
 //! With [`CalendarSelection::Single`] a choice writes `Some(day)`. With
+//! [`CalendarSelection::Multiple`] it adds the day or takes it away. With
 //! [`CalendarSelection::Range`] the first choice marks that day as the start
 //! (drawn selected, nothing written) and the second writes the range, in
 //! either order. Escape while the second choice is awaited drops the start and

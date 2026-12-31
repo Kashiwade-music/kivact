@@ -48,11 +48,7 @@ pub(crate) fn install(theme: Theme) -> Theme {
                 .description(item_description),
         )
         .with(ToolbarTheme::default().root(toolbar_root))
-        .with(
-            ButtonGroupTheme::default()
-                .root(button_group_root)
-                .joined(false),
-        )
+        .with(ButtonGroupTheme::default().root(button_group_root))
         .with(
             ToggleGroupTheme::default()
                 .root(toggle_group_root)

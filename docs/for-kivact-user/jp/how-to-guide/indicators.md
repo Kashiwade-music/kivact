@@ -26,11 +26,11 @@ fn indicators() -> impl Element {
 }
 ```
 
-`Avatar::src` と `fallback_src` は reactive な optional asset を受け取ります。読み込み中や失敗時は頭文字を表示します。画像 node が読み込み状態を所有し、source の変更で再試行します。`shape` は Circle、Rounded、Square です。`status` は在席の意味と支援技術向けの名前を指定し、`status_content` は独自の重ねる表示を指定します。ボタンには `on_press`、リンクの操作には `.role(Role::Link)` を付けた `on_press` を使います。`name_tooltip(show)` は avatar の名前を tooltip に表示するかどうかを指定します。指定しなければ theme が決め（`AvatarTheme` の `name_tooltip` 設定、既定は表示しない）、別の文字には `ui::tooltip(text, trigger)` で trigger を包みます。group の `max` は reactive で、矢印の移動は共通の roving focus が所有します。
+`Avatar::src` と `fallback_src` は reactive な optional asset を受け取ります。読み込み中や失敗時は頭文字を表示します。画像 node が読み込み状態を所有し、source の変更で再試行します。`shape` は Circle、Rounded、Square です。`status` は在席の意味と支援技術向けの名前を指定し、`status_icon` はその点の中のアイコン、`status_content` は独自の重ねる表示を指定します。`initials(text)` は名前から作る頭文字を置き換えます。ボタンには `on_press`、リンクの操作には `.role(Role::Link)` を付けた `on_press` を使います。`name_tooltip(show)` は avatar の名前を tooltip に表示するかどうかを指定します。指定しなければ theme が決め（`AvatarTheme` の `name_tooltip` 設定、既定は表示しない）、別の文字には `ui::tooltip(text, trigger)` で trigger を包みます。group の `max` は reactive で、矢印の移動は共通の roving focus が所有します。
 
 skeleton は装飾です。reduced motion では時計を一時停止して静止します。spinner は `spinner.loading` の message で名前を付けた status で、Animated 一つで動きます。`label_content` が表示内容を追加し、`.name(...)` が支援技術向けの名前を変えます。`async_view` の既定の loading も同じ spinner を使います。
 
-`kbd` は文字列を受け取り `mod` を解釈します。`kbd_combo` は reactive な論理 key の列を受け取り、`.modifiers(...)` で chord の修飾キーを追加します。`meta` は `Capabilities.command_key` に従い、host が Command と Ctrl を選びます。物理 Ctrl は常に Ctrl です。コンパイル対象 OS による分岐はありません。
+`kbd` は文字列を受け取り `mod` を解釈します。`kbd_combo` は reactive な論理 key の列を受け取り、`.modifiers(...)` で chord の修飾キーを追加します。`meta` は `Capabilities.command_key` に従い、host が Command と Ctrl を選びます。物理 Ctrl は常に Ctrl です。コンパイル対象 OS による分岐はありません。`kbd_key(label)` は、その文字をそのまま出す 1 つの cap です。`.icon(..)` でアイコンを足し、`.hide_label(true)` でアイコンだけを見せます。
 
 `indicators` の theme 変数で時間と placeholder の寸法を設定します。`kivact::ui::theme` には `BadgeTheme`、`AvatarTheme`、`AvatarGroupTheme`、`SkeletonTheme`、`SpinnerTheme`、`KbdTheme` があり、`theme.with(BadgeTheme::default().root(..))` のように表を通して部品の既存の recipe を包めます。利用者の style が既定値を上書きします。
 
@@ -44,6 +44,6 @@ skeleton は装飾です。reduced motion では時計を一時停止して静�
 
 `SkeletonTheme` の `transition` 設定は skeleton の基本 tween を上書きします。コンポーネントが初期遅延、index の時間差、交互の反復を加え、一つの `Animated` と動きを減らす場合の一時停止を保ちます。
 
-`avatar_group(children).overlap(pixels)` は既定の重なりをリアクティブに上書きし、読み方向に従います。`.total(total)` は一部だけ読み込んだグループの総数を表します。`.overflow_content(|count| view)` は実際の省略人数を受け取り、仮のメンバーなしに全一覧を開くラベル付きボタンなどを構成できます。Avatar のイニシャルは先頭と末尾の意味のある名前グリフを使用し、結合絵文字と結合記号も保持します。
+`avatar_group(children).size(size)` は、すべての avatar と人数の円の大きさを決めます。`.overlap(pixels)` は既定の重なりをリアクティブに上書きし、読み方向に従います。`.total(total)` は一部だけ読み込んだグループの総数を表します。`.overflow_content(|count| view)` は実際の省略人数を受け取り、仮のメンバーなしに全一覧を開くラベル付きボタンなどを構成できます。Avatar のイニシャルは先頭と末尾の意味のある名前グリフを使用し、結合絵文字と結合記号も保持します。
 
 `AvatarTheme` の `status_content` part は実際の独自状態コンテンツの枠を Avatar の下・末尾側に配置し、同じ `AvatarState` を受け取ります。枠は状態やラベルの複製を追加せず、内容自体の意味を保持します。既定の省略人数の画像ラベルは `avatar_group.overflow`（`{count} more`）で翻訳できます。

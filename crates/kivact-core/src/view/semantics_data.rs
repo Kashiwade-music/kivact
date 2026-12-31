@@ -37,6 +37,7 @@ pub(crate) enum SemanticInput {
     Disabled(Prop<bool>),
     Hidden(Prop<bool>),
     Invalid(Prop<bool>),
+    Required(Prop<bool>),
     Checked(Prop<bool>),
     Indeterminate(Prop<bool>),
     Expanded(Prop<bool>),

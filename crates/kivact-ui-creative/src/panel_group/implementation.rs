@@ -45,7 +45,7 @@ pub fn panel_group(
         let rectangles = rectangles.clone();
         move |panel| panel_row(panel, panels, drag, rectangles.clone(), &*content)
     });
-    column((rows,))
+    column(rows)
         .role(Role::Group)
         .name(message("creative.panels.label", "Property panels"))
         .style(style().gap(6))

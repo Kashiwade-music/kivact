@@ -20,16 +20,27 @@ pub(crate) fn kbd_key(t: &Theme, _: &Look<KbdKeyState>) -> Style {
         .text_wrap(false)
 }
 
+pub(crate) fn kbd_icon(_: &Theme, _: &Look<KbdKeyState>) -> Style {
+    style().flex_shrink(0)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KbdKeyState {
     pub glyph: String,
     pub label: String,
+    /// Whether the key is shown on a tooltip, whose colors are inverted in many themes.
+    pub on_tooltip: bool,
 }
 
+/// The context of the content of a tooltip.
+#[derive(Clone, Copy)]
+pub(crate) struct OnTooltip;
+
 recipe_table! {
-    /// The recipes of a keyboard shortcut: its root and its keys.
+    /// The recipes of a keyboard shortcut: its root, its keys and the box of a key's icon.
     KbdTheme {
         root(root_recipe): () = kbd,
         key(key_recipe): KbdKeyState = kbd_key,
+        icon(icon_recipe): KbdKeyState = kbd_icon,
     }
 }

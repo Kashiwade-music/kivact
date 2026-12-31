@@ -1,127 +1,162 @@
-//! Catalog page of Carousel: default, several per view, vertical and loop.
+//! Catalog page of Carousel: one or more slides at a time, the gap, vertical and endless.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
-use kivact::view::{Node, Orientation};
-use kivact_ui_basic as basic;
+use kivact::ui::{Card, CarouselAlign, card, carousel};
+use kivact::view::Orientation;
+use std::time::Duration;
 
 pub(crate) fn page() -> Page {
-    Page::new("carousel", "Carousel", "Components", include_str!("carousel.rs"))
-        .description("A component that moves through the slides one at a time (or several at a time). The current position is passed as a binding; the previous and next buttons and the left and right arrow keys (up and down when vertical) move it. The buttons sit 48 px outside the box.")
-        .usage("use kivact::prelude::*;\nuse kivact::style::use_theme;\nuse kivact_ui_basic as basic;")
-        .example(Example::new(
-            "default",
-            "Default",
-            "Pass the view of the slides and a binding for the position. The buttons are disabled at the ends. Tab focuses the box, and the arrow keys move it too.",
-            default,
-        ))
-        .example(Example::new(
-            "per-view",
-            "Items per view",
-            "items_per_view sets how many slides show at once. The last position is the one where all the slides still show.",
-            per_view,
-        ))
-        .example(Example::new(
-            "vertical",
-            "Vertical",
-            "Pass Orientation::Vertical to orientation to stack the slides; the buttons go above and below. Give it a height.",
-            vertical,
-        ))
-        .example(Example::new(
-            "loop",
-            "Loop",
-            "looping(true) wraps from the last slide back to the first, and from the first back to the last.",
-            looped,
-        ))
+    Page::new(
+        "carousel",
+        "Carousel",
+        "Components",
+        include_str!("carousel.rs"),
+    )
+    .description("Shows a row of slides a part at a time. The buttons and the arrow keys move it.")
+    .usage("use kivact::prelude::*;\nuse kivact::ui::carousel;")
+    .align(PreviewAlign::Fill)
+    .example(
+        Example::new(
+            "basic",
+            "Basic",
+            "The first argument is the signal with the index of the current slide.",
+            one_at_a_time,
+        ).centered()
+        .wide(),
+    )
+    .example(
+        Example::new(
+            "multiple",
+            "Multiple",
+            "items_per_view shows more slides at once.",
+            three_at_a_time,
+        ).centered()
+        .wide(),
+    )
+    .example(
+        Example::new(
+            "gap",
+            "With Gap",
+            "gap changes the room between the slides, 16 px otherwise.",
+            with_gap,
+        ).centered()
+        .wide(),
+    )
+    .example(Example::new(
+        "vertical",
+        "Vertical",
+        "Slides from top to bottom, with the buttons above and below. Give the carousel a height.",
+        vertical,
+    ).centered())
+    .example(Example::new(
+        "looping",
+        "Looping",
+        "After the last slide comes the first one again.",
+        looping,
+    ).centered())
+    .example(
+        Example::new(
+            "align",
+            "Alignment",
+            "align puts the current slide at the start, in the middle or at the end of the view.",
+            aligned,
+        )
+        .wide(),
+    )
+    .example(Example::new(
+        "autoplay",
+        "Autoplay",
+        "autoplay moves on after each interval. It rests while the pointer or the focus is in the carousel, and does nothing under reduced motion. button_variant and button_size change the two buttons.",
+        autoplay,
+    ).centered())
 }
 
-// example: default
-fn default() -> impl IntoView {
-    /// A bordered slide with a number.
-    fn slide(number: usize) -> Node {
-        node()
-            .style(
-                style()
-                    .height(120)
-                    .align_items(Align::Center)
-                    .justify_content(Justify::Center)
-                    .border(1, basic::BORDER)
-                    .font_size(30)
-                    .font_weight(600),
-            )
-            .child(text(number.to_string()))
-    }
-    let index = signal(0usize);
-    kivact::ui::carousel(index, (1..=5).map(slide).collect::<Vec<_>>())
-        .style(style().width(240).margin_x(48))
+/// A square card with a number.
+fn slide(number: usize, font_size: f64) -> Card {
+    let number = text(number.to_string()).style(
+        style()
+            .font_size(font_size)
+            .line_height(1.2)
+            .font_weight(600),
+    );
+    card(
+        row(number).style(
+            style()
+                .aspect_ratio(1)
+                .margin_bottom(16)
+                .align_items(Align::Center)
+                .justify_content(Justify::Center),
+        ),
+    )
+    .flush(true)
+    .style(style().margin(4))
+}
+
+/// Five slides with their numbers.
+fn slides(font_size: f64) -> Vec<Card> {
+    (1..=5).map(|number| slide(number, font_size)).collect()
+}
+
+// example: basic
+fn one_at_a_time() -> impl IntoView {
+    carousel(signal(0usize), slides(36.0)).style(style().width(pct(100)).max_width(384))
 }
 // end example
 
-// example: per-view
-fn per_view() -> impl IntoView {
-    /// A bordered slide with a number.
-    fn slide(number: usize) -> Node {
-        node()
-            .style(
-                style()
-                    .height(120)
-                    .align_items(Align::Center)
-                    .justify_content(Justify::Center)
-                    .border(1, basic::BORDER)
-                    .font_size(30)
-                    .font_weight(600),
-            )
-            .child(text(number.to_string()))
-    }
-    let index = signal(0usize);
-    kivact::ui::carousel(index, (1..=6).map(slide).collect::<Vec<_>>())
+// example: multiple
+fn three_at_a_time() -> impl IntoView {
+    carousel(signal(0usize), slides(30.0))
+        .items_per_view(3.0)
+        .style(style().width(pct(100)).max_width(384))
+}
+// end example
+
+// example: gap
+fn with_gap() -> impl IntoView {
+    carousel(signal(0usize), slides(24.0))
         .items_per_view(2.0)
-        .style(style().width(360).margin_x(48))
+        .gap(4.0)
+        .style(style().width(pct(100)).max_width(384))
 }
 // end example
 
 // example: vertical
 fn vertical() -> impl IntoView {
-    /// A bordered slide with a number.
-    fn slide(number: usize) -> Node {
-        node()
-            .style(
-                style()
-                    .height(120)
-                    .align_items(Align::Center)
-                    .justify_content(Justify::Center)
-                    .border(1, basic::BORDER)
-                    .font_size(30)
-                    .font_weight(600),
-            )
-            .child(text(number.to_string()))
-    }
-    let index = signal(0usize);
-    kivact::ui::carousel(index, (1..=5).map(slide).collect::<Vec<_>>())
+    carousel(signal(0usize), slides(30.0))
         .orientation(Orientation::Vertical)
-        .style(style().width(240).height(120).margin_y(48))
+        .style(style().size(200, 232).margin_y(48))
 }
 // end example
 
-// example: loop
-fn looped() -> impl IntoView {
-    /// A bordered slide with a number.
-    fn slide(number: usize) -> Node {
-        node()
-            .style(
-                style()
-                    .height(120)
-                    .align_items(Align::Center)
-                    .justify_content(Justify::Center)
-                    .border(1, basic::BORDER)
-                    .font_size(30)
-                    .font_weight(600),
-            )
-            .child(text(number.to_string()))
-    }
-    let index = signal(0usize);
-    kivact::ui::carousel(index, (1..=3).map(slide).collect::<Vec<_>>())
+// example: looping
+fn looping() -> impl IntoView {
+    carousel(signal(0usize), slides(30.0))
         .looping(true)
-        .style(style().width(240).margin_x(48))
+        .style(style().width(200))
+}
+// end example
+
+// example: align
+fn aligned() -> impl IntoView {
+    carousel(signal(2usize), slides(24.0))
+        .items_per_view(3.0)
+        .align(CarouselAlign::Center)
+        .style(
+            style()
+                .width(pct(100))
+                .max_width(384)
+                .align_self(Align::Center),
+        )
+}
+// end example
+
+// example: autoplay
+fn autoplay() -> impl IntoView {
+    carousel(signal(0usize), slides(30.0))
+        .autoplay(Duration::from_secs(2))
+        .button_variant(ButtonVariant::Ghost)
+        .button_size(ControlSize::Medium)
+        .style(style().width(200))
 }
 // end example

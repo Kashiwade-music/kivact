@@ -249,3 +249,55 @@ fn content_wins_over_the_shortcut() {
     );
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
+
+#[test]
+fn the_description_of_a_trigger_follows_whether_its_tooltip_is_enabled() {
+    let (screen, enabled) = mount(|| {
+        let enabled = signal(false);
+        let save = kivact::ui::button("Save");
+        (
+            enabled,
+            kivact::ui::tooltip("Nothing to save", save).enabled(enabled),
+        )
+    });
+    let description = || screen.get_by_role(Role::Button, "Save").description();
+    assert_eq!(description(), "");
+    enabled.set(true);
+    screen.run_until_idle();
+    assert_eq!(description(), "Nothing to save");
+    enabled.set(false);
+    screen.run_until_idle();
+    assert_eq!(description(), "");
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn the_key_caps_of_a_tooltip_do_not_join_the_input_group_of_its_trigger() {
+    use kivact::ui::theme::InputGroupTheme;
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = seen.clone();
+    let theme = Theme::light().with(InputGroupTheme::default().member(move |_, look, base| {
+        recorded
+            .lock()
+            .expect("no recipe panicked")
+            .push(look.has_kbd);
+        base
+    }));
+    let screen =
+        kivact::test::render_with(kivact::test::RenderOptions::default().theme(theme), || {
+            let clear = kivact::ui::tooltip("Clear it", kivact::ui::button("Clear"));
+            kivact::ui::input_group(kivact::ui::text_input(signal(String::new())))
+                .label("Search")
+                .end(clear.shortcut("Ctrl+K"))
+        });
+    screen.get_by_role(Role::Button, "Clear").focus();
+    screen.advance(DELAY);
+    assert!(shown(&screen, "Clear it"));
+    let seen = seen.lock().expect("no recipe panicked");
+    assert!(!seen.is_empty());
+    assert!(
+        seen.iter().all(|has_kbd| !has_kbd),
+        "the cap in the hint is not one of the group"
+    );
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}

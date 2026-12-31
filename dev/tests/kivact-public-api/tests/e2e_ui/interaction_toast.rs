@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use kivact::geometry::Edge;
 use kivact::interaction::ToastId;
-use kivact::interaction::{InteractionPolicy, ToastOptions, ToastPolicy, ToastSwipe, ToasterApi};
+use kivact::interaction::{
+    InteractionPolicy, ToastOptions, ToastPolicy, ToastSwipe, ToasterApi, Tone,
+};
 use kivact::motion::{Easing, Transition};
 use kivact::prelude::*;
 use kivact::test::{RenderOptions, Screen};
@@ -29,7 +31,7 @@ fn ms(n: u64) -> Duration {
 fn card(id: ToastId, toast: Toast) -> Node {
     let mut card = column((
         text(toast.title.clone()),
-        text(toast.body.clone().unwrap_or_default()),
+        text(toast.description.clone().unwrap_or_default()),
         node()
             .role(Role::Button)
             .name(format!("Close {}", toast.title))
@@ -72,7 +74,7 @@ fn region(render: impl Fn(ToastId, Toast) -> Node + Copy + 'static) -> Node {
             |id| *id,
             move |row_value| {
                 let id = row_value.with(|id| *id);
-                let toast = toaster.toast(id).expect("invariant: visible toast exists");
+                let toast = toaster.content(id).get_untracked();
                 render(id, toast).part(toaster.item(id))
             },
         ))
@@ -155,7 +157,7 @@ fn keyed_toasts_deduplicate_and_only_a_shown_toast_runs_its_hide_callback() {
 fn a_pushed_toast_is_shown_and_goes_when_its_time_is_up_without_frame_polling() {
     let (screen, toaster) = mount_app();
     assert!(!shown(&screen, "Saved"));
-    toaster.push(Toast::new("Saved").body("Written to disk."));
+    toaster.push(Toast::new("Saved").description("Written to disk."));
     screen.run_until_idle();
     assert!(shown(&screen, "Saved"));
     screen.get_by_text("Written to disk.");
@@ -287,5 +289,63 @@ fn a_pending_touch_holds_only_its_toasts_timer() {
     screen.contact_cancel(contact);
     screen.advance(ms(1200));
     assert!(screen.query_by_role(Role::Status, "Held").is_none());
+    ok(&screen);
+}
+
+/// A region whose cards follow [`ToasterApi::content`].
+fn following_app() -> View {
+    region(|id, _| {
+        let content = use_toaster().content(id);
+        column(text(move || content.with(|toast| toast.title.clone())))
+            .style(style().width(300).height(60))
+    })
+    .into_view()
+}
+
+#[test]
+fn a_waiting_toast_keeps_the_urgency_it_was_pushed_with_when_it_is_updated() {
+    let (screen, toaster) = mount_app();
+    toaster.max_visible(1);
+    let first = toaster.push(toast("First", None));
+    let calm = toaster.push(toast("Calm", None));
+    let urgent = toaster.push(toast("Urgent", None).tone(Tone::Danger));
+    toaster.update(calm, toast("Calm failed", None).tone(Tone::Danger));
+    toaster.update(urgent, toast("Urgent done", None));
+    toaster.dismiss(first);
+    screen.run_until_idle();
+    screen.get_by_role(Role::Status, "Calm failed");
+    toaster.dismiss(calm);
+    screen.run_until_idle();
+    screen.get_by_role(Role::Alert, "Urgent done");
+    ok(&screen);
+}
+
+#[test]
+fn the_content_of_a_shown_toast_follows_its_update() {
+    let (screen, toaster) = mount(|| (use_toaster(), following_app()));
+    let id = toaster.push(toast("Saving", None));
+    screen.run_until_idle();
+    screen.get_by_text("Saving");
+    toaster.update(id, toast("Saved", None));
+    screen.run_until_idle();
+    screen.get_by_text("Saved");
+    assert!(screen.query_by_text("Saving").is_none());
+    toaster.dismiss(id);
+    screen.run_until_idle();
+    assert!(!shown(&screen, "Saved"));
+    ok(&screen);
+}
+
+#[test]
+fn an_update_with_equal_content_counts_the_time_from_the_start() {
+    let (screen, toaster) = mount_app();
+    let id = toaster.push(toast("Saved", Some(ms(100))));
+    screen.run_until_idle();
+    screen.advance(ms(80));
+    toaster.update(id, toast("Saved", Some(ms(100))));
+    screen.advance(ms(80));
+    assert!(shown(&screen, "Saved"));
+    screen.advance(ms(20));
+    assert!(!shown(&screen, "Saved"));
     ok(&screen);
 }

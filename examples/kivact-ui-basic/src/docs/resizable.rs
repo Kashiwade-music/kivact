@@ -1,122 +1,101 @@
-//! Catalog page of Resizable: horizontal, vertical and a grip handle.
+//! Catalog page of Resizable: panes whose shares the user changes.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
-use kivact::ui::split;
+use kivact::state::IntoText;
+use kivact::ui::{split, split_pane};
 use kivact::view::Orientation;
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("resizable", "Resizable", "Components", include_str!("resizable.rs"))
-        .description("Changes the size of the areas by dragging the boundary or moving it with the keyboard. It draws kivact::ui::split in the basic theme. The sizes are a row of fractions that sum to 1, held by the app. The arrow keys move 1 % at a time; Home and End go to the minimum and the maximum; Enter and a double click split evenly with the neighbor. By default no area gets smaller than 10 % of the group (min_size changes that).")
-        .usage("use kivact::prelude::*;\nuse kivact::ui::split;\nuse kivact_ui_basic as basic;")
-        .example(Example::new(
-            "horizontal",
-            "Horizontal",
-            "Pass the views of the panels and a binding of the fractions to split. The default direction is side by side. Tab focuses a boundary, and the left and right arrows move it.",
-            horizontal,
-        ))
-        .example(Example::new(
-            "vertical",
-            "Vertical",
-            "Pass Orientation::Vertical to orientation to stack them; the boundary then moves with the up and down arrows.",
-            vertical,
-        ))
-        .example(Example::new(
-            "handle",
-            "With handle",
-            "grip(true) draws a handle on the boundary. min_size changes the fraction below which an area cannot shrink.",
-            handle,
-        ))
+        .description("Panes whose shares the user changes by dragging the line between them or with the arrow keys. split takes a signal of one fraction per pane.")
+        .usage("use kivact::prelude::*;\nuse kivact::ui::split;")
+        .align(PreviewAlign::Fill)
+        .example(Example::new("horizontal", "Horizontal", "The panes stand side by side. A double click on the line makes two panes equal.", horizontal))
+        .example(Example::new("vertical", "Vertical", "orientation stacks the panes.", vertical))
+        .example(Example::new("handle", "With Handle", "grip draws a handle on the line.", with_handle))
+        .example(Example::new("nested", "Nested", "A pane can hold a split of its own.", nested))
+        .example(Example::new("controlled", "Controlled", "The fractions are your signal, so the app can show, store or change them. split_pane gives a pane its least and greatest share.", controlled))
+        .example(Example::new("collapsible", "Collapsible", "A collapsible pane closes when it is dragged far below min_size, and Enter on the line closes and opens it. default_size is the share it starts with and the one a double click gives back.", collapsible))
 }
 
 // example: horizontal
 fn horizontal() -> impl IntoView {
-    /// A centered label for a panel.
-    fn panel(label: &str) -> impl IntoView {
-        node()
-            .style(
-                style()
-                    .height(pct(100))
-                    .align_items(Align::Center)
-                    .justify_content(Justify::Center),
-            )
-            .child(basic::large(label.to_string()))
-    }
-    let sizes = signal(vec![0.25f64, 0.75]);
-    split(sizes, vec![panel("One"), panel("Two")]).style(
+    let sizes = signal(vec![0.25, 0.75]);
+    split(sizes, (pane("Sidebar"), pane("Content"))).style(framed())
+}
+
+/// `min-h-[200px] rounded-lg border`.
+fn framed() -> Style {
+    style()
+        .height(200)
+        .border(1, basic::BORDER)
+        .border_radius(10)
+}
+
+/// A pane with a word in its middle.
+fn pane(label: impl IntoText) -> impl IntoView {
+    column(text(label).style(style().font_size(16).line_height(1.5).font_weight(600))).style(
         style()
-            .width(420)
-            .height(160)
-            .border(1, basic::BORDER)
-            .padding(1),
+            .height(pct(100))
+            .align_items(Align::Center)
+            .justify_content(Justify::Center)
+            .padding(24),
     )
 }
 // end example
 
 // example: vertical
 fn vertical() -> impl IntoView {
-    /// A centered label for a panel.
-    fn panel(label: &str) -> impl IntoView {
-        node()
-            .style(
-                style()
-                    .height(pct(100))
-                    .align_items(Align::Center)
-                    .justify_content(Justify::Center),
-            )
-            .child(basic::large(label.to_string()))
-    }
-    let sizes = signal(vec![0.3f64, 0.7]);
-    split(sizes, vec![panel("Header"), panel("Content")])
+    let sizes = signal(vec![0.25, 0.75]);
+    split(sizes, (pane("Header"), pane("Content")))
         .orientation(Orientation::Vertical)
-        .style(
-            style()
-                .width(420)
-                .height(220)
-                .border(1, basic::BORDER)
-                .padding(1),
-        )
+        .style(framed())
 }
 // end example
 
 // example: handle
-fn handle() -> impl IntoView {
-    /// A centered label for a panel.
-    fn panel(label: &str) -> impl IntoView {
-        node()
-            .style(
-                style()
-                    .height(pct(100))
-                    .align_items(Align::Center)
-                    .justify_content(Justify::Center),
-            )
-            .child(basic::large(label.to_string()))
-    }
-    let sizes = signal(vec![0.25f64, 0.5, 0.25]);
-    column((
-        split(
-            sizes,
-            vec![panel("Sidebar"), panel("Content"), panel("Inspector")],
-        )
+fn with_handle() -> impl IntoView {
+    let sizes = signal(vec![0.25, 0.75]);
+    split(sizes, (pane("Sidebar"), pane("Content")))
         .grip(true)
-        .min_size(0.15)
-        .style(
-            style()
-                .width(480)
-                .height(160)
-                .border(1, basic::BORDER)
-                .padding(1),
-        ),
-        basic::muted(move || {
-            let shares: Vec<String> = sizes
-                .get()
-                .iter()
-                .map(|size| format!("{:.0}%", size * 100.0))
-                .collect();
-            format!("Panels: {}", shares.join(" / "))
-        }),
-    ))
-    .style(style().gap(12))
+        .style(framed().height(202))
+}
+// end example
+
+// example: nested
+fn nested() -> impl IntoView {
+    let columns = signal(vec![0.5, 0.5]);
+    split(columns, (pane("One"), right_half())).style(framed().height(202))
+}
+
+fn right_half() -> impl IntoView {
+    let rows = signal(vec![0.25, 0.75]);
+    split(rows, (pane("Two"), pane("Three"))).orientation(Orientation::Vertical)
+}
+// end example
+
+// example: controlled
+fn controlled() -> impl IntoView {
+    let sizes = signal(vec![0.3, 0.7]);
+    let share = move |at: usize| move || format!("{:.0}%", sizes.with(|sizes| sizes[at]) * 100.0);
+    let first = split_pane(pane(share(0))).min_size(0.2);
+    let second = split_pane(pane(share(1))).min_size(0.3).max_size(0.7);
+    split(sizes, (first, second)).style(framed())
+}
+// end example
+
+// example: collapsible
+fn collapsible() -> impl IntoView {
+    let sizes = signal(Vec::new());
+    let sidebar = split_pane(pane("Sidebar"))
+        .default_size(0.3)
+        .min_size(0.2)
+        .max_size(0.5)
+        .collapsible(true);
+    split(sizes, (sidebar, pane("Content")))
+        .grip(true)
+        .style(framed())
 }
 // end example

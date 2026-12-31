@@ -2,57 +2,52 @@
 
 use catalog_shell::{Example, Page};
 use kivact::prelude::*;
+use kivact::ui::{breadcrumb, pagination};
+use kivact::view::{ReadingDirection, provide_direction, use_direction};
 
 pub(crate) fn page() -> Page {
     Page::new("direction", "Direction", "Components", include_str!("direction.rs"))
-        .description("A boundary that tells a subtree which way to read (left to right, or right to left). A component that follows the direction reads it when it is built, and reverses its order and its arrows. The standard kivact::ui components do not reverse.")
-        .usage("use kivact::prelude::*;\nuse kivact_ui_basic as basic;")
+        .description("The way a part of the window is read: left to right, or right to left. The components inside follow it: rows start at the right, arrows turn around and the arrow keys move the other way.")
+        .usage("use kivact::view::{ReadingDirection, provide_direction, use_direction};")
         .example(Example::new(
-            "provider",
-            "Provider",
-            "Pass a direction and a function that builds the children to provide_direction. Inside, use_direction returns the direction that was passed.",
-            provider,
+            "components",
+            "Components",
+            "provide_direction takes a direction and a function that builds what follows it.",
+            components,
         ))
         .example(Example::new(
-            "toolbar",
-            "Toolbar",
-            "An example that reads use_direction and reverses a row by hand.",
-            toolbar,
+            "read",
+            "Read the direction",
+            "use_direction returns the direction a view of your own is built in.",
+            read,
         ))
 }
 
-// example: provider
-fn provider() -> impl IntoView {
-    let describe = || format!("{:?}", kivact::view::use_direction());
-    column((
-        kivact::view::provide_direction(kivact::view::ReadingDirection::Ltr, move || {
-            text(format!("Left to right: {}", describe()))
-        }),
-        kivact::view::provide_direction(kivact::view::ReadingDirection::Rtl, move || {
-            text(format!("Right to left: {}", describe()))
-        }),
-    ))
-    .style(style().gap(8))
+// example: components
+fn components() -> impl IntoView {
+    let page = signal(1);
+    let content = move || {
+        column((
+            breadcrumb([
+                ListItem::new("home", "Home"),
+                ListItem::new("components", "Components"),
+                ListItem::new("page", "Direction"),
+            ])
+            .on_activate(|_: &'static str| ()),
+            pagination(5, page),
+        ))
+        .style(style().gap(24).width(pct(100)))
+    };
+    provide_direction(ReadingDirection::Rtl, content)
 }
 // end example
 
-// example: toolbar
-fn toolbar() -> impl IntoView {
-    let actions = |label: &'static str| {
-        let reversed = kivact::view::use_direction() == kivact::view::ReadingDirection::Rtl;
-        let mut items = vec![icon("arrow-left"), text(label), icon("arrow-right")];
-        if reversed {
-            items.reverse();
-        }
-        row(items).style(style().gap(8).align_items(Align::Center))
-    };
-    column((
-        kivact::view::provide_direction(kivact::view::ReadingDirection::Ltr, move || {
-            actions("Previous, next")
-        }),
-        kivact::view::provide_direction(kivact::view::ReadingDirection::Rtl, move || {
-            actions("Previous, next")
-        }),
+// example: read
+fn read() -> impl IntoView {
+    let direction = || text(format!("{:?}", use_direction()));
+    row((
+        provide_direction(ReadingDirection::Ltr, direction),
+        provide_direction(ReadingDirection::Rtl, direction),
     ))
     .style(style().gap(16))
 }

@@ -10,6 +10,25 @@ pub enum TabOverflow {
     Scroll,
 }
 
+/// What the list recipe puts around the tabs of a strip along its axis. With
+/// [`TabOverflow::Menu`] the tabs that fit are counted with it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TabSpacing {
+    /// The gap between two tabs.
+    pub gap: f64,
+    /// The room before the first tab and after the last one.
+    pub inset: f64,
+}
+
+impl Default for TabSpacing {
+    fn default() -> Self {
+        Self {
+            gap: 4.0,
+            inset: 0.0,
+        }
+    }
+}
+
 /// The number of leading tabs of `widths` that fit `strip` with `gap`
 /// between them, leaving room for a `more` button when not all fit.
 pub(crate) fn visible_count(strip: f64, widths: &[f64], gap: f64, more: f64) -> usize {

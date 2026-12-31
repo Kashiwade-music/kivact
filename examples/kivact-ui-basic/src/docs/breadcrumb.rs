@@ -1,79 +1,96 @@
-//! Catalog page of Breadcrumb: basic trail, ellipsis and right-to-left.
+//! Catalog page of Breadcrumb: the trail of pages to the current one.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
+use kivact::ui::breadcrumb;
+use kivact::view::{OverlayAlign, Placement};
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("breadcrumb", "Breadcrumb", "Components", include_str!("breadcrumb.rs"))
-        .description("A trail that shows the path to the current page. It is published as a Navigation named 'Breadcrumb', and its direction reverses under a right-to-left direction.")
-        .usage("use kivact::prelude::*;\nuse kivact::interaction::ListItem;")
-        .example(Example::new(
-            "default",
-            "Default",
-            "Pass the keys and the names of the ListItems; on_activate receives the key of the link that was pressed.",
-            default,
-        ))
-        .example(Example::new(
-            "ellipsis",
-            "Ellipsis",
-            "Put basic::breadcrumb_ellipsis in the item slot to show a hidden level.",
-            ellipsis,
-        ))
-        .example(Example::new(
-            "rtl",
-            "Right to left",
-            "provide_direction with Rtl reverses the order and the separators.",
-            rtl,
-        ))
+        .description("The trail of pages to the current one. The last item is the current page; the others are links.")
+        .usage("use kivact::prelude::*;\nuse kivact::ui::breadcrumb;")
+        .align(PreviewAlign::Fill)
+        .example(Example::new("basic", "Basic", "on_activate gets the key of the chosen link.", basic_trail).centered())
+        .example(Example::new("dropdown", "With Dropdown", "item replaces what an item shows, here with a menu of the pages left out. A disabled item is not a link.", with_dropdown).centered())
+        .example(Example::new("link", "With Link", "breadcrumb_ellipsis stands for the pages left out.", with_link).centered())
+        .example(Example::new("live", "Live trail", "The items can follow a signal, and separator is the mark between them.", live))
 }
 
-// example: default
-fn default() -> impl IntoView {
-    let at = signal(String::from("Components"));
-    kivact::ui::breadcrumb(move || {
-        vec![
-            ListItem::new("home", "Home"),
-            ListItem::new("components", "Components"),
-            ListItem::new("current", at.get()),
-        ]
-    })
-    .on_activate(move |key| at.set(if key == "home" { "Home" } else { "Components" }.into()))
-    .separator(|| icon("chevron-right").style(style().size(14, 14)))
-}
-// end example
-
-// example: ellipsis
-fn ellipsis() -> impl IntoView {
-    kivact::ui::breadcrumb(vec![
+// example: basic
+fn basic_trail() -> impl IntoView {
+    breadcrumb([
         ListItem::new("home", "Home"),
-        ListItem::new("more", "More").disabled(true),
         ListItem::new("components", "Components"),
-        ListItem::new("current", "Breadcrumb"),
+        ListItem::new("breadcrumb", "Breadcrumb"),
     ])
-    .on_activate(|_| {})
-    .item(|item| {
-        if *item.key() == "more" {
-            basic::breadcrumb_ellipsis().into_view()
-        } else {
-            text(item.label()).into_view()
-        }
+    .on_activate(|_: &'static str| ())
+}
+
+// end example
+
+// example: dropdown
+fn with_dropdown() -> impl IntoView {
+    let hidden = || {
+        menu(
+            "Hidden pages",
+            [
+                MenuEntry::item("docs", "Documentation"),
+                MenuEntry::item("themes", "Themes"),
+                MenuEntry::item("github", "GitHub"),
+            ],
+        )
+        .placement(Placement::Below.align(OverlayAlign::Start))
+        .attach(
+            button("Toggle menu")
+                .variant(ButtonVariant::Ghost)
+                .size(ControlSize::Small)
+                .hide_label(true)
+                .icon(icon("ellipsis").style(style().size(16, 16).color(basic::MUTED_FOREGROUND))),
+        )
+    };
+    breadcrumb([
+        ListItem::new("home", "Home"),
+        ListItem::new("hidden", "Hidden pages").disabled(true),
+        ListItem::new("components", "Components"),
+        ListItem::new("breadcrumb", "Breadcrumb"),
+    ])
+    .on_activate(|_: &'static str| ())
+    .item(move |item| match *item.key() {
+        "hidden" => hidden(),
+        _ => text(item.label()).into_view(),
     })
-    .separator(|| icon("chevron-right").style(style().size(14, 14)))
 }
 // end example
 
-// example: rtl
-fn rtl() -> impl IntoView {
-    kivact::view::provide_direction(kivact::view::ReadingDirection::Rtl, || {
-        kivact::ui::breadcrumb(vec![
-            ListItem::new("home", "Home"),
-            ListItem::new("docs", "Docs"),
-            ListItem::new("page", "Page"),
-        ])
-        .on_activate(|_| {})
-        .separator(|| icon("chevron-left").style(style().size(14, 14)))
-        .style(style().width(280))
+// example: link
+fn with_link() -> impl IntoView {
+    breadcrumb([
+        ListItem::new("home", "Home"),
+        ListItem::new("hidden", "Hidden pages").disabled(true),
+        ListItem::new("components", "Components"),
+        ListItem::new("breadcrumb", "Breadcrumb"),
+    ])
+    .on_activate(|_: &'static str| ())
+    .item(|item| match *item.key() {
+        "hidden" => basic::breadcrumb_ellipsis().into_view(),
+        _ => text(item.label()).into_view(),
     })
+}
+// end example
+
+// example: live
+fn live() -> impl IntoView {
+    let path = signal(vec!["Files", "Projects", "Kivact"]);
+    let trail = move || {
+        path.get()
+            .into_iter()
+            .enumerate()
+            .map(|(depth, name)| ListItem::new(depth, name))
+            .collect::<Vec<_>>()
+    };
+    breadcrumb(trail)
+        .separator(|| text("/"))
+        .on_activate(move |depth: usize| path.update(|path| path.truncate(depth + 1)))
 }
 // end example

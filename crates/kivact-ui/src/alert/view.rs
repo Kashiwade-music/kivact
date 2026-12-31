@@ -4,7 +4,7 @@ use crate::alert::look::{AlertState, AlertTheme, Expansion};
 use crate::layer::{with_base_recipe_style, with_recipe_style};
 use kivact_core::custom::{Caller, NodeToken, Owner};
 use kivact_core::state::{
-    Callback, IntoValue, Machine, MachineHandle, Signal, Step, Value, effect, machine, signal,
+    Callback, IntoValue, Machine, MachineHandle, Signal, Step, Value, effect, machine, memo, signal,
 };
 use kivact_core::view::{
     Element, IntoView, LiveRegion, Node, NodeRef, Role, Variants, View, ViewFn, node, node_ref,
@@ -33,9 +33,14 @@ enum Ownership {
     Application,
 }
 
-/// An urgent, persistent message with optional actions and details.
+/// An urgent message that stays in the page: a title, and optionally an icon,
+/// a `description` under the title, `actions` beside them and `content` below.
 ///
-/// `dismissible` shows a dismiss control; `on_dismiss` also shows it. The
+/// An alert with an empty title shows and is named by its description alone.
+/// `title_content` and `description_content` show a view, such as rich text
+/// or a list, in place of the texts, which assistive technology still reads.
+/// `dismissible` shows a dismiss control, named `dismiss_label`; `on_dismiss`
+/// also shows it. The
 /// details of `content` collapse only with `collapsible`, and `open` drives
 /// the details then, or the visibility of the alert otherwise.
 #[component]
@@ -43,8 +48,10 @@ pub fn alert(
     title: Value<String>,
     #[prop(default = Tone::Neutral)] tone: Value<Tone>,
     #[prop(default = false)] dismissible: Value<bool>,
-    #[prop(default = "Dismiss notification")] dismiss_label: Value<String>,
+    dismiss_label: Option<Value<String>>,
     icon: Option<View>,
+    title_content: Option<View>,
+    description_content: Option<View>,
     actions: Option<View>,
     content: Option<ViewFn>,
     #[prop(default = false)] collapsible: bool,
@@ -73,23 +80,30 @@ pub fn alert(
     };
     let phase = banner_dismissal(reference, on_dismiss, visible);
     let (has_icon, has_actions) = (icon.is_some(), actions.is_some());
-    let has_description = caller.description().is_some();
+    let description = caller.description();
+    let has_description = description.is_some() || description_content.is_some();
+    let has_title_content = title_content.is_some();
+    let has_title = memo(move || has_title_content || !title.get().is_empty());
     let state = move || AlertState {
         tone: tone.get(),
         content: has_details.then(|| Expansion::new(collapsible.get(), details.get())),
         dismissible: dismissible.get(),
         has_icon,
+        has_title: has_title.get(),
         has_actions,
         has_description,
     };
     let parts = AlertParts {
         icon,
-        title,
-        description: caller.description(),
+        title: title_content.unwrap_or_else(|| text(title).into_view()),
+        has_title,
+        description: description_content
+            .or_else(|| description.map(|value| text(value).into_view())),
         actions,
         content,
         dismissible,
-        dismiss_label,
+        dismiss_label: dismiss_label
+            .unwrap_or_else(|| kivact_core::i18n::message("alert.dismiss", "Dismiss notification")),
         dismiss_content,
     };
     let contents = render_contents(parts, &variants, state, collapsible, details, phase);
@@ -97,7 +111,10 @@ pub fn alert(
         node()
             .role(Role::Alert)
             .live_region(LiveRegion::Assertive)
-            .name(title),
+            .name(move || match description {
+                Some(description) if title.get().is_empty() => description.get(),
+                _ => title.get(),
+            }),
         |r: &AlertTheme| r.root_recipe(),
         &variants,
         state,
@@ -110,8 +127,9 @@ pub fn alert(
 /// The slots and the dismissal of an alert, as its body gives them over.
 struct AlertParts {
     icon: Option<View>,
-    title: Value<String>,
-    description: Option<Value<String>>,
+    title: View,
+    has_title: Value<bool>,
+    description: Option<View>,
     actions: Option<View>,
     content: Option<ViewFn>,
     dismissible: Value<bool>,
@@ -135,15 +153,17 @@ fn render_contents(
             state,
         )
     });
+    let has_title = parts.has_title;
     let title = with_recipe_style(
-        node().child(text(parts.title)),
+        node().child(parts.title),
         |r: &AlertTheme| r.title_recipe(),
         variants,
         state,
-    );
-    let description = parts.description.map(|value| {
+    )
+    .hidden(move || !has_title.get());
+    let description = parts.description.map(|view| {
         with_recipe_style(
-            text(value),
+            node().child(view),
             |r: &AlertTheme| r.description_recipe(),
             variants,
             state,
@@ -177,7 +197,7 @@ fn render_contents(
     let dismiss = with_recipe_style(
         crate::button(parts.dismiss_label)
             .hide_label(dismiss_content.is_some())
-            .children((dismiss_content,))
+            .children(dismiss_content)
             .on_press(move || phase.send(BannerEvent::Dismiss))
             .hidden(move || !dismissible.get()),
         |r: &AlertTheme| r.dismiss_recipe(),
@@ -235,7 +255,7 @@ fn expansion_toggle(
     has_details.then(|| {
         let expand = kivact_core::i18n::message("alert.expand", "Expand details");
         let collapse = kivact_core::i18n::message("alert.collapse", "Collapse details");
-        let label = kivact_core::state::memo(move || {
+        let label = memo(move || {
             if open.get() {
                 collapse.get()
             } else {

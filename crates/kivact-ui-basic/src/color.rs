@@ -120,10 +120,10 @@ pub static RING_VAR: ThemeVar<Color> = ThemeVar::new("basic.ring", rgb(0xa1a1a1)
 /// `--ring` as a color for a style.
 pub const RING: Color = Color::var(&RING_VAR);
 
-/// Thumb fill of a switch in either scheme.
-pub static SWITCH_THUMB_VAR: ThemeVar<Color> = ThemeVar::new("basic.switch_thumb", Color::WHITE);
-/// [`SWITCH_THUMB_VAR`] as a color for a style.
-pub const SWITCH_THUMB: Color = Color::var(&SWITCH_THUMB_VAR);
+/// The fill of a slider's thumb, white in both schemes (`bg-white`).
+pub static SLIDER_THUMB_VAR: ThemeVar<Color> = ThemeVar::new("basic.slider_thumb", Color::WHITE);
+/// [`SLIDER_THUMB_VAR`] as a color for a style.
+pub const SLIDER_THUMB: Color = Color::var(&SLIDER_THUMB_VAR);
 
 /// `--chart-1`: the first chart color.
 pub static CHART_1_VAR: ThemeVar<Color> = ThemeVar::new("basic.chart_1", rgb(0xd4d4d4));
@@ -240,7 +240,7 @@ pub(crate) fn set_colors(theme: Theme, mode: ThemeMode) -> Theme {
         .set(&BORDER_VAR, border)
         .set(&INPUT_VAR, input)
         .set(&RING_VAR, pick(0xa1a1a1, 0x737373))
-        .set(&SWITCH_THUMB_VAR, Color::WHITE)
+        .set(&SLIDER_THUMB_VAR, Color::WHITE)
         .set(&CHART_1_VAR, rgb(0xd4d4d4))
         .set(&CHART_2_VAR, rgb(0x737373))
         .set(&CHART_3_VAR, rgb(0x525252))

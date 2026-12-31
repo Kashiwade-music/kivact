@@ -2,8 +2,9 @@
 
 use super::look::AvatarShape;
 use crate::ControlSize;
-use crate::avatar::initials::initials;
+use crate::avatar::initials::initials as initials_of;
 use crate::avatar::look::AvatarTheme;
+use crate::control_size::default_control_size;
 use crate::layer::{with_base_recipe_style, with_recipe_style};
 use crate::theme::AvatarState;
 use kivact_core::custom::Caller;
@@ -16,44 +17,48 @@ use kivact_core::view::{
 use kivact_interaction::Tone;
 use kivact_macros::component;
 
-/// The source of the mounted presence label, without an effect-copied string.
-#[derive(Clone, Copy)]
-enum AvatarStatusSource {
-    None,
-    Mounted { label: Value<Option<String>> },
-}
-
-/// A person's picture, or their initials while no picture is available, with
-/// an optional status. The name is the accessible name and, when the tooltip
-/// is enabled, the tooltip's text. The name also goes on the initials text of
-/// the fallback, a part inside the image. `name_tooltip` decides whether the
-/// name shows in a tooltip; without it the theme decides.
+/// A person's picture `src`, or their initials while there is no picture.
+///
+/// `name` is the accessible name and gives the initials; `initials` sets
+/// other letters. `fallback_src` is a second picture for when the first is
+/// missing or broken, and `fallback_content` a view in place of the letters.
+/// `status` puts a mark in the color of a tone at the corner, `status_icon`
+/// an icon in that mark, and `status_content` any other view there.
+/// `name_tooltip` decides whether the name shows in a tooltip; without it
+/// the theme decides.
 #[component]
 pub fn avatar(
     name: Value<String>,
     #[prop(default = None::<Asset>)] src: Value<Option<Asset>>,
     #[prop(default = None::<Asset>)] fallback_src: Value<Option<Asset>>,
+    initials: Option<Value<String>>,
     fallback_content: Option<ViewFn>,
-    #[prop(default = crate::control_size::default_control_size())] size: Value<ControlSize>,
+    size: Option<Value<ControlSize>>,
     #[prop(default = AvatarShape::Circle)] shape: Value<AvatarShape>,
     #[prop(default = None::<Tone>)] status: Value<Option<Tone>>,
+    status_icon: Option<View>,
     status_content: Option<View>,
     name_tooltip: Option<Value<bool>>,
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
+    let size = size.unwrap_or_else(default_control_size);
     let mut root = node().role(Role::Image);
     if caller.has_press() {
         root = root.part(kivact_interaction::use_button().control());
     }
     let accessible_name = caller.name().unwrap_or(name);
     let label = accessible_label(accessible_name, status);
+    let letters = Letters {
+        text: initials.unwrap_or_else(|| (move || initials_of(&name.get())).into_value()),
+        content: fallback_content,
+    };
     let content = dynamic(
         move || (src.get(), fallback_src.get()),
         move |(asset, fallback)| match (asset, fallback) {
-            (Some(asset), fallback) => picture(asset, fallback, name, fallback_content.clone()),
-            (None, Some(asset)) => picture(asset, None, name, fallback_content.clone()),
-            (None, None) => fallback_view(name, fallback_content.as_ref()),
+            (Some(asset), fallback) => picture(asset, fallback, letters.clone()),
+            (None, Some(asset)) => picture(asset, None, letters.clone()),
+            (None, None) => letters.view(),
         },
     );
     let state = move || AvatarState {
@@ -67,7 +72,7 @@ pub fn avatar(
         &variants,
         state,
     );
-    let status_badge = status_badge(size, shape, status, &variants);
+    let mark = status_mark(state, status, status_icon, &variants);
     let status_content = status_content.map(|content| {
         with_recipe_style(
             node().child(content),
@@ -85,7 +90,7 @@ pub fn avatar(
     .base_style(style().position(Position::Relative))
     .child(image)
     .child(status_content)
-    .child(status_badge);
+    .child(mark);
     // The theme's setting is the default; a caller's `name_tooltip` wins.
     let enabled = name_tooltip.unwrap_or_else(|| {
         let theme_default = *kivact_core::style::use_theme()
@@ -97,12 +102,23 @@ pub fn avatar(
     crate::tooltip(name, root).enabled(enabled)
 }
 
-fn picture(
-    asset: Asset,
-    fallback: Option<Asset>,
-    name: Value<String>,
+/// What an avatar without a picture shows: letters, or the caller's view.
+#[derive(Clone)]
+struct Letters {
+    text: Value<String>,
     content: Option<ViewFn>,
-) -> View {
+}
+
+impl Letters {
+    fn view(&self) -> View {
+        match &self.content {
+            Some(content) => content.call(()),
+            None => text(self.text).into_view(),
+        }
+    }
+}
+
+fn picture(asset: Asset, fallback: Option<Asset>, letters: Letters) -> View {
     let reference = node_ref();
     let status = reference.image_status();
     let photo = kivact_core::view::image(asset)
@@ -127,83 +143,58 @@ fn picture(
         .child(kivact_core::view::show(
             move || status.get() != ImageStatus::Ready,
             move || match fallback.clone() {
-                Some(asset) => picture(asset, None, name, content.clone()),
-                None => fallback_view(name, content.as_ref()),
+                Some(asset) => picture(asset, None, letters.clone()),
+                None => letters.view(),
             },
         ))
         .into_view()
 }
 
-fn fallback_view(name: Value<String>, content: Option<&ViewFn>) -> View {
-    match content {
-        Some(content) => content.call(()),
-        None => text(move || initials(&name.get())).into_view(),
-    }
-}
-
-fn accessible_label(accessible_name: Value<String>, status: Value<Option<Tone>>) -> Value<String> {
-    let labels = [
-        kivact_core::i18n::message("avatar.status.neutral", "Neutral"),
-        kivact_core::i18n::message("avatar.status.info", "Information"),
-        kivact_core::i18n::message("avatar.status.success", "Available"),
-        kivact_core::i18n::message("avatar.status.warning", "Away"),
-        kivact_core::i18n::message("avatar.status.danger", "Busy"),
-        kivact_core::i18n::message("avatar.status.accent", "Active"),
-    ];
-    let status_label = (move || {
-        status.get().map(|tone| {
-            labels[match tone {
-                Tone::Neutral => 0,
-                Tone::Info => 1,
-                Tone::Success => 2,
-                Tone::Warning => 3,
-                Tone::Danger => 4,
-                Tone::Accent => 5,
-            }]
-            .get()
-        })
-    })
-    .into_value();
-    let source = move || {
-        if status_label.get().is_some() {
-            AvatarStatusSource::Mounted {
-                label: status_label,
-            }
-        } else {
-            AvatarStatusSource::None
-        }
-    };
-    (move || match source() {
-        AvatarStatusSource::None => accessible_name.get(),
-        AvatarStatusSource::Mounted { label } => label.get().map_or_else(
-            || accessible_name.get(),
-            |label| format!("{}, {label}", accessible_name.get()),
-        ),
+/// The name, followed by the status in words while there is one.
+fn accessible_label(name: Value<String>, status: Value<Option<Tone>>) -> Value<String> {
+    let neutral = kivact_core::i18n::message("avatar.status.neutral", "Neutral");
+    let info = kivact_core::i18n::message("avatar.status.info", "Information");
+    let success = kivact_core::i18n::message("avatar.status.success", "Available");
+    let warning = kivact_core::i18n::message("avatar.status.warning", "Away");
+    let danger = kivact_core::i18n::message("avatar.status.danger", "Busy");
+    let accent = kivact_core::i18n::message("avatar.status.accent", "Active");
+    (move || {
+        let Some(tone) = status.get() else {
+            return name.get();
+        };
+        let status = match tone {
+            Tone::Neutral => neutral,
+            Tone::Info => info,
+            Tone::Success => success,
+            Tone::Warning => warning,
+            Tone::Danger => danger,
+            Tone::Accent => accent,
+        };
+        format!("{}, {}", name.get(), status.get())
     })
     .into_value()
 }
 
-fn status_badge(
-    size: Value<ControlSize>,
-    shape: Value<AvatarShape>,
+/// The mark at the corner: there while the avatar has a status, and always
+/// when it holds an icon.
+fn status_mark(
+    state: impl Fn() -> AvatarState + Copy + 'static,
     status: Value<Option<Tone>>,
+    icon: Option<View>,
     variants: &Variants,
 ) -> View {
+    let mark = move |variants: &Variants| {
+        with_base_recipe_style(node(), |r: &AvatarTheme| r.status_recipe(), variants, state)
+    };
+    if let Some(icon) = icon {
+        let icon = with_recipe_style(
+            node().child(icon),
+            |r: &AvatarTheme| r.status_icon_recipe(),
+            variants,
+            state,
+        );
+        return mark(variants).child(icon).into_view();
+    }
     let variants = variants.clone();
-    kivact_core::view::show(
-        move || status.get().is_some(),
-        move || {
-            with_base_recipe_style(
-                node(),
-                |r: &AvatarTheme| r.status_recipe(),
-                &variants,
-                move || AvatarState {
-                    size: size.get(),
-                    shape: shape.get(),
-                    status: status.get(),
-                },
-            )
-        },
-    )
-    .into_view()
+    kivact_core::view::show(move || status.get().is_some(), move || mark(&variants)).into_view()
 }

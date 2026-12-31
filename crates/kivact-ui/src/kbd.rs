@@ -2,4 +2,4 @@
 pub(crate) mod labels;
 pub(crate) mod look;
 mod view;
-pub use view::{Kbd, KbdCombo, kbd, kbd_combo};
+pub use view::{Kbd, KbdCombo, KbdKey, kbd, kbd_combo, kbd_key};

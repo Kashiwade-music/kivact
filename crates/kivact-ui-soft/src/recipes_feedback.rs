@@ -62,14 +62,16 @@ fn card(theme: &Theme, look: &Look<ToastState>, _base: Style) -> Style {
     };
     let hidden = style().opacity(0.0).translate_y(s::SPACE_S2);
     let base = shadowed(body_text(style()), shadows::med(dark))
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Start)
-        .gap(s::SPACE_S3)
         .padding(s::SPACE_DIALOG_PADDING)
         .border_radius(r::RADIUS_CONTAINER)
         .background(fill)
         .color(foreground(theme, look));
     tween(base, FAST).enter(hidden.clone()).exit(hidden)
+}
+
+/// The icon, the texts and the buttons of a toast in a row.
+fn toast_content(_: &Theme, _: &Look<ToastState>, base: Style) -> Style {
+    base.gap(s::SPACE_S3)
 }
 
 /// The text of a toast's title and body.
@@ -260,8 +262,9 @@ pub(crate) fn install(theme: Theme, kit: fn(ThemeMode) -> Theme) -> Theme {
                 .region(region)
                 .group(group)
                 .toast(card)
+                .content(toast_content)
                 .title(text)
-                .body(text)
+                .description(text)
                 .close(move |theme, look, base| close(kit, theme, look, base))
                 .icon(icon),
         )

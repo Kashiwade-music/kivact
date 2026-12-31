@@ -22,32 +22,6 @@ const PRIMITIVES: &[&str] = &[
     "u32", "u64", "u128", "usize",
 ];
 
-/// The Rust tokens of each line of `source`, read as one text: a block
-/// comment or a string that spans lines keeps its kind on every line.
-///
-/// Entry `n` holds the tokens of the `n`th line, the lines being
-/// `source.split('\n')`; a token's range is inside that line. Text that
-/// has no color (identifiers, spaces and the like) has no entry. Give a
-/// line's tokens to [`crate::syntax_ranges`]. Lines are split like `str::split('\n')`, so a trailing newline leaves an empty last line; `Plain` text is not returned.
-pub fn rust_tokens(source: &str) -> Vec<Vec<(Range<usize>, SyntaxKind)>> {
-    let mut starts = vec![0];
-    starts.extend(source.match_indices('\n').map(|(at, _)| at + 1));
-    let mut lines = vec![Vec::new(); starts.len()];
-    for (range, kind) in tokens(source) {
-        let mut at = range.start;
-        while at < range.end {
-            let line = starts.partition_point(|&start| start <= at) - 1;
-            let line_end = starts.get(line + 1).map_or(source.len(), |next| next - 1);
-            let end = range.end.min(line_end);
-            if end > at {
-                lines[line].push((at - starts[line]..end - starts[line], kind));
-            }
-            at = end + 1;
-        }
-    }
-    lines
-}
-
 fn is_ident_start(c: char) -> bool {
     c.is_alphabetic() || c == '_'
 }
@@ -60,8 +34,10 @@ fn collect(chars: &[char], from: usize, to: usize) -> String {
     chars[from..to.min(chars.len())].iter().collect()
 }
 
-/// The colored tokens of `source`, as byte ranges of it.
-fn tokens(source: &str) -> Vec<(Range<usize>, SyntaxKind)> {
+/// The Rust tokens of `source`, as byte ranges of it in order: the tokenizer
+/// for [`syntax_highlighter`](crate::syntax_highlighter). Text without a color
+/// (identifiers and white space) has no token.
+pub fn rust_tokens(source: &str) -> Vec<(Range<usize>, SyntaxKind)> {
     let chars: Vec<char> = source.chars().collect();
     let bytes: Vec<usize> = source
         .char_indices()
@@ -270,35 +246,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rust_tokens_keeps_a_block_comment_kind_on_each_line() {
-        let lines = rust_tokens("/* one\ntwo */ fn x() {}");
-        assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0], [(0..6, SyntaxKind::Comment)]);
-        assert_eq!(lines[1][0], (0..6, SyntaxKind::Comment));
-        assert_eq!(lines[1][1], (7..9, SyntaxKind::Keyword));
-    }
-
-    #[test]
-    fn rust_tokens_keeps_a_string_kind_across_a_line_break() {
-        let lines = rust_tokens("let s = \"a\nb\";");
-        assert_eq!(
-            lines[0],
-            [
-                (0..3, SyntaxKind::Keyword),
-                (6..7, SyntaxKind::Punctuation),
-                (8..10, SyntaxKind::String),
-            ]
-        );
-        assert_eq!(
-            lines[1],
-            [(0..2, SyntaxKind::String), (2..3, SyntaxKind::Punctuation)]
-        );
-    }
-
-    #[test]
     fn rust_tokens_uses_byte_offsets_for_multibyte_text() {
-        let lines = rust_tokens("// é\nfn");
-        assert_eq!(lines[0], [(0..5, SyntaxKind::Comment)]);
-        assert_eq!(lines[1], [(0..2, SyntaxKind::Keyword)]);
+        assert_eq!(
+            rust_tokens("// é\nfn"),
+            [(0..5, SyntaxKind::Comment), (6..8, SyntaxKind::Keyword)]
+        );
     }
 }

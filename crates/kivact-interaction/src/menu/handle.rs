@@ -5,7 +5,7 @@ use super::session::Session;
 use super::state::Edge;
 use super::state::{MenuEntry, MenuItemState, MenuOrigin, MenuRow};
 use crate::focus_return::PopupCloseReason;
-use crate::popup::{PopupState, with_placement};
+use crate::popup::PopupState;
 use kivact_core::ErrorKind;
 use kivact_core::custom::raise;
 use kivact_core::custom::{Part, part};
@@ -460,11 +460,9 @@ impl<K: kivact_core::state::ItemKey> MenuApi<K> {
             let prefix = level.prefix;
             return kivact_core::view::show(level.shown, move || {
                 let anchor = session.item_anchor(&prefix.get_untracked());
-                with_placement(
-                    kivact_core::view::overlay(anchor, placement.side, content()),
-                    placement,
-                )
-                .with_node(|n| n.part(self.content()))
+                kivact_core::view::overlay(anchor, placement.side, content())
+                    .placed(placement)
+                    .with_node(|n| n.part(self.content()))
             })
             .into_view();
         }
@@ -485,7 +483,9 @@ impl<K: kivact_core::state::ItemKey> MenuApi<K> {
                 } else {
                     kivact_core::view::overlay(session.anchor, placement.side, content())
                 };
-                with_placement(layer, placement).with_node(|n| n.part(self.content()))
+                layer
+                    .placed(placement)
+                    .with_node(|n| n.part(self.content()))
             })
         })
         .into_view()

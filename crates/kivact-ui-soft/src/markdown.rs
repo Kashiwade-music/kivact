@@ -339,15 +339,21 @@ impl Renderer<'_> {
                         |item| item.clone().into(),
                     );
                 let label = syntax.label().to_owned();
-                kivact::ui::code_block(source.to_owned())
+                let lines = if diff {
+                    kivact::ui::diff_lines(source)
+                } else {
+                    kivact::ui::DiffLines {
+                        code: source.to_string(),
+                        ..kivact::ui::DiffLines::default()
+                    }
+                };
+                kivact::ui::code_block(lines.code)
                     .language(label)
-                    .highlight(kivact::ui::highlighter(
-                        source.to_string(),
-                        move |_: &String, line: &str, _: &()| {
-                            (crate::code_highlight(&syntax, line), ())
-                        },
-                    ))
-                    .diff(diff)
+                    .highlight(kivact::ui::highlighter((), move |(), line, _: &()| {
+                        (crate::code_highlight(&syntax, line), ())
+                    }))
+                    .added_lines(lines.added)
+                    .removed_lines(lines.removed)
                     .collapsible(true)
                     .wrap(true)
                     .into_view()

@@ -48,12 +48,7 @@ pub(super) fn pointer(
         return;
     }
     let event = routed.input;
-    let target_size = ViewState::tree(rt)
-        .reader()
-        .box_model(node)
-        .map(|b| kivact_types::Size::new(b.border.width, b.border.height))
-        .unwrap_or_default();
-    let e = PointerEvent::from_routed(routed, target_size);
+    let e = PointerEvent::from_routed(routed, target_size(rt, node));
     let found = {
         let tree = ViewState::tree(rt);
         let stop = tree.modal_boundary(node);
@@ -77,6 +72,9 @@ pub(super) fn pointer(
             return;
         }
     }
+    if offer_unhandled(rt, e) != Handled::No {
+        return;
+    }
     if matches!(
         e.phase(),
         crate::view::PointerPhase::Down(press) | crate::view::PointerPhase::Up(press)
@@ -96,6 +94,87 @@ pub(super) fn pointer(
         {
             run_handler(rt, node_owner(rt, id), || handler.call(e));
         }
+    }
+}
+
+fn target_size(rt: &Runtime, node: NodeId) -> kivact_types::Size {
+    ViewState::tree(rt)
+        .reader()
+        .box_model(node)
+        .map(|b| kivact_types::Size::new(b.border.width, b.border.height))
+        .unwrap_or_default()
+}
+
+/// Offer `event`, which its receiver left unhandled, to the
+/// `on_unhandled_pointer` handlers from the receiver outward, in the modal
+/// the receiver is in. One that captures the pointer takes the gesture over:
+/// the receiver then gets a `Cancel`. Enter and leave stay with the receiver.
+fn offer_unhandled(rt: &Runtime, event: PointerEvent) -> Handled {
+    use kivact_types::PointerPhase;
+    if matches!(event.phase(), PointerPhase::Enter | PointerPhase::Leave) {
+        return Handled::No;
+    }
+    let receiver = event.origin().node;
+    let stop = ViewState::tree(rt).modal_boundary(receiver);
+    let mut from = Some(receiver);
+    while let Some(start) = from {
+        let found = ViewState::tree(rt).find_up(start, stop, |n| {
+            n.handlers
+                .as_ref()
+                .and_then(|h| h.unhandled_pointer.clone())
+        });
+        let Some((id, handler)) = found else {
+            break;
+        };
+        if !is_disabled(rt, id) {
+            let handled = run_handler(rt, node_owner(rt, id), || {
+                handler.call(event_at(rt, event, id))
+            });
+            crate::view::devtools_hooks::handler_ran(rt, id, "on_unhandled_pointer", handled);
+            requests::clear_pointer_releases(rt);
+            let holder = ViewState::tree(rt).reader().pointer_capture(event.id());
+            if id != receiver && holder == Some(id) {
+                cancel_receiver(rt, event);
+            }
+            if handled != Some(Handled::No) {
+                return handled.unwrap_or(Handled::Yes);
+            }
+        }
+        from = (Some(id) != stop)
+            .then(|| ViewState::tree(rt).reader().parent(id))
+            .flatten();
+    }
+    Handled::No
+}
+
+/// `event` as the node `id` sees it.
+fn event_at(rt: &Runtime, event: PointerEvent, id: NodeId) -> PointerEvent {
+    let mut routed = event.routed;
+    if event.origin().node != id {
+        routed.target = Some(kivact_engine::contract::RouteTarget {
+            node: id,
+            region: None,
+        });
+        routed.local = ViewState::tree(rt)
+            .reader()
+            .local_point(id, event.window_pos());
+    }
+    PointerEvent::from_routed(routed, target_size(rt, id))
+}
+
+/// Tell the receiver of `event` that another node took its gesture over.
+fn cancel_receiver(rt: &Runtime, mut event: PointerEvent) {
+    event.routed.input.phase = kivact_types::PointerPhase::Cancel;
+    event.routed.input.buttons = kivact_types::PointerButtons::NONE;
+    let found = {
+        let tree = ViewState::tree(rt);
+        let node = event.origin().node;
+        tree.find_up(node, tree.modal_boundary(node), |n| {
+            n.handlers.as_ref().and_then(|h| h.pointer.if_set())
+        })
+    };
+    if let Some((id, handler)) = found {
+        run_handler(rt, node_owner(rt, id), || handler.deliver(event));
     }
 }
 

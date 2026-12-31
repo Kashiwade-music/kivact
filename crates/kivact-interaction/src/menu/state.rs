@@ -102,6 +102,23 @@ impl MenuItemState {
         }
     }
 
+    /// Whether the row is the one to draw lit: a tracked menu press is over
+    /// it, the keys reached it, or the pointer rests on it. At most one row of
+    /// a level is, unlike with `hover` and `focus` styles: the pointer moves
+    /// the focus to its row, and the keys take it away again. A menu the
+    /// pointer opened has none, although its first item has the focus.
+    pub fn is_highlighted(&self) -> bool {
+        match self.pressed_over {
+            PressOver::Over => true,
+            PressOver::Away => false,
+            PressOver::None => {
+                !self.input.is_disabled()
+                    && (self.input.is_focus_visible()
+                        || (self.input.is_focused() && self.input.is_hovered()))
+            }
+        }
+    }
+
     /// Whether this is a submenu item whose submenu is open.
     pub fn is_expanded(&self) -> bool {
         matches!(self.display, MenuItemDisplay::Submenu { expanded: true })

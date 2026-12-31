@@ -5,9 +5,9 @@ use kivact::i18n::provide_messages;
 use kivact::state::signal;
 use kivact::style::provide_theme;
 use kivact::style::{ThemeMode, rgb, style};
-use kivact::ui::{badge, card};
+use kivact::ui::{badge, card, link};
 use kivact::view::{Element, Node, column, row, text};
-use kivact_ui_soft::{MediaMode, link, media_theme, theme};
+use kivact_ui_soft::{MediaMode, media_theme, theme};
 
 // example: theme
 pub(super) fn example_theme() -> Node {

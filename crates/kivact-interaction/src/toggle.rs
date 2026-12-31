@@ -209,7 +209,7 @@ impl CheckboxApi {
     /// mixed check box writes `true` to the checked binding, whatever its
     /// current value. The check box never writes the indeterminate value, which
     /// the caller owns: clear it in the binding's writer (a
-    /// [`binding`](kivact_core::binding)) so the control leaves the mixed state
+    /// [`binding`](kivact_core::state::binding)) so the control leaves the mixed state
     /// when it is pressed. A `Signal` binding does not notify when it already
     /// holds `true`. Setup only.
     #[track_caller]

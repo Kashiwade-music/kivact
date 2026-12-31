@@ -24,6 +24,22 @@ pub enum Elevation {
 
 impl Variant for Elevation {}
 
+/// Foreground of a standard link.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]
+pub enum LinkColor {
+    #[default]
+    /// Use the theme's accent foreground.
+    Accent,
+    /// Use the primary text foreground.
+    Primary,
+    /// Use the secondary text foreground.
+    Secondary,
+    /// Inherit the surrounding foreground color.
+    Inherit,
+}
+
+impl Variant for LinkColor {}
+
 /// Background treatment of a Soft section, shared by sections and toolbars.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]
 pub enum SectionVariant {
@@ -91,18 +107,6 @@ pub enum ChatDensity {
 }
 
 impl Variant for ChatDensity {}
-
-/// Bubble background treatment.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]
-pub enum ChatBubbleVariant {
-    /// Filled message bubbles, the default.
-    #[default]
-    Filled,
-    /// Unfilled message bubbles.
-    Ghost,
-}
-
-impl Variant for ChatBubbleVariant {}
 
 /// Elevation of a composer surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]

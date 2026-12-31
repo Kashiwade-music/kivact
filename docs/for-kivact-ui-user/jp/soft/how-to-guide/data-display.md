@@ -50,7 +50,7 @@ fn workspace() -> impl Element {
 
 固定値には `ItemDensity`、`ItemAlign`、`ItemLayout`、`ItemHighlighted`、`ListDividers`、`ListEdge` を `.variant(..)` で渡します。4種類の edge はすべて選べます。マーカーは標準の `ItemListMarker::{None,Disc,Circle,Decimal}` で、`.start(..)` が連番の開始値です。単独の行をボタンや説明のグループにする場合は `.role(..)` を指定できます。
 
-キー付きの reactive な内容はデータを一度だけ列挙し、項目をキーにして、同じ value から行の index を読みます。固定の直接の子には自動で位置が渡り、reactive な行には `.position(index, count)` を指定します。既存のキー付き行の identity と標準の pos_in_set / set_size を維持できます。
+キー付きの reactive な内容はデータを一度だけ列挙し、項目をキーにして、同じ value から行の index を読みます。固定の直接の子には自動で位置が渡り、reactive な行には `.position(ItemPosition { index, count })` を指定します。既存のキー付き行の identity と標準の pos_in_set / set_size を維持できます。
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -60,10 +60,10 @@ fn projects() -> impl Element {
     let items=signal(vec!["Design".to_string(),"Documentation".to_string()]);
     let rows=memo(move || items.get().into_iter().enumerate().collect::<Vec<_>>());
     let count=memo(move || rows.with(Vec::len));
-    kivact::ui::item_list((for_each(rows,|(_,item)|item.clone(),move |row| {
+    kivact::ui::item_list(for_each(rows,|(_,item)|item.clone(),move |row| {
         kivact::ui::item_row(move || row.get().1)
-            .position(move || row.get().0,count)
-    }),))
+            .position(move || kivact::ui::ItemPosition { index: row.get().0, count: count.get() })
+    }))
     .marker(kivact::ui::ItemListMarker::Decimal)
 }
 ```
@@ -73,7 +73,7 @@ fn projects() -> impl Element {
 
 キーボードショートカットには標準の `kbd("mod+shift+p")`、または型付きの `kbd_combo(keys).modifiers(modifiers)` を使います。Soft は各 cap を `kbd_key`、行を `kbd` の recipe で装飾します。`mod` はプラットフォームの command key に従います。キーの glyph、矢印の別名、Escape、Return、リテラルの `plus` cap は翻訳済みの正式な読み上げ名を保ちます。アプリケーションのメッセージカタログで `kbd.key.*` と `kbd.separator` を変更できます。
 
-状態を示す色には標準の `badge(label)` と `.tone(Tone::Info/Success/Warning/Danger)` を使います。分類用の色には `.variant(soft::BadgeVariant::Blue)` など Neutral の色別 variant を使います。`.icon(view)` と `.trailing_icon(view)` には独自の視覚要素を渡せます。従来の寸法にはアイコンを 12 px にします。操作する badge には `.on_press(...)` を指定できます。
+状態を示す色には標準の `badge(label)` と `.tone(Tone::Info/Success/Warning/Danger)` を使います。分類用の色には `.variant(soft::BadgeVariant::Blue)` など Neutral の色別 variant を使います。`.icon(view)` と `.end(view)` には独自の視覚要素を渡せます。従来の寸法にはアイコンを 12 px にします。操作する badge には `.on_press(...)` を指定できます。
 
 見出しには `kivact::ui::heading(value, level)` を使います。`HeadingDisplay::D1`、`D2`、`D3` を `.variant(..)` に渡すと、意味上のレベルを維持したまま表示用の文字組みを変えられます。色、太さ、行数制限、折り返し、整列、capsize、取り消し線はノードのスタイルで指定します。省略時のツールチップは `ui::tooltip(value, heading.node_ref(anchor)).enabled(anchor.text_truncated())` で合成し、呼び出し側がアンカーを持ちます。進捗は従来の Bar の動きとトーンに加え、`ProgressVariant::Ring` と `Gauge` にも対応します。
 
@@ -97,18 +97,20 @@ fn expandable_details() -> impl Element {
     column((
         ui::heading("Project details", 3),
         ui::description_list(pairs).variant(layout),
-        ui::disclosure(move || if expanded.get() { "Show less" } else { "Show more" }, expanded),
+        ui::button(move || if expanded.get() { "Show less" } else { "Show more" })
+            .variant(ui::ButtonVariant::Ghost)
+            .on_press(move || expanded.update(|open| *open = !*open)),
     ))
 }
 ```
 
 ## Chat と source block
 
-Soft theme では `kivact::ui::{chat_thread, chat_message, chat_composer, typing_indicator, code_block}` を使います。message list と layout は `chat_thread(for_each(items, key, render))` で組みます。`empty`、`loading_top`、`streaming`、`gap`、`align`、`composer`、`viewport_ref`、`history_revision`、`scroll_button` は標準 builder の入力です。履歴を先頭へ足す更新では、実際の dataset revision を `history_revision` に渡します。
+Soft theme では `kivact::ui::{chat_thread, chat_message, chat_bubble, chat_composer, typing_indicator, code_block}` を使います。message list と layout は `chat_thread(for_each(items, key, render))` で組みます。`empty`、`loading_top`、`streaming`、`gap`、`align`、`composer`、`viewport_ref`、`history_revision`、`scroll_button` は標準 builder の入力です。履歴を先頭へ足す更新では、実際の dataset revision を `history_revision` に渡します。
 
-著者は `chat_message(author)`、参加者は `sender`、本文は `content` で指定します。従来の bubble、metadata、system wrapper の入力は `avatar`、`metadata`、`time`、`status`、`footer`、`icon`、`group`、`bubble_width` に対応します。system message には `ChatSender::System` を使います。composer の開閉できる drawer は `drawer` slot 内に標準 `disclosure` を合成します。独立した入力と送信操作には `text_area` と `button` を使います。
+`chat_message(content)` に 1 つ以上の `chat_bubble(..)` を入れ、著者は `author`、参加者は `sender` で指定します。`avatar`、`header`、`time`、`status`、`footer` はメッセージの残りの部分に入ります。`group` は吹き出しの入力です。system message には `ChatSender::System` を使います。composer の開閉できる drawer は `drawer` slot 内に標準 `disclosure` を合成します。独立した入力と送信操作には `text_area` と `button` を使います。
 
-Soft の `ChatDensity`、`ChatBubbleVariant`、`SystemMessageVariant`、`ComposerElevation` は標準の `.variant(...)` に渡します。source の `CodeBlockSize`、`CodeBlockWidth`、`CodeBlockContainer` も `.variant(...)` に渡します。copy feedback、行番号、強調行、diff、折り返し、高さ、controlled expansion、開閉の閾値、末尾 content は `ui::code_block` の入力として残ります。
+Soft の `ChatDensity`、`SystemMessageVariant`、`ComposerElevation` は標準の `.variant(...)` に渡します。source の `CodeBlockSize`、`CodeBlockWidth`、`CodeBlockContainer` も `.variant(...)` に渡します。copy feedback、行番号、強調・追加・削除の行、折り返し、高さ、controlled expansion、開閉の閾値、ヘッダーの操作は `ui::code_block` の入力として残ります。標準の `BubbleVariant::Plain` は、塗りのない吹き出しを描きます。
 
 言語 tokenizer は Soft に残ります。組み込みの `CodeLanguageInput::Named` または独自の `CodeLanguage` を `code_highlight` に渡し、標準 `highlight` の行 callback から呼びます。トークンの色はテーマの syntax 変数から来るので、`code_highlight` は色の引数を取りません。streaming text、tool call、token、アプリが所有する dictation は Soft の domain です。
 
@@ -127,17 +129,17 @@ use kivact_ui_soft as soft;
 #[component]
 fn summary() -> impl Element {
     kivact::ui::table((
-        kivact::ui::table_header((kivact::ui::table_row((
+        kivact::ui::table_header(kivact::ui::table_row((
             kivact::ui::table_head(text("Project")),
             kivact::ui::table_head(text("Status")),
-        )),)),
-        kivact::ui::table_body((kivact::ui::table_row((
+        ))),
+        kivact::ui::table_body(kivact::ui::table_row((
             kivact::ui::table_cell(text("Design"))
                 .variant(soft::ItemDensity::Compact)
                 .variant(soft::TableCellAlign(kivact::style::Align::Center))
                 .variant(soft::TableCellDivider(true)),
             kivact::ui::table_cell(soft::table_row_status("Passed", soft::RowStatusTone::Success)),
-        )).variant(soft::TableRowDividers(true)).variant(soft::TableRowHover(true)).variant(soft::TableRowStriped(false)),)),
+        )).variant(soft::TableRowDividers(true)).variant(soft::TableRowHover(true)).variant(soft::TableRowStriped(false))),
     ))
 }
 ```

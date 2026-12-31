@@ -510,7 +510,7 @@ fn reward_editor() -> impl kivact::view::Element {
     kivact::ui::field(
         "Reward",
         row((
-            row((text("¥"),)).style(
+            row(text("¥")).style(
                 style()
                     .height(36)
                     .padding_x(12)
@@ -528,7 +528,7 @@ fn reward_editor() -> impl kivact::view::Element {
                         .border(0, Color::TRANSPARENT)
                         .shadow(Shadow::new(0, 0, 0, Color::TRANSPARENT)),
                 ),
-            row((text("/ item"),)).style(
+            row(text("/ item")).style(
                 style()
                     .flex_shrink(0)
                     .height(36)

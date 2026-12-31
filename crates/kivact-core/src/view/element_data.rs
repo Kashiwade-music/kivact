@@ -604,6 +604,76 @@ pub(crate) struct Common {
 pub(crate) use crate::view::style_layer::{LayerFn, LayerOrigin, RecipeName, StyleLayer};
 
 impl Common {
+    /// A copy for another node. A part, a text editor and a canvas region stay
+    /// with the node they were given to
+    /// ([`Node::reusable_modifiers`] reports them).
+    pub(crate) fn copy_authored(&self) -> Self {
+        let Common {
+            deferred_parts: _,
+            exit_layout,
+            exit_complete,
+            node_ref,
+            style,
+            semantics,
+            focusable_when_disabled,
+            keeps_tab,
+            roving_focus,
+            hit_testable,
+            focus_on_press,
+            handlers,
+            text_editing: _,
+            ime,
+            part_constraints,
+            part_actions,
+            part_region_events,
+            part_bindings,
+            part_modal,
+            regions: _,
+            draw,
+            draw_over,
+            draw_with_layout,
+            intrinsic,
+            image_fit,
+            monochrome,
+            image_playing,
+            layout_id,
+            at,
+            variants,
+        } = self;
+        Common {
+            deferred_parts: Vec::new(),
+            exit_layout: *exit_layout,
+            exit_complete: exit_complete.clone(),
+            node_ref: node_ref.clone(),
+            style: style.clone(),
+            semantics: semantics.clone(),
+            focusable_when_disabled: focusable_when_disabled.clone(),
+            keeps_tab: keeps_tab.clone(),
+            roving_focus: roving_focus.clone(),
+            hit_testable: hit_testable.clone(),
+            focus_on_press: *focus_on_press,
+            handlers: handlers.clone(),
+            text_editing: None,
+            ime: *ime,
+            part_constraints: part_constraints.clone(),
+            part_actions: part_actions.clone(),
+            part_region_events: *part_region_events,
+            part_bindings: part_bindings.clone(),
+            part_modal: *part_modal,
+            regions: Vec::new(),
+            draw: draw.clone(),
+            draw_over: draw_over.clone(),
+            draw_with_layout: draw_with_layout.clone(),
+            intrinsic: *intrinsic,
+            image_fit: image_fit.clone(),
+            monochrome: monochrome.clone(),
+            image_playing: image_playing.clone(),
+            layout_id: layout_id.clone(),
+            at: *at,
+            variants: variants.clone(),
+        }
+    }
+
     /// How many of the first layers of `style` are base layers.
     pub(crate) fn base_count(&self) -> usize {
         self.style

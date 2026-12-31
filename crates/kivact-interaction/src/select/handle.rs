@@ -24,8 +24,8 @@ use kivact_core::state::{MachineHandle, binding, machine};
 use kivact_core::view::HandlerResult;
 
 use crate::{
-    ListApi, ListItem, ListItemState, ListOptions, PopupApi, PopupCloseReason, PopupState,
-    use_list, use_popup,
+    ListApi, ListGesture, ListItem, ListItemState, ListOptions, PopupApi, PopupCloseReason,
+    PopupState, use_list, use_popup,
 };
 use kivact_core::i18n::message;
 use kivact_core::state::{
@@ -42,7 +42,7 @@ struct SelectOptions {
     keep_trigger_focus: Value<bool>,
 }
 
-// xtask-allow(state): independent: open is the caller's binding, written by the caller, by open_with (show, show_sheet, trigger and the arrow keys), by the sheet's choice and by the popup's close (hide, dismissal); session is the machine that follows open one way (only the feed of open sends Opened and Closed) and holds the opening's surface, highlight, hovered and previewed, noted by Prepare (open_with and the sheet's attach) and by Highlight, Hover and Preview; selected is the caller's selection binding, written by the list's and the closed trigger's choice; hovered is the pointer's hover over the sheet's rows, written by track_preview; placeholder is set once by placeholder(); preview is set once by on_active_change
+// xtask-allow(state): independent: open is the caller's binding, written by the caller, by open_with (show, show_sheet, trigger and the arrow keys), by the sheet's choice and by the popup's close (hide, dismissal); session is the machine that follows open one way (only the feed of open sends Opened and Closed) and holds the opening's surface, highlight, hovered and previewed, noted by Prepare (open_with and the sheet's attach) and by Highlight, Hover and Preview; selection is the caller's selection binding, written by the list's and the closed trigger's choice; hovered is the pointer's hover over the sheet's rows, written by track_preview; placeholder is set once by placeholder(); preview is set once by on_active_change
 /// A select over keyed [`ListItem`]s, without a look of its own.
 ///
 /// `SelectApi` adds the behavior and semantics of a combo box and its list box
@@ -50,10 +50,15 @@ struct SelectOptions {
 /// [`content`](Self::content) the caller's `overlay(..)` holding the list, and
 /// [`item`](Self::item) each row, rendered with `for_each` over the
 /// options while [`shown`](Self::is_open) is true. [`label`](Self::label) is what
-/// the trigger shows. The selection is the caller's `Signal<Option<K>>`; the
-/// select holds no state besides whether the list is open. A selected key
-/// that is not among the options (filtered out, not loaded yet) stays
-/// selected, and the trigger shows the placeholder until the option returns.
+/// the trigger shows. The selection is the caller's: a `Signal<Option<K>>` for
+/// one option or a `Signal<Vec<K>>` for several; the select holds no state
+/// besides whether the list is open. A selected key that is not among the
+/// options (filtered out, not loaded yet) stays selected, and the trigger
+/// shows the placeholder until the option returns.
+///
+/// With several options a choice adds or removes its option and the list stays
+/// open, and the keys that select at a closed trigger open the list instead,
+/// on the option they would select.
 ///
 /// Keys at the closed trigger: Up and Down select the previous and next
 /// enabled option and stop at the ends, Home and End select the first and the
@@ -118,8 +123,8 @@ struct SelectOptions {
 /// ```
 pub struct SelectApi<K: kivact_core::state::ItemKey> {
     options: Value<Vec<ListItem<K>>>,
-    selected: Signal<Option<K>>,
-    edit: crate::EditSession<Option<K>>,
+    selection: Selection<K>,
+    edit: crate::EditSession<()>,
     /// What the trigger shows while nothing is selected; read tracked.
     placeholder: Signal<Value<String>>,
     /// Reports the option being tried out; read when the surface binds.
@@ -144,19 +149,17 @@ impl<K: kivact_core::state::ItemKey> Clone for SelectApi<K> {
 }
 impl<K: kivact_core::state::ItemKey> Copy for SelectApi<K> {}
 
-/// A select over `items` whose choice is written to `selected`. Setup only.
+/// A select over `items` whose choice is written to `selected`: a
+/// `Signal<Option<K>>` or a `Signal<Vec<K>>`. Setup only.
 #[track_caller]
 pub fn use_select<K: kivact_core::state::ItemKey>(
     items: impl IntoValue<Vec<ListItem<K>>>,
-    selected: kivact_core::state::Signal<Option<K>>,
+    selected: impl crate::IntoSelection<K>,
     open: kivact_core::state::Signal<bool>,
 ) -> SelectApi<K> {
     let options = items.into_value();
-    let original = selected;
-    let edit = crate::EditSession::new(move |value| original.set(value));
-    let selected = kivact_core::state::binding(original.into_value(), move |value: Option<K>| {
-        edit.once(original.get_untracked(), || original.set(value))
-    });
+    let edit = crate::EditSession::new(|(): ()| {});
+    let selection = selected.into_selection().with_edit(edit);
     let preview: Var<Option<kivact_core::state::Callback<Option<K>>>> = var(None);
     let session = machine(
         if open.get_untracked() {
@@ -203,11 +206,11 @@ pub fn use_select<K: kivact_core::state::ItemKey>(
         keep_trigger_focus: true.into_value(),
     });
     let retained = retained_focus(settings, session);
-    let (closed, list) = trigger_and_list(options, selected, retained, highlight);
+    let (closed, list) = trigger_and_list(options, selection, retained, highlight);
     SelectApi {
         edit,
         options,
-        selected,
+        selection,
         placeholder: signal(message("select.placeholder", "Select…")),
         preview,
         popup: use_popup(open).anchor_starts_focus_range(true),
@@ -286,26 +289,62 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
         self
     }
 
-    /// The label of the selected option, or the placeholder while none is
-    /// selected (or the selected key is not among the options). The caller
-    /// puts it in the trigger; it is also the trigger's accessible value.
-    /// Setup only.
+    /// The label of the selected option (several are joined with commas), or
+    /// the placeholder while none is selected or no selected key is among the
+    /// options. The caller puts it in the trigger; it is also the trigger's
+    /// accessible value. Setup only.
     #[track_caller]
     pub fn label(self) -> Value<String> {
-        let (options, selected, placeholder) =
-            (self.options, self.selected.into_value(), self.placeholder);
+        let placeholder = self.placeholder;
         memo(move || {
-            selected.with(|key| {
-                options.with(|rows| {
-                    key.as_ref()
-                        .and_then(|key| rows.iter().find(|row| &row.key == key))
-                        .map_or_else(
-                            || placeholder.with(|text| text.get()),
-                            |row| row.label.get(),
-                        )
-                })
+            let labels = self.chosen(|row| row.label.get());
+            if labels.is_empty() {
+                placeholder.with(|text| text.get())
+            } else {
+                labels.join(", ")
+            }
+        })
+    }
+
+    /// Whether no selected key is among the options, so that the trigger
+    /// shows the placeholder. Setup only.
+    #[track_caller]
+    pub fn is_placeholder(self) -> Value<bool> {
+        memo(move || self.chosen(|_| ()).is_empty())
+    }
+
+    /// What `read` gives for each selected option, in the selection's order.
+    fn chosen<T>(self, read: impl Fn(&ListItem<K>) -> T) -> Vec<T> {
+        self.closed.index().with(|index| {
+            self.options.with(|rows| {
+                let find = |key: &K| index.source(key).and_then(|at| rows.get(at)).map(&read);
+                match self.selection {
+                    Selection::Single(value) => value
+                        .with(|key| key.as_ref().and_then(find))
+                        .into_iter()
+                        .collect(),
+                    Selection::Multiple(values) => {
+                        values.with(|keys| keys.iter().filter_map(find).collect())
+                    }
+                }
             })
         })
+    }
+
+    /// Choose the mounted option `key`: a single choice replaces the selection
+    /// and closes the list, one of several is added or removed. Returns
+    /// whether the option could be chosen.
+    fn choose(self, key: K, close: impl Fn()) -> bool {
+        match self.selection {
+            Selection::Single(_) => {
+                let chosen = self.list.select_mounted(key);
+                if chosen {
+                    close();
+                }
+                chosen
+            }
+            Selection::Multiple(_) => self.list.select(key, ListGesture::Toggle),
+        }
     }
 
     /// Whether the list is open. The caller mounts the content while it is
@@ -416,7 +455,6 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
     pub fn trigger_with_sheet(self, choose: impl Fn() -> bool + 'static) -> Part<PopupState> {
         let label = self.label();
         let popup = self.popup;
-        let closed = self.closed;
         let arrow_open = memo(move || {
             self.settings
                 .value()
@@ -450,44 +488,7 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
                 })
                 .role(Role::ComboBox)
                 .value_text(label)
-                .on_key(move |event: KeyEvent| {
-                    let m = event.modifiers();
-                    if popup.is_open().get() {
-                        // The focus is back on the trigger while the list is open
-                        // (Shift+Tab, or a click on it): the list's keys apply.
-                        return if event.key() == Key::Escape || is_alt_up(&event) {
-                            popup.close(PopupCloseReason::Escape);
-                            Handled::Yes
-                        } else if retained.get() {
-                            retained_key(self.list, popup, event)
-                        } else {
-                            Handled::No
-                        };
-                    }
-                    let alt_arrow = m.alt
-                        && !m.ctrl
-                        && !m.meta
-                        && matches!(event.key(), Key::ArrowDown | Key::ArrowUp);
-                    let f4 = event.key() == Key::F(4) && !m.ctrl && !m.alt && !m.meta;
-                    if alt_arrow || f4 {
-                        self.open_with(machine::Opening::default());
-                        return Handled::Yes;
-                    }
-                    if m.ctrl || m.alt || m.meta {
-                        return Handled::No;
-                    }
-                    if arrow_open.get()
-                        && !m.shift
-                        && matches!(event.key(), Key::ArrowDown | Key::ArrowUp)
-                    {
-                        self.open_with(machine::Opening {
-                            opened_by: machine::OpenedBy::Key(event.key()),
-                            surface: machine::Surface::Popover,
-                        });
-                        return Handled::Yes;
-                    }
-                    closed.key_selection(&event)
-                });
+                .on_key(move |event| self.trigger_key(&event, retained.get(), arrow_open.get()));
             trigger.active_descendant(move || {
                 if retained.get() && popup.is_open().get() {
                     self.list.active_ref()
@@ -498,11 +499,58 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
         })
     }
 
+    /// A key on the trigger: the list's own keys while it is open, else the
+    /// keys that open it or change the choice of a closed one.
+    fn trigger_key(self, event: &KeyEvent, retained: bool, arrow_open: bool) -> Handled {
+        let m = event.modifiers();
+        let arrow = matches!(event.key(), Key::ArrowDown | Key::ArrowUp);
+        if self.popup.is_open().get() {
+            // The focus is back on the trigger while the list is open
+            // (Shift+Tab, or a click on it): the list's keys apply.
+            return if event.key() == Key::Escape || is_alt_up(event) {
+                self.popup.close(PopupCloseReason::Escape);
+                Handled::Yes
+            } else if retained {
+                self.retained_key(event.clone())
+            } else {
+                Handled::No
+            };
+        }
+        let alt_arrow = m.alt && !m.ctrl && !m.meta && arrow;
+        let f4 = event.key() == Key::F(4) && !m.ctrl && !m.alt && !m.meta;
+        if alt_arrow || f4 {
+            self.open_with(machine::Opening::default());
+            return Handled::Yes;
+        }
+        if m.ctrl || m.alt || m.meta {
+            return Handled::No;
+        }
+        let several = matches!(self.selection, Selection::Multiple(_));
+        let opens = match event.key() {
+            Key::Home | Key::End => several,
+            Key::Char(c) => several && !c.is_control(),
+            _ => arrow && !m.shift && (several || arrow_open),
+        };
+        if opens {
+            self.open_with(machine::Opening {
+                opened_by: machine::OpenedBy::Key(event.key()),
+                surface: machine::Surface::Popover,
+            });
+            return Handled::Yes;
+        }
+        if several {
+            Handled::No
+        } else {
+            self.closed.key_selection(event)
+        }
+    }
+
     /// The list's surface, for the caller's `overlay(..)` anchored to the
     /// trigger: a `Role::ListBox` connected to the popup's dismissal.
     ///
-    /// On each opening it focuses the selected option, or else the first
-    /// enabled one, and starts the preview, which ends with the surface.
+    /// On each opening it focuses the option the key that opened it asks for, or
+    /// else the (first) selected one, or else the first enabled one, and starts
+    /// the preview, which ends with the surface.
     /// Escape and Alt+Up close the list, and so does the release of Tab. The
     /// name and placement stay the caller's. Setup only.
     #[track_caller]
@@ -522,7 +570,6 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
             session,
             options,
             list,
-            selected,
             ..
         } = self;
         let edge = session.state().with_untracked(|state| match state {
@@ -532,10 +579,14 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
             } => Some(*key),
             _ => None,
         });
-        if let Some(edge) = edge {
+        if let Some(Key::Char(c)) = edge {
+            if list.find_typed(c) {
+                return;
+            }
+        } else if let Some(edge) = edge {
             let key = options.with(|options| {
                 let mut enabled = options.iter().filter(|option| !option.disabled);
-                let option = if edge == Key::ArrowUp {
+                let option = if matches!(edge, Key::ArrowUp | Key::End) {
                     enabled.next_back()
                 } else {
                     enabled.next()
@@ -547,17 +598,39 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
             }
             return;
         }
-        if selected.get().is_some_and(|key| list.focus(key)) {
+        if self.initial_option().is_some_and(|key| list.focus(key)) {
             return;
         }
-        if let Some(key) = options.with(|options| {
+        if let Some(key) = self.first_enabled() {
+            list.focus(key);
+        }
+    }
+
+    /// The option an opening list starts from: the first selected one, or else
+    /// the first enabled one. Read untracked.
+    pub fn initial_option(self) -> Option<K> {
+        self.closed
+            .index()
+            .with_untracked(|index| match self.selection {
+                Selection::Single(value) => value
+                    .with_untracked(|key| key.clone().filter(|key| index.source(key).is_some())),
+                Selection::Multiple(values) => values.with_untracked(|keys| {
+                    let known = keys
+                        .iter()
+                        .filter_map(|key| Some((index.source(key)?, key)));
+                    known.min_by_key(|(at, _)| *at).map(|(_, key)| key.clone())
+                }),
+            })
+            .or_else(|| self.first_enabled())
+    }
+
+    fn first_enabled(self) -> Option<K> {
+        self.options.with_untracked(|options| {
             options
                 .iter()
                 .find(|option| !option.disabled)
                 .map(|option| option.key.clone())
-        }) {
-            list.focus(key);
-        }
+        })
     }
 
     fn content_in(self, sheet: bool) -> Part<PopupState> {
@@ -595,6 +668,7 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
             let content = host.part(base);
             let content = content
                 .role(Role::ListBox)
+                .multiselectable(matches!(self.selection, Selection::Multiple(_)))
                 .on_key(move |event: KeyEvent| {
                     if !sheet && (event.key() == Key::Escape || is_alt_up(&event)) {
                         popup.close(PopupCloseReason::Escape);
@@ -644,14 +718,14 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
 
     /// The option `key` of the open list: a `Role::Option` named by its
     /// label and `selected` when it is the selection. Activation chooses it
-    /// and closes the list; the focused option is scrolled into view. Setup
-    /// only, in the option's row.
+    /// and closes a list of single choice; the focused option is scrolled
+    /// into view. Setup only, in the option's row.
     #[track_caller]
     pub fn item(self, key: K) -> Part<ListItemState> {
         self.item_in(key, false)
     }
 
-    /// An option in the modal listbox; choosing it closes that surface.
+    /// An option in the modal listbox; a single choice closes that surface.
     #[track_caller]
     pub fn sheet_item(self, key: K) -> Part<ListItemState> {
         self.item_in(key, true)
@@ -678,7 +752,8 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
         Part::new(part_state, move |host| {
             let option_ref = kivact_core::view::node_ref();
             let member = host.part(member).node_ref(option_ref);
-            let member = if keep_trigger_focus() {
+            let single = matches!(self.selection, Selection::Single(_));
+            let member = if single && keep_trigger_focus() {
                 let selected_key = key.clone();
                 member.selected(move || active_key.is(&selected_key))
             } else {
@@ -688,13 +763,13 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
             let invoke_key = key;
             member
                 .on_press(move || {
-                    if list.select_mounted(invoke_key.clone()) {
+                    self.choose(invoke_key.clone(), || {
                         if sheet {
                             open.set(false);
                         } else {
                             popup.close(PopupCloseReason::Selection);
                         }
-                    }
+                    });
                 })
                 .on_pointer(move |event: PointerEvent| {
                     match event.phase() {
@@ -724,42 +799,40 @@ impl<K: kivact_core::state::ItemKey> SelectApi<K> {
                 })
         })
     }
-}
 
-fn retained_key<K: kivact_core::state::ItemKey>(
-    list: ListApi<K>,
-    popup: PopupApi,
-    event: KeyEvent,
-) -> Handled {
-    let modifiers = event.modifiers();
-    if modifiers.ctrl || modifiers.alt || modifiers.meta {
-        return Handled::No;
-    }
-    let active = list.active().get();
-    let command = match event.key() {
-        Key::Enter | Key::Space if !modifiers.shift => {
-            // Consume even an empty list or a repeat. Otherwise the core's
-            // default Activate would reach the trigger and toggle the popup.
-            if !event.repeat() && active.is_some_and(|key| list.select_mounted(key)) {
-                popup.close(PopupCloseReason::Selection);
-            }
-            return Handled::Yes;
+    /// The open list's keys while the focus stays on the trigger.
+    fn retained_key(self, event: KeyEvent) -> Handled {
+        let Self { list, popup, .. } = self;
+        let modifiers = event.modifiers();
+        if modifiers.ctrl || modifiers.alt || modifiers.meta {
+            return Handled::No;
         }
-        Key::PageUp => Key::Home,
-        Key::PageDown => Key::End,
-        key => key,
-    };
-    match command {
-        Key::ArrowDown | Key::ArrowUp | Key::Home | Key::End => {
-            if let Some(key) = active {
-                list.route_focused_key(&key, event, Some(command));
+        let active = list.active().get();
+        let command = match event.key() {
+            Key::Enter | Key::Space if !modifiers.shift => {
+                // Consume even an empty list or a repeat. Otherwise the core's
+                // default Activate would reach the trigger and toggle the popup.
+                if let Some(key) = active.filter(|_| !event.repeat()) {
+                    self.choose(key, || popup.close(PopupCloseReason::Selection));
+                }
+                return Handled::Yes;
             }
-            Handled::Yes
+            Key::PageUp => Key::Home,
+            Key::PageDown => Key::End,
+            key => key,
+        };
+        match command {
+            Key::ArrowDown | Key::ArrowUp | Key::Home | Key::End => {
+                if let Some(key) = active {
+                    list.route_focused_key(&key, event, Some(command));
+                }
+                Handled::Yes
+            }
+            Key::Char(_) => active.map_or(Handled::No, |key| {
+                list.route_focused_key(&key, event, Some(command))
+            }),
+            _ => Handled::No,
         }
-        Key::Char(_) => active.map_or(Handled::No, |key| {
-            list.route_focused_key(&key, event, Some(command))
-        }),
-        _ => Handled::No,
     }
 }
 
@@ -795,32 +868,18 @@ fn retained_focus<K: kivact_core::state::ItemKey>(
 /// the closed trigger's type-to-find prefix.
 fn trigger_and_list<K: kivact_core::state::ItemKey>(
     options: Value<Vec<ListItem<K>>>,
-    selected: Signal<Option<K>>,
+    selection: Selection<K>,
     retained: Value<bool>,
     highlight: Signal<Option<K>>,
 ) -> (ListApi<K>, ListApi<K>) {
     // The closed trigger moves the selection through the logical order,
     // including options that are not mounted; the open list continues
     // its type-to-find prefix.
-    let closed = group(options, selected);
-    let list = use_list_retaining(
-        options,
-        Selection::Single(selected),
-        ListOptions::listbox(),
-        retained,
-    )
-    .typeahead_from(closed)
-    .shared_highlight(highlight);
+    let closed = use_list(options, selection, ListOptions::listbox());
+    let list = use_list_retaining(options, selection, ListOptions::listbox(), retained)
+        .typeahead_from(closed)
+        .shared_highlight(highlight);
     (closed, list)
-}
-
-/// A group over the options with the listbox policy: Up and Down stop at the
-/// ends and moving never selects on its own.
-fn group<K: kivact_core::state::ItemKey>(
-    options: Value<Vec<ListItem<K>>>,
-    selected: Signal<Option<K>>,
-) -> ListApi<K> {
-    use_list(options, Selection::Single(selected), ListOptions::listbox())
 }
 
 /// Report the previewed option while the list is open: the row the pointer

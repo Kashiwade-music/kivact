@@ -216,7 +216,9 @@ impl Model {
                     .chain(&props.labelled_by)
                     .chain(props.active_descendant.iter())
                 {
-                    metadata.reverse.entry(target.node).or_default().insert(id);
+                    self.visit_relation_target(target.node, |target, _| {
+                        metadata.reverse.entry(target).or_default().insert(id);
+                    });
                 }
             }
             if semantic_role(n, self.slots.editors[n.index.0].is_some()).is_some() {

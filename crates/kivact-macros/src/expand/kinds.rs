@@ -3,9 +3,8 @@
 
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
-use syn::Type;
 
-use crate::parse::{Prop, PropKind, upper_camel};
+use crate::parse::{FuncOutput, Prop, PropKind, upper_camel};
 
 /// The marker generic of a `Callback<()>` prop (`IntoHandler`'s `M`).
 fn marker(prop: &Prop) -> Ident {
@@ -25,7 +24,8 @@ fn result(prop: &Prop) -> Ident {
     )
 }
 
-/// The view generic of a `ViewFn` prop (`IntoViewFn<V>`).
+/// The view generic of a `ViewFn` prop (`IntoViewFn<V>`), or the result
+/// generic of a `Func` prop that returns a view or a future.
 fn view(prop: &Prop) -> Ident {
     format_ident!(
         "__KvV{}",
@@ -45,22 +45,34 @@ pub(super) fn generic_decl(prop: &Prop, r: &TokenStream) -> Option<TokenStream> 
             let result = result(prop);
             Some(quote! { #result: #r::view::HandlerResult })
         }
-        PropKind::ViewFn | PropKind::Func { view: true, .. } => {
+        PropKind::ViewFn
+        | PropKind::Func {
+            output: FuncOutput::View,
+            ..
+        } => {
             let view = view(prop);
             Some(quote! { #view: #r::view::IntoView })
+        }
+        PropKind::Func {
+            output: FuncOutput::Future(output),
+            ..
+        } => {
+            let future = view(prop);
+            Some(quote! { #future: ::std::future::Future<Output = #output> + 'static })
         }
         _ => None,
     }
 }
 
-/// The result a `Func` prop's closure returns: the written type, or the view
-/// generic when the written result is `View`.
-fn func_result(prop: &Prop, output: &Type, returns_view: bool) -> TokenStream {
-    if returns_view {
-        let view = view(prop);
-        quote! { #view }
-    } else {
-        quote! { #output }
+/// The result a `Func` prop's closure returns: the written type, or the
+/// generic of a view or a future.
+fn func_result(prop: &Prop, output: &FuncOutput) -> TokenStream {
+    match output {
+        FuncOutput::View | FuncOutput::Future(_) => {
+            let generic = view(prop);
+            quote! { #generic }
+        }
+        FuncOutput::Written(output) => quote! { #output },
     }
 }
 
@@ -79,17 +91,13 @@ pub(super) fn input_type(prop: &Prop, r: &TokenStream) -> TokenStream {
             quote! { impl ::std::ops::Fn(#ty) -> #result + 'static }
         }
         PropKind::View => quote! { impl #r::view::IntoView },
-        PropKind::Children => quote! { impl #r::view::IntoChildren },
+        PropKind::Children => quote! { impl #r::view::IntoView },
         PropKind::ViewFn => {
             let view = view(prop);
             quote! { impl #r::view::IntoViewFn<#view> }
         }
-        PropKind::Func {
-            args,
-            output,
-            view: returns_view,
-        } => {
-            let output = func_result(prop, output, *returns_view);
+        PropKind::Func { args, output } => {
+            let output = func_result(prop, output);
             quote! { impl ::std::ops::Fn(#(#args),*) -> #output + 'static }
         }
         PropKind::AsIs(ty) => quote! { #ty },
@@ -108,15 +116,15 @@ pub(super) fn keep_type(prop: &Prop, r: &TokenStream) -> TokenStream {
         PropKind::View => quote! { #r::view::View },
         PropKind::Children => quote! { ::std::vec::Vec<#r::view::View> },
         PropKind::ViewFn => quote! { #r::view::ViewFn<()> },
-        PropKind::Func {
-            args,
-            output,
-            view: returns_view,
-        } => {
-            let output = if *returns_view {
-                quote! { #r::view::View }
-            } else {
-                quote! { #output }
+        PropKind::Func { args, output } => {
+            let output = match output {
+                FuncOutput::View => quote! { #r::view::View },
+                FuncOutput::Future(output) => quote! {
+                    ::std::pin::Pin<
+                        ::std::boxed::Box<dyn ::std::future::Future<Output = #output>>,
+                    >
+                },
+                FuncOutput::Written(output) => quote! { #output },
             };
             quote! { ::std::rc::Rc<dyn ::std::ops::Fn(#(#args),*) -> #output> }
         }
@@ -133,31 +141,31 @@ pub(super) fn store(prop: &Prop, r: &TokenStream, input: TokenStream) -> TokenSt
         PropKind::Callback0 => quote! { #r::state::IntoHandler::into_handler(#input) },
         PropKind::Callback(_) => quote! { #r::custom::Handler::from_fn(#input) },
         PropKind::View => quote! { #r::view::IntoView::into_view(#input) },
-        PropKind::Children => quote! { #r::view::IntoChildren::into_views(#input) },
+        PropKind::Children => quote! {
+            #r::view::View::into_children(#r::view::IntoView::into_view(#input))
+        },
         PropKind::ViewFn => quote! { #r::view::IntoViewFn::into_view_fn(#input) },
         PropKind::Func {
-            args,
-            view: returns_view,
+            output: FuncOutput::Written(_),
             ..
-        } => {
-            if *returns_view {
-                // The closure's arguments are written with the types of the
-                // prop, and its `View` result goes through `IntoView`.
-                let names: Vec<Ident> = (0..args.len())
-                    .map(|index| format_ident!("__a{index}"))
-                    .collect();
-                let params = names
-                    .iter()
-                    .zip(args)
-                    .map(|(name, ty)| quote! { #name: #ty });
-                quote! {
-                    ::std::rc::Rc::new(move |#(#params),*| {
-                        #r::view::IntoView::into_view(#input(#(#names),*))
-                    })
-                }
+        } => quote! { ::std::rc::Rc::new(#input) },
+        PropKind::Func { args, output } => {
+            // The closure's arguments are written with the types of the
+            // prop, and its result is made the written type.
+            let names: Vec<Ident> = (0..args.len())
+                .map(|index| format_ident!("__a{index}"))
+                .collect();
+            let params = names
+                .iter()
+                .zip(args)
+                .map(|(name, ty)| quote! { #name: #ty });
+            let result = quote! { #input(#(#names),*) };
+            let result = if matches!(output, FuncOutput::View) {
+                quote! { #r::view::IntoView::into_view(#result) }
             } else {
-                quote! { ::std::rc::Rc::new(#input) }
-            }
+                quote! { ::std::boxed::Box::pin(#result) }
+            };
+            quote! { ::std::rc::Rc::new(move |#(#params),*| #result) }
         }
         PropKind::Other(_) => quote! { ::std::convert::Into::into(#input) },
     }

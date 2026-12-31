@@ -51,7 +51,6 @@ fn code_block_disclosure_releases_its_height_as_it_closes() {
             column((
                 kivact::ui::code_block("let a = 1;\nlet b = 2;\nlet c = 3;".to_owned())
                     .title("Snippet")
-                    .language_label(false)
                     .collapsible(true)
                     .collapsible_threshold(2),
                 button("After code"),
@@ -77,13 +76,11 @@ fn input_group_inherits_size_without_overriding_an_explicit_member() {
     let screen = render_with(
         RenderOptions::with_theme(kivact_ui_soft::theme(ThemeMode::Light)),
         || {
-            input_group(
-                "Actions",
-                (
-                    button("Inherited"),
-                    button("Explicit").size(ControlSize::Small),
-                ),
-            )
+            input_group((
+                button("Inherited"),
+                button("Explicit").size(ControlSize::Small),
+            ))
+            .label("Actions")
             .size(ControlSize::Large)
         },
     );

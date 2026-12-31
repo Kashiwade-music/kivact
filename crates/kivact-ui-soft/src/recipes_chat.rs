@@ -4,15 +4,15 @@ use crate::color as c;
 use crate::radius as r;
 use crate::recipe_parts::shadowed;
 use crate::shadows;
-use crate::variants::{ChatBubbleVariant, ChatDensity, ComposerElevation, SystemMessageVariant};
+use crate::variants::{ChatDensity, ComposerElevation, SystemMessageVariant};
 use kivact::style::{
     Align, Color, FlexDirection, Justify, Style, Theme, ThemeMode, color, pct, style,
 };
 use kivact::ui::theme::{
-    ChatComposerState, ChatComposerTheme, ChatMessageState, ChatMessageTheme, ChatThreadState,
-    ChatThreadTheme, Look,
+    ChatBubbleState, ChatBubbleTheme, ChatComposerState, ChatComposerTheme, ChatMessageState,
+    ChatMessageTheme, ChatThreadState, ChatThreadTheme, Look,
 };
-use kivact::ui::{ChatBubbleGroup, ChatMessageVariant, ChatSender, ComposerStatus};
+use kivact::ui::{BubbleVariant, ChatAlign, ChatSender, ComposerStatus};
 
 /// The density of a chat part: its variant, else balanced.
 fn density<S>(s: &Look<S>) -> ChatDensity {
@@ -45,26 +45,24 @@ fn message_root(_theme: &Theme, s: &Look<ChatMessageState>, _base: Style) -> Sty
         })
 }
 
-/// A message body: a filled bubble unless the bubble is a ghost, the system's divider rules, and the
+/// A bubble's place: at most 90% of the conversation's width.
+fn bubble_root(_theme: &Theme, _: &Look<ChatBubbleState>, base: Style) -> Style {
+    base.max_width(pct(90))
+}
+
+/// A bubble: filled unless it is plain, the system's divider rules, and the
 /// corners that join a run of bubbles from the same sender.
-fn message_body(_theme: &Theme, s: &Look<ChatMessageState>, _base: Style) -> Style {
+fn bubble_content(_theme: &Theme, s: &Look<ChatBubbleState>, _base: Style) -> Style {
     let d = density(s);
-    let bubble = s.variant::<ChatBubbleVariant>().unwrap_or_else(|| {
-        if s.variant::<ChatMessageVariant>() == Some(ChatMessageVariant::Plain) {
-            ChatBubbleVariant::Ghost
-        } else {
-            ChatBubbleVariant::Filled
-        }
-    });
+    let filled = s.variant::<BubbleVariant>().unwrap_or_default() == BubbleVariant::Filled;
     let mut look = style()
         .flex_direction(FlexDirection::Column)
         .min_width(0)
-        .max_width(pct(90))
         .gap(gap(d) / 4)
         .font_size(14)
         .line_height(20.0 / 14.0)
         .color(c::TEXT_PRIMARY);
-    if s.sender != ChatSender::System && bubble == ChatBubbleVariant::Filled {
+    if s.sender != ChatSender::System && filled {
         look = look
             .padding_x(if d == ChatDensity::Spacious { 20 } else { 16 })
             .padding_y(if d == ChatDensity::Spacious { 16 } else { 12 })
@@ -85,21 +83,35 @@ fn message_body(_theme: &Theme, s: &Look<ChatMessageState>, _base: Style) -> Sty
     }
     let user = (s.sender == ChatSender::User)
         != (kivact::view::use_direction() == kivact::view::ReadingDirection::Rtl);
-    if matches!(s.group, ChatBubbleGroup::Middle | ChatBubbleGroup::Last) {
+    if s.group.is_joined_above() {
         look = if user {
             look.border_top_right_radius(6.0)
         } else {
             look.border_top_left_radius(6.0)
         };
     }
-    if matches!(s.group, ChatBubbleGroup::Middle | ChatBubbleGroup::First) {
+    if s.group.is_joined_below() {
         look = if user {
             look.border_bottom_right_radius(6.0)
         } else {
             look.border_bottom_left_radius(6.0)
         };
     }
-    look
+    if s.is_pressable {
+        look.focus_visible(style().outline(2.0, color::FOCUS))
+    } else {
+        look
+    }
+}
+
+/// The column of a message: its rows and bubbles, spaced by the density.
+fn message_body(_theme: &Theme, s: &Look<ChatMessageState>, base: Style) -> Style {
+    base.gap(gap(density(s)) / 4)
+        .align_items(match (s.sender, s.align) {
+            (ChatSender::System, _) => Align::Center,
+            (_, ChatAlign::Start) => Align::Start,
+            (_, ChatAlign::End) => Align::End,
+        })
 }
 
 /// The author line: the small semibold secondary text.
@@ -177,11 +189,15 @@ fn composer_status(_theme: &Theme, s: &Look<ChatComposerState>, _base: Style) ->
 pub(crate) fn install(theme: Theme) -> Theme {
     theme
         .with(
+            ChatBubbleTheme::default()
+                .root(bubble_root)
+                .content(bubble_content),
+        )
+        .with(
             ChatMessageTheme::default()
                 .root(message_root)
                 .body(message_body)
                 .author(author)
-                .metadata(muted)
                 .time(muted)
                 .status(muted),
         )

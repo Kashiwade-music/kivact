@@ -1,6 +1,7 @@
 //! Role: The tag input component, its tag chips and the add field.
 
-use crate::helpers::report_unnamed;
+use crate::control_scope::control_disabled;
+use crate::control_semantics::ControlSemantics;
 use crate::layer::{with_base_recipe_style, with_recipe_style};
 use crate::tag_input::look::TagInputTheme;
 use crate::text_input::{TextInput, text_input};
@@ -49,25 +50,16 @@ pub fn tag_input(
     placeholder: Option<Value<String>>,
     #[caller] caller: Caller,
 ) -> impl Element {
-    let named = label.is_some() || caller.name().is_some() || !caller.labelled_by().is_empty();
-    report_unnamed(named, "tag_input", caller.at());
+    let semantics = ControlSemantics::of(&caller, label).for_inner_control("tag_input", &caller);
     let variants = caller.variants();
-    let disabled = caller.disabled().unwrap_or_else(|| false.into_value());
-    let invalid = caller.invalid().unwrap_or_else(|| false.into_value());
-    let labelled_by = caller.labelled_by().to_vec();
-    let described_by = caller.described_by().to_vec();
+    let disabled = control_disabled(&caller).unwrap_or_else(|| false.into_value());
     let placeholder = placeholder.unwrap_or_else(|| message("tags.placeholder", "Add a tag..."));
     let root = grid(())
         .base_style(style().grid_template_columns((Track::minmax(0, Track::fr(1)), auto())));
-    let root = match label {
-        Some(label) => root.name(label),
+    let root = match semantics.name {
+        Some(name) => root.name(name),
         None => root,
     };
-    // The editor's name: the label, or the caller's name. Without one the
-    // editor is named "" and the missing name is reported.
-    let editor = label
-        .or_else(|| caller.name())
-        .unwrap_or_else(|| String::new().into_value());
     let input_ref = node_ref();
     let edit = kivact_interaction::EditSession::new(|(): ()| {});
     if let Some(observer) = on_edit {
@@ -76,10 +68,8 @@ pub fn tag_input(
     let pending = signal(String::new());
     let chips = tag_chips(tags, disabled, edit, &variants);
     let field = with_recipe_style(
-        text_input(pending)
-            .label(editor)
-            .disabled(disabled)
-            .invalid(invalid)
+        semantics
+            .give_to(text_input(pending))
             .with_node(|node| node.base_style(style().grid_row(1).grid_column(2)))
             .node_ref(input_ref)
             .placeholder(placeholder)
@@ -105,23 +95,7 @@ pub fn tag_input(
         &variants,
         PartState::default,
     );
-    let field = editor_references(field, labelled_by, described_by);
     with_tag_box(root, field, chips, &variants, disabled, input_ref)
-}
-
-/// The editor with the caller's accessibility references.
-fn editor_references(
-    mut field: TextInput,
-    labelled_by: Vec<NodeRef>,
-    described_by: Vec<NodeRef>,
-) -> TextInput {
-    for reference in labelled_by {
-        field = field.with_node(|node| node.labelled_by(reference));
-    }
-    for reference in described_by {
-        field = field.with_node(|node| node.described_by(reference));
-    }
-    field
 }
 
 /// The finished box: the editor and its chips, ringing while the editor has focus.

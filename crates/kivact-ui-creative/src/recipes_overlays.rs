@@ -3,13 +3,14 @@
 use crate::color;
 use crate::fonts::mono_family;
 use crate::recipe_parts::{button_style, field_style, glass_style};
-use kivact::custom::PartState;
-use kivact::interaction::{ListItemState, MenuItemState, PopupState};
+use kivact::interaction::{ListItemState, PopupState};
 use kivact::style::Shadow;
 use kivact::style::{Align, FlexDirection, Justify, Position, Style, Theme, pct, style};
 use kivact::ui::DialogKind;
 use kivact::ui::theme::{
-    DialogState, DialogTheme, Look, MenuTheme, SelectTheme, SelectTriggerState, TooltipTheme,
+    DialogState, DialogTheme, Look, MenuPartState, MenuRowState, MenuSurfaceState, MenuTheme,
+    MenuTriggerState, SelectSurfaceState, SelectTheme, SelectTriggerState, TooltipState,
+    TooltipTheme,
 };
 
 /// The theme of a select: a field trigger, a dropdown with checked options.
@@ -33,7 +34,7 @@ fn select_trigger(_t: &Theme, s: &Look<SelectTriggerState>, _base: Style) -> Sty
     }
 }
 
-fn select_surface(_t: &Theme, _s: &Look<PopupState>, _base: Style) -> Style {
+fn select_surface(_t: &Theme, _s: &Look<SelectSurfaceState>, _base: Style) -> Style {
     dropdown_surface().max_height(214.5)
 }
 
@@ -67,17 +68,23 @@ pub(crate) fn menu() -> MenuTheme {
         .submenu(menu_check)
 }
 
-fn menu_trigger(t: &Theme, _s: &Look<PopupState>, _base: Style) -> Style {
-    button_style(t)
+fn menu_trigger(t: &Theme, s: &Look<MenuTriggerState>, _base: Style) -> Style {
+    let button = button_style(t);
+    match s.size {
+        kivact::ui::ControlSize::ExtraSmall => button.height(16).font_size(10),
+        kivact::ui::ControlSize::Small => button.height(20).font_size(11),
+        kivact::ui::ControlSize::Medium => button,
+        kivact::ui::ControlSize::Large => button.height(30).font_size(13),
+    }
 }
 
-fn menu_surface(_t: &Theme, _s: &Look<PopupState>, _base: Style) -> Style {
+fn menu_surface(_t: &Theme, _s: &Look<MenuSurfaceState>, _base: Style) -> Style {
     glass_style()
         .flex_direction(FlexDirection::Column)
         .color(color::TEXT)
 }
 
-fn menu_item(_t: &Theme, _s: &Look<MenuItemState>, _base: Style) -> Style {
+fn menu_item(_t: &Theme, _s: &Look<MenuRowState>, _base: Style) -> Style {
     style()
         .flex_direction(FlexDirection::Row)
         .height(27)
@@ -89,15 +96,15 @@ fn menu_item(_t: &Theme, _s: &Look<MenuItemState>, _base: Style) -> Style {
         .selected(style().background(color::SELECTION))
 }
 
-fn menu_shortcut(t: &Theme, _s: &Look<MenuItemState>, _base: Style) -> Style {
+fn menu_shortcut(t: &Theme, _s: &Look<MenuRowState>, _base: Style) -> Style {
     style().font_family(mono_family(t)).font_size(10)
 }
 
-fn menu_separator(_t: &Theme, _s: &Look<PartState>, _base: Style) -> Style {
+fn menu_separator(_t: &Theme, _s: &Look<MenuPartState>, _base: Style) -> Style {
     style().height(1).background(color::HAIR).margin_y(4)
 }
 
-fn menu_check(_t: &Theme, _s: &Look<MenuItemState>, _base: Style) -> Style {
+fn menu_check(_t: &Theme, _s: &Look<MenuRowState>, _base: Style) -> Style {
     mark()
 }
 
@@ -116,7 +123,7 @@ pub(crate) fn dialog() -> DialogTheme {
 
 fn dialog_surface(_t: &Theme, s: &Look<DialogState>, _base: Style) -> Style {
     match s.kind {
-        DialogKind::Drawer(_) => glass_style()
+        DialogKind::Sheet(_) | DialogKind::Drawer(_) => glass_style()
             .padding(18)
             .gap(14)
             .width(400)
@@ -159,7 +166,7 @@ pub(crate) fn tooltip() -> TooltipTheme {
     TooltipTheme::default().surface(tooltip_surface)
 }
 
-fn tooltip_surface(_t: &Theme, _s: &Look<PopupState>, _base: Style) -> Style {
+fn tooltip_surface(_t: &Theme, _s: &Look<TooltipState>, _base: Style) -> Style {
     style()
         .padding(10)
         .max_width(320)

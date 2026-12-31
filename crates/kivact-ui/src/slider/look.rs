@@ -82,19 +82,20 @@ pub struct AxisState {
     /// panes are laid out in, so the handle between panes in a row is a
     /// vertical bar.
     pub orientation: Orientation,
-    /// The size the caller chose with `.size(..)` (default `Medium`).
+    /// The size the caller chose with `.size(..)` (by default the size
+    /// of the group around it).
     pub size: ControlSize,
 }
 
 recipe_table! {
-    /// The recipes of a [`slider`](super::slider) and a
-    /// [`range_slider`](super::range_slider).
+    /// The recipes of a [`slider`](super::slider).
     SliderTheme {
         /// The track the pointer moves along; the component places the
         /// range and the thumbs in it.
         track(track_recipe): AxisState = slider_track,
-        /// The filled part of the track, from its start (or the first
-        /// thumb) to the thumb.
+        /// The filled part of the track, from its start (with several
+        /// thumbs, from the first) to the last thumb, as tall as the
+        /// taller of the track and the thumb.
         range(range_recipe): AxisState = slider_range,
         /// A thumb. Its size is the recipe's; the component places it.
         thumb(thumb_recipe): AxisState = slider_thumb,

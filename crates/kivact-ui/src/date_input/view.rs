@@ -1,18 +1,24 @@
 //! Role: Build an editable date and its keyboard-accessible picker.
+use crate::button_group::{fills_group, joined_row};
+use crate::control_semantics::ControlSemantics;
+use crate::control_size::{ControlSize, default_control_size};
 use crate::date_input::look::DateInputTheme;
+use crate::date_parts::trigger::FieldPresentation;
 use crate::dialog::DialogKind;
-use crate::helpers::{is_named, report_unnamed};
-use crate::layer::with_recipe_style;
-use crate::{ButtonVariant, Calendar, button, calendar, dialog, text_input};
+use crate::helpers::open_while_enabled;
+use crate::layer::{over_inherited, with_recipe_style};
+use crate::{ButtonVariant, Calendar, Dialog, button, calendar, dialog, text_input};
 use kivact_core::custom::PartState;
 use kivact_core::geometry::Edge;
 use kivact_core::i18n::{CalendarDate, DateStyle, Weekday, message, use_locale};
 use kivact_core::state::{IntoText, IntoValue, Signal, Value, binding};
-use kivact_core::view::{Element, Handled, IntoView, Key, KeyEvent, Node, View, icon, node, row};
+use kivact_core::view::{
+    Element, Handled, IntoView, Key, KeyEvent, Node, NodeRef, OverlayAlign, Placement, View, icon,
+    node, node_ref,
+};
 use kivact_interaction::{
     DateFieldApi, DateFieldOptions, DatePanel, TextCheck, TypedText, use_date_field,
 };
-use std::panic::Location;
 use std::rc::Rc;
 /// The surface used for date and time picking.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,15 +36,20 @@ impl DatePresentation {
             Self::BottomSheet => true,
         }
     }
-    pub(crate) fn mode(self) -> DialogKind {
+    /// `dialog` as the surface this presentation opens a picker in.
+    pub(crate) fn surface(self, dialog: Dialog) -> Dialog {
         if self.sheet() {
-            DialogKind::Drawer(Edge::Bottom)
+            dialog
+                .kind(DialogKind::Drawer(Edge::Bottom))
+                .drag_handle(true)
         } else {
-            DialogKind::Popover
+            dialog
+                .kind(DialogKind::Popover)
+                .placement(Placement::Below.align(OverlayAlign::Start))
         }
     }
 }
-// xtask-allow(state): independent: label names the field and is present only when the caller set it (the Option records only that), picker_label names the picker button, valid is an optional caller output binding for draft validity and week_start an optional calendar override; each is set only by its by-value setter
+// xtask-allow(state): independent: label names the field and is present only when the caller set it (the Option records only that), picker_label names the picker button, valid is an optional caller output binding for draft validity and week_start an optional calendar override, size an optional size of its own; each is set only by its by-value setter
 /// An editable locale-sensitive date, created by [`date_input`].
 pub struct DateInput {
     root: Node,
@@ -49,13 +60,13 @@ pub struct DateInput {
     format: Value<DateStyle>,
     custom_format: Option<Rc<dyn Fn(CalendarDate) -> String>>,
     placeholder: Value<String>,
+    size: Option<Value<ControlSize>>,
     valid: Option<Signal<bool>>,
     min: Value<Option<CalendarDate>>,
     max: Value<Option<CalendarDate>>,
     week_start: Option<Value<Weekday>>,
     presentation: DatePresentation,
     configure: Option<Rc<dyn Fn(Calendar) -> Calendar>>,
-    at: &'static Location<'static>,
 }
 /// Edit an optional date. Enter commits valid text; Arrow Down opens the picker.
 /// Name it with [`label`](DateInput::label).
@@ -69,14 +80,14 @@ pub fn date_input(value: Signal<Option<CalendarDate>>) -> DateInput {
         value,
         format: DateStyle::Iso.into_value(),
         custom_format: None,
-        placeholder: "YYYY-MM-DD".into_text_value(),
+        placeholder: message("date.placeholder", "YYYY-MM-DD"),
+        size: None,
         valid: None,
         min: None.into_value(),
         max: None.into_value(),
         week_start: None,
         presentation: DatePresentation::Adaptive,
         configure: None,
-        at: Location::caller(),
     }
 }
 impl DateInput {
@@ -116,6 +127,12 @@ impl DateInput {
     #[track_caller]
     pub fn placeholder(mut self, text: impl IntoText) -> Self {
         self.placeholder = text.into_text_value();
+        self
+    }
+    /// The size of the field; by default that of the group around it.
+    #[track_caller]
+    pub fn size(mut self, size: impl IntoValue<ControlSize>) -> Self {
+        self.size = Some(size.into_value());
         self
     }
     /// Publish whether the current typed draft is a valid optional date.
@@ -159,166 +176,138 @@ impl Element for DateInput {
 }
 impl IntoView for DateInput {
     fn into_view(self) -> View {
-        self.render(crate::date_parts::trigger::FieldPresentation::Text)
+        self.render(FieldPresentation::Text).into_view()
     }
 }
 impl DateInput {
     /// Open the configured picker from a caller-owned button, without a text editor.
     /// The trigger keeps its handlers, focus identity and accessible name.
-    pub fn attach<T: Element + IntoView + 'static>(self, trigger: T) -> View {
-        self.render(crate::date_parts::trigger::FieldPresentation::trigger(
-            trigger,
-        ))
+    pub fn attach<T: Element + IntoView + 'static>(self, trigger: T) -> Node {
+        self.render(FieldPresentation::trigger(trigger))
     }
-    fn render(self, field: crate::date_parts::trigger::FieldPresentation) -> View {
-        if let crate::date_parts::trigger::FieldPresentation::Trigger(attach) = field {
-            return self.render_trigger(attach);
-        }
-        let Self {
-            mut root,
-            label,
-            picker_label,
-            value,
-            format,
-            custom_format,
-            placeholder,
-            valid,
-            min,
-            max,
-            week_start,
-            presentation,
-            configure,
-            at,
-            inherited,
-        } = self;
-        let variants = crate::layer::own_and_inherited(&root, &inherited);
-        let named = is_named(&mut root) || label.is_some();
-        report_unnamed(named, "date_input", at);
-        let label = label.unwrap_or_else(|| String::new().into_value());
-        let external_invalid = root.accessible_invalid();
-        let described_by = root.accessible_described_by();
+    fn render(self, field: FieldPresentation) -> Node {
+        let caller = self.root.authored();
+        let variants = over_inherited(&caller.variants(), &self.inherited);
         let locale = use_locale();
-        let (state, announcement) = date_controller(value, valid, min, max, locale);
-        let input_ref = kivact_core::view::node_ref();
-        let button_ref = kivact_core::view::node_ref();
-        let open = state.picker().open(DatePanel::Date, button_ref);
-        let display = custom_format.clone();
+        let (state, announcement) =
+            date_controller(self.value, self.valid, self.min, self.max, locale);
+        let size = self.size.unwrap_or_else(default_control_size);
+        let attach = match field {
+            FieldPresentation::Trigger(attach) => attach,
+            FieldPresentation::Text => {
+                let semantics = ControlSemantics::of(&caller, self.label)
+                    .for_inner_control("date_input", &caller);
+                let toggle = Toggle {
+                    label: self
+                        .picker_label
+                        .unwrap_or_else(|| message("date.open", "Choose date")),
+                    button: node_ref(),
+                    disabled: semantics.disabled,
+                };
+                let title = message("date.open", "Choose date");
+                let (open, picker) =
+                    self.picker(state, title, toggle.button, toggle.disabled, &variants);
+                let picker = picker.attach(toggle.view(size));
+                let error_ref = node_ref();
+                let error = date_diagnostic(state, locale, error_ref);
+                let field = self
+                    .editor(semantics, state, error_ref)
+                    .size(size)
+                    .with_node(|node| node.expanded(open));
+                return date_layout(self.root, field, picker, error, announcement, &variants);
+            }
+        };
+        let semantics = ControlSemantics::of(&caller, self.label);
+        let (_, picker) = self.picker(
+            state,
+            semantics.text(),
+            attach.focus,
+            semantics.disabled,
+            &variants,
+        );
+        self.root.child(attach.view(picker, semantics.disabled))
+    }
+
+    /// The picker, titled `title`, and its open state. The focus returns to
+    /// `invoker`, or to the node that opened it.
+    fn picker(
+        &self,
+        state: DateFieldApi<CalendarDate>,
+        title: Value<String>,
+        invoker: NodeRef,
+        disabled: Option<Value<bool>>,
+        variants: &kivact_core::view::Variants,
+    ) -> (Signal<bool>, Dialog) {
+        let open = open_while_enabled(state.picker().open(DatePanel::Date, invoker), disabled);
+        let content = picker_content(
+            self.value,
+            state,
+            self.min,
+            self.max,
+            self.week_start,
+            self.presentation,
+            self.configure.clone(),
+        );
+        let picker = self
+            .presentation
+            .surface(dialog(title, open))
+            .with_variants(variants)
+            .flush(!self.presentation.sheet())
+            .return_focus(state.picker().return_focus(invoker))
+            .hide_title(true)
+            .content(move || content.call(()));
+        (open, picker)
+    }
+
+    /// The text editor over the typed draft of the date.
+    fn editor(
+        &self,
+        semantics: ControlSemantics,
+        state: DateFieldApi<CalendarDate>,
+        error_ref: NodeRef,
+    ) -> crate::TextInput {
+        let (locale, format) = (use_locale(), self.format);
+        let display = self.custom_format.clone();
         let draft = state.editor(move |date| {
             display.as_ref().map_or_else(
                 || locale.get().format_date(date, format.get()),
                 |format| format(date),
             )
         });
-        let error_ref = kivact_core::view::node_ref();
-        let error = date_diagnostic(state, locale, error_ref);
-        let return_focus = state.picker().return_focus(button_ref);
-        let field = date_editor(
-            EditorInputs {
-                label,
-                placeholder,
-                value,
-                custom_format,
-                external_invalid,
-                described_by,
-            },
-            state,
-            draft,
-            error_ref,
-            input_ref,
-        )
-        .node_ref(input_ref)
-        .with_node(|node| node.expanded(open));
-        let toggle = button(picker_label.unwrap_or_else(|| message("date.open", "Choose date")))
-            .variant(ButtonVariant::Ghost)
-            .hide_label(true)
-            .icon(icon("calendar"))
-            .node_ref(button_ref);
-        let content = picker_content(value, state, min, max, week_start, presentation, configure);
-        let picker = dialog(message("date.open", "Choose date"), open)
-            .with_variants(&variants)
-            .mode(presentation.mode())
-            .return_focus(return_focus)
-            .hide_title(true)
-            .content(move || content.call(()))
-            .attach(toggle);
-        date_layout(root, field, picker, error, announcement, &variants)
+        let inputs = EditorInputs {
+            semantics,
+            placeholder: self.placeholder,
+            value: self.value,
+            custom_format: self.custom_format.clone(),
+        };
+        let input_ref = node_ref();
+        date_editor(inputs, state, draft, error_ref, input_ref).node_ref(input_ref)
     }
 }
 
-impl DateInput {
-    fn render_trigger(self, attach: crate::date_parts::trigger::AttachTrigger) -> View {
-        let Self {
-            root,
-            label,
-            value,
-            valid,
-            min,
-            max,
-            week_start,
-            presentation,
-            configure,
-            inherited,
-            ..
-        } = self;
-        let variants = crate::layer::own_and_inherited(&root, &inherited);
-        let locale = use_locale();
-        let (state, _announcement) = date_controller(value, valid, min, max, locale);
-        let open = state
-            .picker()
-            .open(DatePanel::Date, kivact_core::view::node_ref());
-        let focus = attach.focus;
-        kivact_core::state::effect_on(open, move |open| {
-            if !*open {
-                focus.restore_focus();
-            }
-        });
-        let content = move || {
-            let selected = binding(value, move |next| match next {
-                Some(date) => {
-                    if presentation.sheet() {
-                        state.pick_in_place(date)
-                    } else {
-                        state.pick(date)
-                    }
-                }
-                None => state.clear(),
-            });
-            let mut picker = calendar(selected).min(min).max(max).autofocus(true);
-            if let Some(day) = week_start {
-                picker = picker.week_start(day);
-            }
-            if let Some(configure) = &configure {
-                picker = configure(picker);
-            }
-            if presentation.sheet() {
-                kivact_core::view::column((
-                    crate::date_parts::sheet::panel(selected, picker),
-                    button(message("date.save", "Save")).on_press(move || {
-                        state.picker().hide();
-                    }),
-                ))
-                .into_view()
-            } else {
-                picker.into_view()
-            }
-        };
-        root.child(
-            attach.view(
-                dialog(label.unwrap_or_else(|| String::new().into_value()), open)
-                    .with_variants(&variants)
-                    .mode(presentation.mode())
-                    .hide_title(true)
-                    .content(content),
-            ),
-        )
-        .into_view()
+/// The button beside the editor that opens the picker.
+struct Toggle {
+    label: Value<String>,
+    button: NodeRef,
+    disabled: Option<Value<bool>>,
+}
+
+impl Toggle {
+    fn view(self, size: Value<ControlSize>) -> crate::Button {
+        button(self.label)
+            .variant(ButtonVariant::Ghost)
+            .size(size)
+            .disabled(self.disabled.unwrap_or_else(|| false.into_value()))
+            .hide_label(true)
+            .icon(icon("calendar"))
+            .node_ref(self.button)
     }
 }
 
 fn date_diagnostic(
     state: DateFieldApi<CalendarDate>,
     locale: Value<kivact_core::i18n::Locale>,
-    reference: kivact_core::view::NodeRef,
+    reference: NodeRef,
 ) -> Node {
     let format = message("date.error.format", "Use YYYY-MM-DD");
     let missing = message("date.error.invalid", "This date does not exist");
@@ -409,31 +398,28 @@ fn date_picker(
 
 type DateFormat = Rc<dyn Fn(CalendarDate) -> String>;
 struct EditorInputs {
-    label: Value<String>,
+    semantics: ControlSemantics,
     placeholder: Value<String>,
     value: Signal<Option<CalendarDate>>,
     custom_format: Option<DateFormat>,
-    external_invalid: Option<Value<bool>>,
-    described_by: Vec<kivact_core::view::NodeRef>,
 }
 /// Render the date editor with its canonical typed draft, diagnostics and picker commands.
 fn date_editor(
     inputs: EditorInputs,
     state: DateFieldApi<CalendarDate>,
     draft: Signal<String>,
-    error_ref: kivact_core::view::NodeRef,
-    input_ref: kivact_core::view::NodeRef,
+    error_ref: NodeRef,
+    input_ref: NodeRef,
 ) -> crate::TextInput {
     let EditorInputs {
-        label,
+        semantics,
         placeholder,
         value,
         custom_format,
-        external_invalid,
-        described_by,
     } = inputs;
-    let mut field = text_input(draft)
-        .label(label)
+    let marked = semantics.is_invalid();
+    semantics
+        .give_to(text_input(draft))
         .with_node(|node| node.described_by(error_ref))
         .placeholder(placeholder)
         .invalid(move || {
@@ -444,8 +430,7 @@ fn date_editor(
                     ..
                 }
             );
-            (!unchecked && external_invalid.is_some_and(|invalid| invalid.get()))
-                || state.is_invalid().get()
+            (!unchecked && marked.get()) || state.is_invalid().get()
         })
         .forward_keys(vec![Key::ArrowDown])
         .on_key(move |event: KeyEvent| {
@@ -466,11 +451,7 @@ fn date_editor(
             } else {
                 state.commit(text);
             }
-        });
-    for reference in described_by {
-        field = field.with_node(|node| node.described_by(reference));
-    }
-    field
+        })
 }
 
 fn picker_content(
@@ -520,19 +501,19 @@ fn date_layout(
     error: Node,
     announcement: Value<String>,
     variants: &kivact_core::view::Variants,
-) -> View {
-    root.child(with_recipe_style(
-        row((field, picker)),
-        |r: &DateInputTheme| r.root_recipe(),
-        variants,
-        PartState::default,
-    ))
-    .child(error)
-    .child(
-        kivact_core::view::node()
-            .role(kivact_core::view::Role::Status)
-            .name(announcement)
-            .live_region(kivact_core::view::LiveRegion::Polite),
-    )
-    .into_view()
+) -> Node {
+    fills_group(root)
+        .child(with_recipe_style(
+            joined_row(vec![field.into_view(), picker]),
+            |r: &DateInputTheme| r.root_recipe(),
+            variants,
+            PartState::default,
+        ))
+        .child(error)
+        .child(
+            kivact_core::view::node()
+                .role(kivact_core::view::Role::Status)
+                .name(announcement)
+                .live_region(kivact_core::view::LiveRegion::Polite),
+        )
 }

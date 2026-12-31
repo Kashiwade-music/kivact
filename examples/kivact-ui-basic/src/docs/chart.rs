@@ -1,237 +1,276 @@
-//! Catalog page of Chart: bar, stacked, line, area, pie, radar and radial.
+//! Catalog page of Chart: area, bar, line, pie, radial and radar.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
+use kivact::geometry::Edges;
 use kivact::prelude::*;
 use kivact::view::Orientation;
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("chart", "Chart", "Components", include_str!("chart.rs"))
-        .description("Draws bars, lines, areas, pies, radars and more from the series of a ChartConfig and the rows of ChartRow data. Hovering shows a tooltip with the values. Pass false to axis, grid, legend or tooltip to remove them, and value_format changes how values are written.")
+        .description("Draws bars, lines, areas, pies, radars and rings from a list of series and rows of values. The tooltip shows the values under the pointer or of the row chosen with the arrow keys.")
         .usage("use kivact::prelude::*;\nuse kivact_ui_basic as basic;")
+        .align(PreviewAlign::Fill)
+        .example(Example::new(
+            "area",
+            "Area Chart",
+            "ChartKind::Area with a natural curve. category_format shortens the labels of the axis; the tooltip keeps the whole name.",
+            area,
+        ))
         .example(Example::new(
             "bar",
             "Bar Chart",
-            "The default kind is Bar. A series color that is not given comes from the theme's chart 1 to 5, and the legend and the tooltip use the same colors.",
+            "The default kind is Bar. A series without a color takes the next of the theme's five chart colors.",
             bar,
-        ))
-        .example(Example::new(
-            "horizontal",
-            "Horizontal Stacked",
-            "Pass StackedBar as kind and Orientation::Horizontal as orientation to get stacked horizontal bars. value_format writes the axis and the tooltip values in the form '186k'.",
-            horizontal,
         ))
         .example(Example::new(
             "line",
             "Line Chart",
-            "Pass Line as kind. A series color can be set with ChartSeries::color.",
+            "ChartKind::Line with a monotone curve, which never leaves the range of its points.",
             line,
         ))
         .example(Example::new(
-            "area",
-            "Minimal Area Chart",
-            "Area fills the area under the line with a translucent color. Here axis, grid and legend are all false, so only the area and the tooltip remain.",
-            area,
-        ))
-        .example(Example::new(
             "pie",
-            "Pie and Donut",
-            "Pie and Donut split the circle by the total of each series. Donut shows the grand total in its center.",
+            "Pie Chart",
+            "Each series is a slice. inner_radius makes a ring of the pie, and center is a view in its middle, such as a chart_total.",
             pie,
         ))
         .example(Example::new(
+            "radial",
+            "Radial Chart",
+            "Each series is a ring; the largest one reaches end_angle. track_width draws the track as a thin full circle.",
+            radial,
+        ))
+        .example(Example::new(
             "radar",
-            "Radar and Radial",
-            "Radar overlays a polygon of each series on the axes of each row. Radial draws an arc per series, and the largest series spans 270 degrees.",
+            "Radar Chart",
+            "Each row is an axis of the web and each series a polygon. fill_opacity sets how opaque a polygon is.",
             radar,
+        ))
+        .example(Example::new(
+            "stacked",
+            "Stacked and Horizontal",
+            "stacked(true) puts the bars of a row on top of each other, and Orientation::Horizontal lays them out sideways. An icon of a series replaces its mark in the legend and the tooltip.",
+            stacked,
+        ))
+        .example(Example::new(
+            "live",
+            "Live Data",
+            "The rows and most options take a signal. A series can have a color of its own, and the legend can stand over the plot.",
+            live,
         ))
 }
 
-// example: bar
-fn bar() -> impl IntoView {
-    let config = basic::ChartConfig::new([
-        basic::ChartSeries::new("desktop", "Desktop"),
-        basic::ChartSeries::new("mobile", "Mobile"),
-    ]);
-    let data = vec![
-        basic::ChartRow::new("Jan", [186.0, 80.0]),
-        basic::ChartRow::new("Feb", [305.0, 200.0]),
-        basic::ChartRow::new("Mar", [237.0, 120.0]),
-        basic::ChartRow::new("Apr", [73.0, 190.0]),
-        basic::ChartRow::new("May", [209.0, 130.0]),
-        basic::ChartRow::new("Jun", [214.0, 140.0]),
-    ];
-    kivact::ui::card(basic::chart(config, data))
+// example: area
+fn area() -> impl IntoView {
+    let series = vec![basic::ChartSeries::new("Desktop")];
+    let chart = basic::chart(series, visitors())
+        .kind(basic::ChartKind::Area)
+        .curve(basic::ChartCurve::Natural)
+        .category_format(short)
+        .indicator(basic::ChartIndicator::Line)
+        .margin(SIDES);
+    kivact::ui::card(chart)
         .header(
-            column((
-                text("Bar Chart").style(
-                    style()
-                        .font_size(14)
-                        .line_height(20.0 / 14.0)
-                        .font_weight(500),
-                ),
-                text("January - June 2024")
-                    .style(style().line_height(1.625).color(basic::MUTED_FOREGROUND)),
-            ))
-            .style(style().gap(4).flex_grow(1).min_width(0)),
+            basic::card_header("Area Chart")
+                .description("Showing total visitors for the last 6 months"),
         )
-        .footer(text("Showing total visitors for the last 6 months"))
-        .style(style().width(560))
+        .footer(trend("January - June 2024", Align::Start))
+        .style(style().width(pct(100)))
 }
 // end example
 
-// example: horizontal
-fn horizontal() -> impl IntoView {
-    let config = basic::ChartConfig::new([
-        basic::ChartSeries::new("desktop", "Desktop"),
-        basic::ChartSeries::new("mobile", "Mobile"),
-    ]);
-    let data = vec![
-        basic::ChartRow::new("Jan", [186.0, 80.0]),
-        basic::ChartRow::new("Feb", [305.0, 200.0]),
-        basic::ChartRow::new("Mar", [237.0, 120.0]),
-        basic::ChartRow::new("Apr", [73.0, 190.0]),
-    ];
-    let chart = basic::chart(config, data)
-        .kind(basic::ChartKind::StackedBar)
-        .orientation(Orientation::Horizontal)
-        .value_format(|value| format!("{value:.0}k"))
-        .height(200.0);
+// example: bar
+fn bar() -> impl IntoView {
+    let chart = basic::chart(devices(), visitors())
+        .category_format(short)
+        .indicator(basic::ChartIndicator::Dashed);
     kivact::ui::card(chart)
-        .header(
+        .header(basic::card_header("Bar Chart - Multiple").description("January - June 2024"))
+        .footer(
             column((
-                text("Horizontal Stacked").style(
-                    style()
-                        .font_size(14)
-                        .line_height(20.0 / 14.0)
-                        .font_weight(500),
-                ),
-                text("Visitors by device")
-                    .style(style().line_height(1.625).color(basic::MUTED_FOREGROUND)),
+                trending().style(style().align_items(Align::Start)),
+                caption("Showing total visitors for the last 6 months"),
             ))
-            .style(style().gap(4).flex_grow(1).min_width(0)),
+            .style(style().gap(8)),
         )
-        .style(style().width(560))
+        .style(style().width(pct(100)))
 }
 // end example
 
 // example: line
 fn line() -> impl IntoView {
-    let config = basic::ChartConfig::new([
-        basic::ChartSeries::new("desktop", "Desktop").color(rgb(0x2563eb)),
-        basic::ChartSeries::new("mobile", "Mobile").color(rgb(0xe11d48)),
-    ]);
-    let data = vec![
-        basic::ChartRow::new("Jan", [186.0, 80.0]),
-        basic::ChartRow::new("Feb", [305.0, 200.0]),
-        basic::ChartRow::new("Mar", [237.0, 120.0]),
-        basic::ChartRow::new("Apr", [73.0, 190.0]),
-        basic::ChartRow::new("May", [209.0, 130.0]),
-        basic::ChartRow::new("Jun", [214.0, 140.0]),
-    ];
-    kivact::ui::card(basic::chart(config, data).kind(basic::ChartKind::Line))
-        .header(
-            column((
-                text("Line Chart").style(
-                    style()
-                        .font_size(14)
-                        .line_height(20.0 / 14.0)
-                        .font_weight(500),
-                ),
-                text("January - June 2024")
-                    .style(style().line_height(1.625).color(basic::MUTED_FOREGROUND)),
-            ))
-            .style(style().gap(4).flex_grow(1).min_width(0)),
-        )
-        .style(style().width(560))
-}
-// end example
-
-// example: area
-fn area() -> impl IntoView {
-    let config = basic::ChartConfig::new([
-        basic::ChartSeries::new("desktop", "Desktop"),
-        basic::ChartSeries::new("mobile", "Mobile"),
-    ]);
-    let data = vec![
-        basic::ChartRow::new("Jan", [186.0, 80.0]),
-        basic::ChartRow::new("Feb", [305.0, 200.0]),
-        basic::ChartRow::new("Mar", [237.0, 120.0]),
-        basic::ChartRow::new("Apr", [73.0, 190.0]),
-        basic::ChartRow::new("May", [209.0, 130.0]),
-        basic::ChartRow::new("Jun", [214.0, 140.0]),
-    ];
-    let chart = basic::chart(config, data)
-        .kind(basic::ChartKind::Area)
-        .axis(false)
-        .grid(false)
-        .legend(false)
-        .height(160.0);
+    let chart = basic::chart(devices(), visitors())
+        .kind(basic::ChartKind::Line)
+        .curve(basic::ChartCurve::Monotone)
+        .category_format(short)
+        .margin(SIDES);
     kivact::ui::card(chart)
-        .header(
-            column((
-                text("Area Chart").style(
-                    style()
-                        .font_size(14)
-                        .line_height(20.0 / 14.0)
-                        .font_weight(500),
-                ),
-                text("Last 6 months")
-                    .style(style().line_height(1.625).color(basic::MUTED_FOREGROUND)),
-            ))
-            .style(style().gap(4).flex_grow(1).min_width(0)),
-        )
-        .style(style().width(560))
+        .header(basic::card_header("Line Chart - Multiple").description("January - June 2024"))
+        .footer(trend(
+            "Showing total visitors for the last 6 months",
+            Align::Start,
+        ))
+        .style(style().width(pct(100)))
 }
 // end example
 
 // example: pie
 fn pie() -> impl IntoView {
-    let config = basic::ChartConfig::new([
-        basic::ChartSeries::new("chrome", "Chrome"),
-        basic::ChartSeries::new("safari", "Safari"),
-        basic::ChartSeries::new("firefox", "Firefox"),
-        basic::ChartSeries::new("edge", "Edge"),
-    ]);
-    let data = vec![basic::ChartRow::new(
-        "Visitors",
-        [275.0, 200.0, 187.0, 173.0],
-    )];
-    let pie = |kind| {
-        basic::chart(config.clone(), data.clone())
-            .kind(kind)
-            .axis(false)
-            .height(200.0)
-            .style(style().width(240))
-    };
-    row((pie(basic::ChartKind::Pie), pie(basic::ChartKind::Donut))).style(style().gap(24))
+    let browsers = ["Chrome", "Safari", "Firefox", "Edge", "Other"].map(basic::ChartSeries::new);
+    let visitors = [275.0, 200.0, 287.0, 173.0, 190.0];
+    let total: f64 = visitors.iter().sum();
+    let chart = basic::chart(
+        browsers.to_vec(),
+        vec![basic::ChartRow::new("Visitors", visitors)],
+    )
+    .kind(basic::ChartKind::Pie)
+    .inner_radius(60.0)
+    .center(basic::chart_total(total).label("Visitors"))
+    .style(style().size(250, 250).align_self(Align::Center));
+    kivact::ui::card(chart)
+        .header(
+            basic::card_header("Pie Chart - Donut with Text").description("January - June 2024"),
+        )
+        .footer(trend(
+            "Showing total visitors for the last 6 months",
+            Align::Center,
+        ))
+        .style(style().width(pct(100)))
+}
+// end example
+
+// example: radial
+fn radial() -> impl IntoView {
+    let series = vec![basic::ChartSeries::new("Safari").color(basic::CHART_2)];
+    let chart = basic::chart(series, vec![basic::ChartRow::new("Visitors", [1260.0])])
+        .kind(basic::ChartKind::Radial)
+        .end_angle(100.0)
+        .inner_radius(64.0)
+        .outer_radius(94.0)
+        .track_width(12.0)
+        .center(
+            basic::chart_total(1260.0)
+                .label("Visitors")
+                .style(style().font_size(36)),
+        )
+        .style(style().size(210, 210).align_self(Align::Center));
+    kivact::ui::card(chart)
+        .header(basic::card_header("Radial Chart - Shape").description("January - June 2024"))
+        .footer(trend(
+            "Showing total visitors for the last 6 months",
+            Align::Center,
+        ))
+        .style(style().width(pct(100)))
 }
 // end example
 
 // example: radar
 fn radar() -> impl IntoView {
-    let config = basic::ChartConfig::new([
-        basic::ChartSeries::new("desktop", "Desktop"),
-        basic::ChartSeries::new("mobile", "Mobile"),
-    ]);
-    let data = vec![
+    let series = vec![
+        basic::ChartSeries::new("Desktop"),
+        basic::ChartSeries::new("Mobile").fill_opacity(1.0),
+    ];
+    let chart = basic::chart(series, visitors())
+        .kind(basic::ChartKind::Radar)
+        .indicator(basic::ChartIndicator::Line)
+        .style(style().size(250, 250).align_self(Align::Center));
+    kivact::ui::card(chart)
+        .header(
+            basic::card_header("Radar Chart - Multiple")
+                .description("Showing total visitors for the last 6 months")
+                .style(style().padding_bottom(16)),
+        )
+        .footer(trend("January - June 2024", Align::Center))
+        .style(style().width(pct(100)))
+}
+// end example
+
+// example: stacked
+fn stacked() -> impl IntoView {
+    let series = vec![
+        basic::ChartSeries::new("Desktop").icon("app-window"),
+        basic::ChartSeries::new("Mobile").icon("phone"),
+    ];
+    basic::chart(series, visitors())
+        .stacked(true)
+        .orientation(Orientation::Horizontal)
+        .category_format(short)
+        .value_axis(true)
+        .value_format(|value| format!("{value:.0}k"))
+        .cursor(true)
+        .legend(basic::ChartLegend::Bottom)
+}
+// end example
+
+// example: live
+fn live() -> impl IntoView {
+    let rows = signal(visitors());
+    let next = move || {
+        rows.update(|rows| rows.rotate_left(1));
+    };
+    let series = vec![
+        basic::ChartSeries::new("Desktop").color(rgb(0x2563eb)),
+        basic::ChartSeries::new("Mobile").color(rgb(0xe11d48)),
+    ];
+    column((
+        basic::chart(series, rows)
+            .kind(basic::ChartKind::Line)
+            .dots(true)
+            .category_format(short)
+            .value_axis(true)
+            .tooltip_title_format(|month| format!("{month} 2024"))
+            .legend(basic::ChartLegend::Top),
+        button("Next month")
+            .variant(ButtonVariant::Outline)
+            .on_press(next)
+            .style(style().align_self(Align::Start)),
+    ))
+    .style(style().gap(16).width(pct(100)))
+}
+// end example
+
+/// Room for half a label on both sides of the plot.
+const SIDES: Edges<f64> = Edges {
+    top: 0.0,
+    right: 12.0,
+    bottom: 0.0,
+    left: 12.0,
+};
+
+/// "Jan" of "January".
+fn short(month: &str) -> String {
+    month.chars().take(3).collect()
+}
+
+fn devices() -> Vec<basic::ChartSeries> {
+    ["Desktop", "Mobile"].map(basic::ChartSeries::new).to_vec()
+}
+
+fn visitors() -> Vec<basic::ChartRow> {
+    vec![
         basic::ChartRow::new("January", [186.0, 80.0]),
         basic::ChartRow::new("February", [305.0, 200.0]),
         basic::ChartRow::new("March", [237.0, 120.0]),
         basic::ChartRow::new("April", [73.0, 190.0]),
         basic::ChartRow::new("May", [209.0, 130.0]),
         basic::ChartRow::new("June", [214.0, 140.0]),
-    ];
-    let chart = |kind| {
-        basic::chart(config.clone(), data.clone())
-            .kind(kind)
-            .height(240.0)
-            .style(style().width(270))
-    };
-    row((
-        chart(basic::ChartKind::Radar),
-        chart(basic::ChartKind::Radial),
-    ))
-    .style(style().gap(16))
+    ]
 }
-// end example
+
+/// The footer of the cards: a trend and what the chart shows.
+fn trend(shown: &'static str, align: Align) -> impl IntoView {
+    column((trending(), caption(shown))).style(style().gap(8).width(pct(100)).align_items(align))
+}
+
+fn trending() -> kivact::view::Node {
+    row((
+        text("Trending up by 5.2% this month").style(style().font_weight(500).line_height(1.0)),
+        icon("trending-up"),
+    ))
+    .style(style().gap(8).align_items(Align::Center))
+}
+
+fn caption(shown: &'static str) -> impl IntoView {
+    text(shown).style(style().line_height(1.0).color(basic::MUTED_FOREGROUND))
+}

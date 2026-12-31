@@ -1,160 +1,150 @@
-//! Role: The sidebar panel, its rail, the page beside it and the provider.
+//! Role: The sidebar's panel: its header, content, footer, rail and width handle.
 
+use super::look::SidebarTheme;
 use super::look::themed;
-use super::look::{SidebarState, SidebarTheme};
-use super::menu::pressable;
-use super::resize::{open_width, resize_handle};
+use super::pressable::pressable;
+use super::resize::{ResizeCx, resize_handle};
 use super::state::{
-    SidebarCollapsible, SidebarCx, SidebarFrame, SidebarResize, SidebarResizeCx, SidebarSide,
-    current, current_resize,
+    PanelCx, PanelMotion, PlaceCx, SidebarCollapsible, SidebarCx, SidebarFrameState, SidebarPlace,
+    SidebarState, current,
 };
-use super::vars;
-use kivact_core::geometry::Rect;
 use kivact_core::i18n::message;
-use kivact_core::state::{Signal, Value, callback, memo, provide};
-use kivact_core::style::{Color, ScrollbarWidth, style, use_theme};
-use kivact_core::view::{Element, Handled, Key, Node, Role, View, column, node, row, scroll, show};
+use kivact_core::state::{Value, callback, memo, provide, try_use_context};
+use kivact_core::style::{ScrollbarWidth, style};
+use kivact_core::view::{Element, Node, Role, View, column, node, scroll};
 use kivact_macros::component;
 
-/// The panel of a sidebar: its header, scrolling content and footer. Created by [`sidebar`].
+/// The panel of a sidebar: a header, content that scrolls, and a footer.
 ///
-/// Outside a [`sidebar_provider`] it is an open sidebar with the defaults.
-/// Its root is the box that takes the sidebar's width in the layout, so the
-/// modifiers of the caller apply to it.
+/// Inside a [`sidebar_provider`](super::sidebar_provider) it opens and closes
+/// with the provider. Anywhere else (within a page, a dialog or another
+/// sidebar) it is a plain column that stays open; `icon_only` makes such a
+/// column show the icons of its rows alone, with their labels as tooltips.
+///
+/// `rail` puts a thin strip on the inner edge; a press on it opens and closes
+/// the sidebar. `bordered(false)` leaves out the line between the provider's
+/// panel and the page; `header_divider` draws one under the header, within
+/// the header's height.
 #[component]
 pub fn sidebar(
     header: Option<View>,
     content: Option<View>,
     footer: Option<View>,
-    #[prop(default = false)] rail: Value<bool>,
+    #[prop(default = false)] rail: bool,
+    #[prop(default = true)] bordered: bool,
+    #[prop(default = false)] header_divider: bool,
+    #[prop(default = false)] icon_only: bool,
 ) -> impl Element {
-    let cx = current().unwrap_or_else(SidebarCx::standalone);
-    let state = memo(move || cx.state());
-    let collapsible = cx.collapsible;
-    let offcanvas_closed = move || collapsible == SidebarCollapsible::Offcanvas && !cx.open.get();
-    let head = header.map(|view| themed(column(view), |r: &SidebarTheme| r.header_recipe(), state));
-    let middle = content.map(|view| {
-        let view = scroll(view).style(style().scrollbar_width(ScrollbarWidth::None));
-        themed(view, |r: &SidebarTheme| r.content_recipe(), state)
+    let cx = current();
+    let place = try_use_context::<PlaceCx>().unwrap_or(PlaceCx::Nested);
+    let state = panel_state(cx, place, icon_only, bordered);
+    let motion = match (place, cx) {
+        (PlaceCx::Provider(SidebarPlace::Docked), Some(cx)) => cx.motion,
+        (PlaceCx::Provider(SidebarPlace::Fixed), Some(cx)) => cx.motion,
+        _ => PanelMotion::resting(!icon_only),
+    };
+    let docked = matches!(place, PlaceCx::Provider(SidebarPlace::Docked));
+    let state = if header_divider {
+        memo(move || SidebarState {
+            header_divider,
+            ..state.get()
+        })
+    } else {
+        state
+    };
+    let rail = cx.filter(|_| rail && docked).map(|cx| rail_node(cx, state));
+    let resize = try_use_context::<ResizeCx>()
+        .filter(|_| docked)
+        .map(|resize| resize_handle(resize.0, state));
+    let text_share = memo(move || match state.with(|state| state.collapsible) {
+        SidebarCollapsible::Icon => motion.get().openness,
+        SidebarCollapsible::Offcanvas | SidebarCollapsible::None => 1.0,
     });
-    let foot = footer.map(|view| themed(column(view), |r: &SidebarTheme| r.footer_recipe(), state));
-    let inner = themed(
-        node().hidden(offcanvas_closed),
+    let frame = memo(move || {
+        let PanelMotion { openness, width } = motion.get();
+        SidebarFrameState {
+            panel: state.get(),
+            openness,
+            width,
+        }
+    });
+    let is_away = memo(move || {
+        state.with(|state| state.collapsible) == SidebarCollapsible::Offcanvas
+            && motion.get().openness == 0.0
+    });
+    let body = provide(PanelCx { state, text_share }, move || {
+        provide(PlaceCx::Nested, move || {
+            sections(state, header, content, footer)
+        })
+    });
+    let panel = themed(
+        node().hidden(is_away),
         |r: &SidebarTheme| r.panel_recipe(),
         state,
     )
-    .child(head)
-    .child(middle)
-    .child(foot);
-    let rail_view = show(
-        move || rail.get() && collapsible != SidebarCollapsible::None,
-        move || rail_node(cx, state),
-    );
-    let resize = current_resize();
-    let root = themed(node(), |r: &SidebarTheme| r.sidebar_recipe(), state);
-    let root = match resize {
-        Some(resize) => root.style(move || open_width(cx, resize)),
-        None => root,
-    };
-    root.child(inner)
-        .child(rail_view)
-        .child(resize.map(|resize| resize_handle(cx, resize, state)))
+    .child(body);
+    let container = themed(node(), |r: &SidebarTheme| r.container_recipe(), frame)
+        .child(panel)
+        .child(rail)
+        .child(resize);
+    themed(node(), |r: &SidebarTheme| r.sidebar_recipe(), frame).child(container)
 }
 
-/// The strip on the inner edge: a click toggles the sidebar, and a hover shows a thin line.
-fn rail_node(cx: SidebarCx, state: Value<SidebarState>) -> Node {
-    let (rail, hover) = pressable(node(), Role::Button, Some(callback(move |()| cx.toggle())));
-    let rail = rail
-        .name(message("ui.sidebar.toggle", "Toggle Sidebar"))
-        .focusable(false);
-    themed(rail, |r: &SidebarTheme| r.rail_recipe(), state).style(move || {
-        // The 2 px line is local paint, which a state style cannot draw, so
-        // it follows the rail's hover.
-        let line = if hover.get().is_hovered() {
-            use_theme().get().get(&vars::BORDER_VAR)
-        } else {
-            Color::TRANSPARENT
-        };
-        style().paint(move |d, size| {
-            d.fill_rect(
-                Rect::new((size.width - 2.0) / 2.0, 0.0, 2.0, size.height),
-                line,
-            );
-        })
-    })
-}
-
-/// The page beside the sidebar (`SidebarInset`).
-fn inset(state: Value<SidebarState>, page: View) -> Node {
-    themed(
-        node().child(page),
-        |r: &SidebarTheme| r.inset_recipe(),
-        state,
-    )
-}
-
-/// A sidebar `sidebar` with the page beside it, opened and closed by `open`.
-///
-/// `open` is the application's state, so it can persist it. The trigger, the
-/// rail and Ctrl+B (Cmd+B on a Mac) write it. The shortcut is a key handler
-/// on the provider, so it works while the focus is inside the provider; make
-/// the provider the root view of the App to have it wherever the focus is.
-/// Narrow windows do not turn the sidebar into a sheet: it always keeps its
-/// desktop layout. The provider fills its parent, so give the parent a size.
-///
-/// ```no_run
-/// use kivact::prelude::*;
-/// use kivact::ui::{SidebarCollapsible, sidebar, sidebar_group, sidebar_menu, sidebar_menu_button, sidebar_provider, sidebar_trigger};
-///
-/// fn app() -> impl IntoView {
-///     let open = signal(true);
-///     sidebar_provider(
-///         open,
-///         sidebar()
-///             .header(text("Acme"))
-///             .content(sidebar_group("Application").content(sidebar_menu(vec![
-///                 sidebar_menu_button("Home").icon(icon("check")).active(true).into_view(),
-///                 sidebar_menu_button("Inbox").icon(icon("copy")).badge("12").into_view(),
-///             ])))
-///             .rail(true),
-///         column((sidebar_trigger(), text("Page"))),
-///     )
-///     .collapsible(SidebarCollapsible::Icon)
-/// }
-/// ```
-#[component]
-pub fn sidebar_provider(
-    open: Signal<bool>,
-    sidebar: View,
-    page: View,
-    #[prop(default = SidebarSide::Left)] side: SidebarSide,
-    #[prop(default = SidebarFrame::Sidebar)] frame: SidebarFrame,
-    #[prop(default = SidebarCollapsible::Offcanvas)] collapsible: SidebarCollapsible,
-    resize: Option<SidebarResize>,
-) -> impl Element {
-    let cx = SidebarCx {
-        open,
-        side,
-        frame,
-        collapsible,
-    };
-    let state = memo(move || cx.state());
-    let body = provide(cx, move || {
-        provide(SidebarResizeCx(resize), move || {
-            let page = inset(state, page).into_view();
-            match side {
-                SidebarSide::Left => (sidebar, page),
-                SidebarSide::Right => (page, sidebar),
-            }
-        })
-    });
-    themed(row(body), |r: &SidebarTheme| r.root_recipe(), state).on_key(move |event| {
-        let m = event.modifiers();
-        if (m.ctrl || m.meta) && !m.alt && !m.shift && event.key() == Key::Char('b') {
-            cx.toggle();
-            Handled::Yes
-        } else {
-            Handled::No
+/// The state of a panel: the provider's own beside the page, or an open
+/// column's in the sheet and anywhere else.
+fn panel_state(
+    cx: Option<SidebarCx>,
+    place: PlaceCx,
+    icon_only: bool,
+    bordered: bool,
+) -> Value<SidebarState> {
+    match (place, cx) {
+        (PlaceCx::Provider(SidebarPlace::Sheet), Some(cx)) => memo(move || SidebarState {
+            place: SidebarPlace::Sheet,
+            side: cx.docked.with(|docked| docked.side),
+            ..SidebarState::OPEN
+        }),
+        (PlaceCx::Provider(_), Some(cx)) => memo(move || SidebarState {
+            bordered,
+            ..cx.docked.get()
+        }),
+        _ if icon_only => SidebarState {
+            open: false,
+            collapsible: SidebarCollapsible::Icon,
+            ..SidebarState::OPEN
         }
-    })
+        .constant(),
+        _ => SidebarState::OPEN.constant(),
+    }
+}
+
+/// The sections of the panel, top to bottom.
+fn sections(
+    state: Value<SidebarState>,
+    header: Option<View>,
+    content: Option<View>,
+    footer: Option<View>,
+) -> (Option<Node>, Option<impl Element>, Option<Node>) {
+    let header =
+        header.map(|view| themed(column(view), |r: &SidebarTheme| r.header_recipe(), state));
+    let content = content.map(|view| {
+        let view = scroll(view).style(style().scrollbar_width(ScrollbarWidth::None));
+        themed(view, |r: &SidebarTheme| r.content_recipe(), state)
+    });
+    let footer =
+        footer.map(|view| themed(column(view), |r: &SidebarTheme| r.footer_recipe(), state));
+    (header, content, footer)
+}
+
+/// The strip on the inner edge: a press toggles the sidebar, and a hover shows a thin line.
+fn rail_node(cx: SidebarCx, state: Value<SidebarState>) -> Node {
+    let rail = pressable(node(), Role::Button, callback(move |()| cx.toggle()));
+    let rail = rail
+        .name(message("sidebar.toggle", "Toggle Sidebar"))
+        .focusable(false);
+    themed(rail, |r: &SidebarTheme| r.rail_recipe(), state).child(themed(
+        node(),
+        |r: &SidebarTheme| r.rail_line_recipe(),
+        state,
+    ))
 }

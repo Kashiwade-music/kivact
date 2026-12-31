@@ -102,11 +102,14 @@ fn indicator(
             control: match kind {
                 Kind::Radio => CheckControl::Radio {
                     selected: checked.get().is_checked(),
+                    described: false,
                 },
                 Kind::Checkbox | Kind::Check => CheckControl::CheckBox(checked.get()),
             },
             size,
             invalid: false,
+            shows_label: false,
+            framed: false,
         })
     };
     match kind {

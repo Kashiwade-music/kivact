@@ -13,7 +13,8 @@ use kivact_core::state::{
     Callback, ItemKey, Selector, Signal, Value, effect, memo, on_cleanup, selector, signal,
 };
 use kivact_core::style::{
-    FlexDirection, Position, ScrollbarWidth, Style, Visibility, pct, style, use_theme,
+    Align, FlexDirection, Justify, Position, ScrollbarWidth, Style, Visibility, pct, style,
+    use_theme,
 };
 use kivact_core::view::Variants;
 use kivact_core::view::{
@@ -24,9 +25,6 @@ use kivact_interaction::{ListActivation, ListItem, MenuEntry, TabState, TabsApi 
 use kivact_macros::component;
 use std::collections::HashMap;
 use std::rc::Rc;
-
-/// The gap between two tabs in the list recipe (`tabs_list` in `look.rs`).
-const TAB_GAP: f64 = 4.0;
 
 /// A themed tab list whose selected key is `value`; give it
 /// `content` when the tabs also own the selected panel.
@@ -49,6 +47,11 @@ const TAB_GAP: f64 = 4.0;
 /// options builds nothing. `keep_mounted(true)` builds each option's panel once
 /// and keeps it mounted, hidden while its tab is not selected, so the state in
 /// a panel (a draft, a scroll position) survives switching tabs.
+///
+/// `end` is a view at the end of the row of the tab list, such as a menu of
+/// more actions (under the list when vertical). `stretch(true)` makes the tab
+/// list as wide as the whole component and its tabs equally wide, or the list
+/// as tall as the component when vertical.
 ///
 /// `overflow` decides what happens to tabs wider than the box. `None` lets
 /// them overflow; [`TabOverflow::Menu`] moves the tabs that do not fit into a
@@ -85,6 +88,8 @@ pub fn tabs<K: ItemKey>(
     content: Option<Rc<dyn Fn(K) -> View>>,
     #[prop(default = false)] keep_mounted: bool,
     overflow: Option<TabOverflow>,
+    end: Option<View>,
+    #[prop(default = false)] stretch: bool,
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
@@ -105,7 +110,24 @@ pub fn tabs<K: ItemKey>(
         orientation,
         value,
         overflow,
+        stretch,
     });
+    let head = match end {
+        Some(end) => node()
+            .style(
+                style()
+                    .flex_direction(if vertical {
+                        FlexDirection::Column
+                    } else {
+                        FlexDirection::Row
+                    })
+                    .align_items(Align::Center)
+                    .justify_content(Justify::SpaceBetween),
+            )
+            .child((list, end))
+            .into_view(),
+        None => list,
+    };
     let panels =
         content.map(|factory| panel_views(behavior, items, factory, keep_mounted, variants));
     // Vertical tabs sit beside their panel, horizontal ones above it.
@@ -117,7 +139,7 @@ pub fn tabs<K: ItemKey>(
     node()
         .name(label)
         .style(style().flex_direction(direction))
-        .child((list, panels))
+        .child((head, panels))
 }
 
 /// What a tab shows, from its item and its state.
@@ -133,6 +155,7 @@ struct TabList<K: ItemKey> {
     orientation: Orientation,
     value: Signal<K>,
     overflow: Option<TabOverflow>,
+    stretch: bool,
 }
 
 /// The room of a tab strip with an overflow: the boxes of its tabs, and how many
@@ -167,6 +190,7 @@ impl<K: ItemKey> Room<K> {
         let shown = if overflow == Some(TabOverflow::Menu) {
             let strip_rect = strip.rect();
             let more_rect = more.rect();
+            let theme = use_theme();
             memo(move || {
                 let axis = move |rect: Rect| if vertical { rect.height } else { rect.width };
                 let Some(strip_box) = strip_rect.get() else {
@@ -186,7 +210,13 @@ impl<K: ItemKey> Room<K> {
                             .collect()
                     })
                 });
-                visible_count(axis(strip_box), &lengths, TAB_GAP, more_length)
+                let spacing = theme.with(|theme| *theme.ext::<TabsTheme>().spacing_value());
+                visible_count(
+                    axis(strip_box) - 2.0 * spacing.inset,
+                    &lengths,
+                    spacing.gap,
+                    more_length,
+                )
             })
         } else {
             memo(|| usize::MAX)
@@ -214,6 +244,9 @@ struct TabRows<K: ItemKey> {
     slot: Option<TabContent<K>>,
     variants: Variants,
     overflow: Option<TabOverflow>,
+    /// The tabs share the row's width equally. Not in a menu strip, which
+    /// measures how wide each tab is on its own.
+    stretch: bool,
     room: Room<K>,
     selected: Selector<K>,
 }
@@ -240,6 +273,7 @@ fn tab_list<K: ItemKey>(list: TabList<K>) -> View {
         orientation,
         value,
         overflow,
+        stretch,
     } = list;
     let part = behavior.list();
     let list_state = part.state();
@@ -250,6 +284,7 @@ fn tab_list<K: ItemKey>(list: TabList<K>) -> View {
         slot,
         variants: variants.clone(),
         overflow,
+        stretch: stretch && !vertical && overflow != Some(TabOverflow::Menu),
         room,
         selected: selector(move || Some(value.get())),
     };
@@ -270,7 +305,7 @@ fn tab_list<K: ItemKey>(list: TabList<K>) -> View {
         .part(part)
         .child(labels)
         .child(more)
-        .style(list_layout(menu_mode, vertical));
+        .style(list_layout(menu_mode, stretch, vertical));
     list_view(list, room.strip, overflow, vertical)
 }
 
@@ -302,6 +337,11 @@ fn tab_row<K: ItemKey>(rows: &TabRows<K>, item: Value<ListItem<K>>) -> Node {
             tab
         }
         None => tab,
+    };
+    let tab = if rows.stretch {
+        tab.style(style().flex_basis(0).flex_grow(1))
+    } else {
+        tab
     };
     tab.child(content).child(indicator)
 }
@@ -389,7 +429,7 @@ fn more_tabs<K: ItemKey>(room: Room<K>, value: Signal<K>) -> View {
                 .collect::<Vec<_>>()
         })
     });
-    let button = crate::button(message("ui.tabs.more", "More tabs"))
+    let button = crate::button(message("tabs.more", "More tabs"))
         .variant(ButtonVariant::Ghost)
         .hide_label(true)
         .icon(icon("chevron-down"))
@@ -402,20 +442,23 @@ fn more_tabs<K: ItemKey>(room: Room<K>, value: Signal<K>) -> View {
                 style()
             }
         });
-    menu(message("ui.tabs.more", "More tabs"), overflow_items)
+    menu(message("tabs.more", "More tabs"), overflow_items)
         .on_activate(move |key: K| value.set(key))
         .attach(button)
 }
 
-/// The layout of the list: a column when vertical. In a menu strip the list is a
-/// relative box that fills the strip along its axis, so the tabs past it can be measured.
-fn list_layout(menu_mode: bool, vertical: bool) -> Style {
+/// The layout of the list: a column when vertical, as long as its box when it
+/// stretches. In a menu strip the list is a relative box that fills the strip
+/// along its axis, so the tabs past it can be measured.
+fn list_layout(menu_mode: bool, stretch: bool, vertical: bool) -> Style {
     let mut layout = style();
     if vertical {
         layout = layout.flex_direction(FlexDirection::Column);
     }
     if menu_mode {
         layout = layout.position(Position::Relative);
+    }
+    if menu_mode || stretch {
         layout = if vertical {
             layout.height(pct(100)).min_height(0)
         } else {

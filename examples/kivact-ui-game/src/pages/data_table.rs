@@ -269,7 +269,7 @@ fn table_bulk_actions(selected: kivact::state::Value<Vec<String>>, scene: Demo) 
                 });
                 use_toaster().push(
                     Toast::new("Processing is complete")
-                        .body(format!("Approved {} items.", selected.len()))
+                        .description(format!("Approved {} items.", selected.len()))
                         .tone(Tone::Success)
                         .duration(Some(Duration::from_secs(4))),
                 );
@@ -284,7 +284,7 @@ fn table_bulk_actions(selected: kivact::state::Value<Vec<String>>, scene: Demo) 
                     }
                 })
             })
-            .offset(0.)
+            .placement(kivact::view::Placement::Below)
             .attach(
                 kivact::ui::button("Change owner")
                     .variant(kivact::ui::Slant)
@@ -326,13 +326,13 @@ fn table_filters(
 ) -> Node {
     row((
         kivact::ui::input_group(
-            "",
-            (kivact::ui::text_input(query)
+            kivact::ui::text_input(query)
                 .label("Search operations")
                 .test_id("game-table-search")
                 .placeholder("Filter by ID, title or owner")
-                .style(style().width(pct(100)).padding_left(34).padding_right(52)),),
+                .style(style().width(pct(100)).padding_left(34).padding_right(52)),
         )
+        .label("")
         .variant(g::InputGroupVariant::Adorned)
         .start(kivact::view::icon("search").style(style().size(15, 15)))
         .end(())
@@ -356,7 +356,7 @@ fn table_filters(
             .on_press(move || {
                 use_toaster().push(
                     Toast::new("CSV export")
-                        .body("Exports the shown operations to CSV.")
+                        .description("Exports the shown operations to CSV.")
                         .tone(Tone::Info)
                         .duration(Some(Duration::from_secs(4))),
                 );

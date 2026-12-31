@@ -221,7 +221,8 @@ fn paint_tick_labels(draw: &mut Draw, f: &Frame) {
     }
 }
 
-/// The axis titles: the x title centered under the plot, the y title at its top left.
+/// The axis titles: the x title centered under the plot, the y title above its
+/// left end, where no series covers it.
 fn paint_axis_titles(draw: &mut Draw, f: &Frame) {
     let color = crate::color::AXIS;
     if !f.model.x.label.is_empty() {
@@ -230,7 +231,7 @@ fn paint_axis_titles(draw: &mut Draw, f: &Frame) {
         draw.text(&f.model.x.label, at, style);
     }
     if !f.model.y.label.is_empty() {
-        let at = Point::new(f.area.x + 4.0, f.area.y + 4.0);
+        let at = Point::new(f.area.x, 6.0);
         let style = text_style(TEXT, color, TextAlign::Start, TextBaseline::Top);
         draw.text(&f.model.y.label, at, style);
     }
@@ -396,6 +397,14 @@ fn paint_legend(draw: &mut Draw, f: &Frame) {
         .collect();
     let widest = names.iter().map(|(_, width)| *width).fold(0.0, f64::max);
     let left = (f.area.right() - LEGEND_MARGIN - LEGEND_SWATCH - widest).max(f.area.x);
+    // Data under the names stays visible without making them hard to read.
+    let back = Rect::new(
+        left - 4.0,
+        f.area.y + 4.0,
+        f.area.right() - left,
+        names.len() as f64 * 16.0 + 4.0,
+    );
+    draw.fill_rect(back, kivact::style::color::SURFACE.with_alpha(0.85));
     for (index, (series, (name, _))) in f.model.series.iter().zip(&names).enumerate() {
         let y = f.area.y + 8.0 + index as f64 * 16.0;
         let swatch = Rect::new(left, y + 2.0, 10.0, 10.0);

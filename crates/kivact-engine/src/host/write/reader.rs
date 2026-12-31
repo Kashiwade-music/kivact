@@ -160,6 +160,20 @@ impl Reader {
         )
     }
 
+    /// The boxes of the bytes `range` of the text of the text node `id`, one
+    /// per line, from the top left of the node; empty before its first layout.
+    pub fn text_rects(&self, id: NodeId, range: std::ops::Range<usize>) -> Vec<Rect> {
+        self.with_model(id, |model| {
+            crate::model::interact::text_geometry::text_rects(
+                model,
+                &mut self.engine.borrow_mut(),
+                id,
+                range,
+            )
+        })
+        .unwrap_or_default()
+    }
+
     /// Editing geometry in the node's untransformed canvas coordinates.
     pub fn editing_canvas_layout(&self, id: NodeId) -> Option<kivact_editing::TextLayout> {
         let app = self.app.borrow();

@@ -76,7 +76,7 @@ API の使いやすさは、Rust 未経験の React・SolidJS 開発者を基準
 | 部品の振る舞いと semantics | 中核 | button、選択、menu と右クリックメニュー、dialog、popover、tooltip、tabs、splitter、list・table・tree のキー操作、通知領域。見た目を持たない層として、どの kit も同じ振る舞いを使う |
 | 編集の取消し | 中核 | drag・キー 1 回・支援技術の操作 1 回の始まり・確定・取消しを `EditPhase` で統一する。値を書き換える部品は `on_edit` を出し、取消し時に編集前の値へ戻す。undo の履歴はアプリが持つ |
 | 標準部品 | 中核 | kit なしで実用画面（一覧・表・入力と検証・通知・非同期の状態）を作れる数と、二つ以上の kit が共有する部品。見た目はテーマの変数と部品の recipe で決まる |
-| 公式 kit | kit | テーマ（標準部品の見た目の差し替え）と分野固有の部品（calendar、timeline、dock、outliner、HUD など）。公開 API の `kivact` だけに依存する。選択・キー操作・右クリックメニュー・drag・取消しは `interaction` と `ui` で組み、不足する口は中核へ足して kit で複製しない |
+| 公式 kit | kit | テーマ（標準部品の見た目の差し替え）と分野固有の部品（calendar、timeline、dock、outliner、HUD など）。公開 API の `kivact` だけに依存する（例外は basic で、plot の色も theme で決めるために `kivact-plot` の色の変数を参照する）。選択・キー操作・右クリックメニュー・drag・取消しは `interaction` と `ui` で組み、不足する口は中核へ足して kit で複製しない |
 | 特定アプリの画面と語彙 | アプリ | 分野固有の icon・色の役割・画面構成。kit は Path やテーマの token を渡せる拡張口を用意する |
 | アクセシビリティ | 中核 | 役割・名前・状態・操作を AccessKit 経由で OS へ出す。振る舞いの層と標準部品が既定で正しい意味を持ち、独自部品と Canvas の中の操作対象にも同じ口を開く |
 | 多言語対応 | 中核とアプリ | 中核は shaping・双方向テキスト・IME と App の locale を持つ。地域ごとの書式は中核の担当として予定する。部品は既定の文言を持ってよいが、すべて差し替えられるようにする。翻訳の資源と言語の切替はアプリが持つ |

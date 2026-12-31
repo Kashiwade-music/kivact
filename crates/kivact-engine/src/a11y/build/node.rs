@@ -369,8 +369,13 @@ impl Model {
         if !layer {
             return own.unwrap_or(kivact_types::Affine::IDENTITY);
         }
-        let ancestors: Vec<types::NodeId> =
+        // A layer around this one already undoes what is around it.
+        let is_layer = |x: &types::NodeId| host.node(*x).is_some_and(|n| n.is_layer());
+        let mut ancestors: Vec<types::NodeId> =
             host.tree().chain(Some(id)).into_iter().skip(1).collect();
+        if let Some(at) = ancestors.iter().position(is_layer) {
+            ancestors.truncate(at + 1);
+        }
         let transformed = |x: &types::NodeId| host.node(*x).is_some_and(|n| n.place.transformed);
         if !ancestors.iter().any(transformed) {
             return own.unwrap_or(kivact_types::Affine::IDENTITY);
@@ -388,7 +393,13 @@ impl Model {
                 ..r
             };
             around = around.then(kivact_types::Affine::translate(-s.x, -s.y));
-            if let Some(t) = host.transform_at(*x, content) {
+            let (moved, at) = if is_layer(x) {
+                (kivact_types::Affine::translate(-above.x, -above.y), r)
+            } else {
+                (kivact_types::Affine::IDENTITY, content)
+            };
+            around = around.then(moved);
+            if let Some(t) = host.transform_at(*x, at) {
                 around = around.then(t);
             }
         }

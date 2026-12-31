@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 /// A Copy calendar handle over a caller-owned month and selection.
 ///
-/// See the [module](super) for what the keys do. The parts are [`grid`](Self::grid),
+/// The parts are [`grid`](Self::grid),
 /// [`row`](Self::row), [`cell`](Self::cell) and the four paging buttons
 /// [`previous_month`](Self::previous_month), [`next_month`](Self::next_month),
 /// [`previous_year`](Self::previous_year) and [`next_year`](Self::next_year).
@@ -34,7 +34,7 @@ pub fn use_calendar_grid(
     policy: CalendarOptions,
 ) -> CalendarGridApi {
     require_setup("use_calendar_grid");
-    if policy.select_on_move && matches!(selected, CalendarSelection::Range(_)) {
+    if policy.select_on_move && !matches!(selected, CalendarSelection::Single(_)) {
         raise(
             ErrorKind::Message,
             "use_calendar_grid: CalendarOptions::select_on_move applies to a single day",
@@ -58,7 +58,7 @@ impl CalendarGridApi {
             Choice::Range { pick, .. } => {
                 matches!(pick.get(), super::machine::RangePick::Picking { .. })
             }
-            Choice::Single(_) => false,
+            Choice::Single(_) | Choice::Multiple(_) => false,
         })
     }
 
@@ -88,10 +88,10 @@ impl CalendarGridApi {
     }
 
     /// The container of one shown month: a `Grid` that is multiselectable for
-    /// a range. Its name and drawing stay the caller's.
+    /// several days and for a range. Its name and drawing stay the caller's.
     #[track_caller]
     pub fn grid(self) -> Part<PartState> {
-        let multiple = matches!(self.state().choice, Choice::Range { .. });
+        let multiple = !matches!(self.state().choice, Choice::Single(_));
         let input = part(|input| input);
         let part_state = input.state();
         Part::new(part_state, move |host| {
@@ -207,18 +207,17 @@ impl CalendarGridApi {
 
 /// Whether the day is selected, drawn solid, and where it lies in a range.
 fn marks(choice: Choice, day: CalendarDate) -> (DaySelection, CalendarSpan) {
+    let day_alone = |chosen: bool| {
+        let selection = if chosen {
+            DaySelection::Edge
+        } else {
+            DaySelection::None
+        };
+        (selection, CalendarSpan::None)
+    };
     match choice {
-        Choice::Single(value) => {
-            let chosen = value.with(|value| *value == Some(day));
-            (
-                if chosen {
-                    DaySelection::Edge
-                } else {
-                    DaySelection::None
-                },
-                CalendarSpan::None,
-            )
-        }
+        Choice::Single(value) => day_alone(value.with(|value| *value == Some(day))),
+        Choice::Multiple(value) => day_alone(value.with(|days| days.contains(&day))),
         Choice::Range { value, pick } => {
             let range = match pick.get() {
                 super::machine::RangePick::Picking {

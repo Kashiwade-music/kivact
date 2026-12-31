@@ -1,15 +1,20 @@
 //! Role: The kbd component: keyboard keys and key combinations.
 
 use super::labels;
-use crate::kbd::look::KbdTheme;
+use crate::kbd::look::{KbdTheme, OnTooltip};
+use crate::layer::{with_base_recipe_style, with_recipe_style};
 use crate::theme::KbdKeyState;
 use kivact_core::custom::Caller;
 use kivact_core::platform::capabilities;
-use kivact_core::state::{IntoValue, Value};
-use kivact_core::view::{Key, Modifiers, Node, Role, Variants, for_index, row, text};
+use kivact_core::state::{IntoValue, Value, try_use_context};
+use kivact_core::view::{
+    IntoView, Key, Modifiers, Node, Role, Variants, View, for_index, node, row, text,
+};
 use kivact_macros::component;
 
-/// A shortcut written as text, such as `"Ctrl+S"`: each key is one key cap.
+/// A shortcut written as text, such as `"mod+S"`: each key between the `+`
+/// signs is one key cap, shown with the sign and the name the platform gives
+/// it. [`kbd_key`] is one cap with exactly the text you write.
 #[component]
 pub fn kbd(keys: Value<String>, #[caller] caller: Caller) -> impl Element {
     let variants = caller.variants();
@@ -59,9 +64,64 @@ pub fn kbd_combo(
     render(row(()).role(Role::Image), caps, variants)
 }
 
-fn render(root: Node, caps: Value<Vec<KbdKeyState>>, variants: Variants) -> Node {
+/// One key cap that shows `label` as it is written, such as `"Ctrl"` or
+/// `"Ctrl + B"`, with an optional `icon` before it. `hide_label(true)` shows
+/// only the icon, and the label is still read. [`kbd`] makes the caps of a
+/// whole shortcut.
+#[component]
+pub fn kbd_key(
+    label: Value<String>,
+    icon: Option<View>,
+    #[prop(default = false)] hide_label: Value<bool>,
+    #[caller] caller: Caller,
+) -> impl Element {
+    crate::control_scope::join_adornment_as_kbd();
+    let shown = text(label).hidden(move || hide_label.get());
+    let name = (move || labels::KeyName {
+        glyph: label.get(),
+        label: label.get(),
+    })
+    .into_value();
+    key_cap(icon, shown, &caller.variants(), name)
+        .role(Role::Image)
+        .name(label)
+}
+
+fn key_cap(
+    icon: Option<View>,
+    shown: impl IntoView,
+    variants: &Variants,
+    name: Value<labels::KeyName>,
+) -> Node {
+    let on_tooltip = try_use_context::<OnTooltip>().is_some();
+    let state = move || {
+        let labels::KeyName { glyph, label } = name.get();
+        KbdKeyState {
+            glyph,
+            label,
+            on_tooltip,
+        }
+    };
+    let icon = icon.map(|icon| {
+        with_recipe_style(
+            node().child(icon),
+            |r: &KbdTheme| r.icon_recipe(),
+            variants,
+            state,
+        )
+    });
+    with_base_recipe_style(
+        row((icon, shown)),
+        |r: &KbdTheme| r.key_recipe(),
+        variants,
+        state,
+    )
+}
+
+fn render(root: Node, caps: Value<Vec<labels::KeyName>>, variants: Variants) -> Node {
+    crate::control_scope::join_adornment_as_kbd();
     let separator = kivact_core::i18n::message("kbd.separator", " + ");
-    crate::layer::with_base_recipe_style(
+    with_base_recipe_style(
         root.name(move || {
             caps.get()
                 .into_iter()
@@ -76,12 +136,8 @@ fn render(root: Node, caps: Value<Vec<KbdKeyState>>, variants: Variants) -> Node
     .child(for_index(
         move || caps.get(),
         move |_, cap| {
-            crate::layer::with_base_recipe_style(
-                row(text(move || cap.get().glyph)),
-                |r: &KbdTheme| r.key_recipe(),
-                &variants,
-                move || cap.get(),
-            )
+            let name = (move || cap.get()).into_value();
+            key_cap(None, text(move || cap.get().glyph), &variants, name)
         },
     ))
 }

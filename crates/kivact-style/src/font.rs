@@ -22,5 +22,8 @@ pub static WEIGHT_STRONG_VAR: ThemeVar<u16> = ThemeVar::new("font.weight_strong"
 /// carries it and every text below inherits it).
 pub static LINE_HEIGHT_VAR: ThemeVar<LineHeight> =
     ThemeVar::new("font.line_height", LineHeight::Scale(1.35));
+/// Whether text that sets nothing else follows the optical size axis of its
+/// font: large text gets the narrower, finer shapes the font has for it.
+pub static OPTICAL_SIZING_VAR: ThemeVar<bool> = ThemeVar::new("font.optical_sizing", true);
 /// The family list of text that sets none.
 pub static FAMILY_VAR: ThemeVar<FontFamily> = ThemeVar::new("font.family", FontFamily::SYSTEM);

@@ -96,7 +96,7 @@ pub(crate) fn notify() -> Callback<(ui::Hue, String, String)> {
     kivact::state::callback(move |(hue, title, body): (ui::Hue, String, String)| {
         let mut toast = kivact::interaction::Toast::new(title.clone())
             .tone(tone_of(hue))
-            .body(body)
+            .description(body)
             .duration(Some(std::time::Duration::from_millis(4200)));
         if title.contains("Reward") {
             toast = toast.icon_name("gift");
@@ -290,7 +290,7 @@ pub(crate) fn decorated_avatar(
     look: AvatarLook,
 ) -> kivact::ui::Avatar {
     kivact::ui::avatar(initials)
-        .fallback_content(move || text(initials))
+        .initials(initials)
         .variant(ui::AvatarSize(look.size))
         .variant(ui::AvatarHue(look.hue))
         .status_content(

@@ -5,6 +5,8 @@
 
 mod consts;
 mod docs;
+mod highlight;
+mod samples;
 mod theme;
 
 pub use consts::START;

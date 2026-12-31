@@ -2,7 +2,7 @@
 
 use crate::recipe::recipe_table;
 use crate::theme::Look;
-use kivact_core::style::{FlexDirection, Style, Theme, style};
+use kivact_core::style::{FlexDirection, Icon, Style, Theme, style};
 use kivact_core::style::{Length, ThemeVar};
 
 /// The gap between the items of a breadcrumb, in logical px.
@@ -14,16 +14,6 @@ pub const GAP: Length = Length::var(&GAP_VAR);
 pub static PADDING_VAR: ThemeVar<f64> = ThemeVar::new("breadcrumb.padding", 4.0);
 /// [`PADDING_VAR`] as a length for a style.
 pub const PADDING: Length = Length::var(&PADDING_VAR);
-
-/// The height of a breadcrumb's controls, in logical px.
-pub static CONTROL_HEIGHT_VAR: ThemeVar<f64> = ThemeVar::new("breadcrumb.control_height", 32.0);
-/// [`CONTROL_HEIGHT_VAR`] as a length for a style.
-pub const CONTROL_HEIGHT: Length = Length::var(&CONTROL_HEIGHT_VAR);
-
-/// The padding of a breadcrumb's panel, in logical px.
-pub static PANEL_PADDING_VAR: ThemeVar<f64> = ThemeVar::new("breadcrumb.panel_padding", 8.0);
-/// [`PANEL_PADDING_VAR`] as a length for a style.
-pub const PANEL_PADDING: Length = Length::var(&PANEL_PADDING_VAR);
 
 pub(crate) fn breadcrumb_root(t: &Theme, _: &Look<()>) -> Style {
     style()
@@ -85,5 +75,9 @@ recipe_table! {
         list(list_recipe): () = breadcrumb_list,
         item(item_recipe): crate::theme::BreadcrumbItemState = breadcrumb_item,
         separator(separator_recipe): () = crate::look_common::part,
+    }
+    settings {
+        /// The icon between two items; without one it is a slash.
+        separator_icon(separator_icon_value): Option<Icon> = None,
     }
 }

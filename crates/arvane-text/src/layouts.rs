@@ -140,7 +140,7 @@ impl Key {
             font_size: style.font_size.to_bits(),
             weight: style.weight,
             line_height: line_height.to_bits(),
-            wrap: style.wrap == TextWrap::Wrap,
+            wrap: style.wrap != TextWrap::NoWrap,
             family: style.family.clone(),
             italic: style.italic,
             variations: variation_bits(&style.variations),

@@ -1,18 +1,33 @@
 //! Role: The tooltip builder, its surface and its arrow placement.
 
+use crate::control_scope::leave_groups;
+use crate::helpers::placement_over;
 use crate::kbd::kbd;
+use crate::kbd::look::OnTooltip;
 use crate::layer::with_recipe_style;
 use crate::tooltip::look::TooltipArrowState;
-use crate::tooltip::look::TooltipTheme;
+use crate::tooltip::look::{TooltipState, TooltipTheme};
 use kivact_core::geometry::Edge;
 use kivact_core::geometry::Rect;
-use kivact_core::state::Value;
 use kivact_core::state::{IntoText, IntoValue};
+use kivact_core::state::{Value, provide};
+use kivact_core::style::use_theme;
 use kivact_core::view::Variants;
 use kivact_core::view::{Element, Node, node, row, text};
-use kivact_core::view::{IntoView, NodeRef, OverlayAlign, Placement, View, node_ref, overlay};
+use kivact_core::view::{
+    IntoView, NodeRef, Placement, SurfacePlacement, View, ViewFn, node_ref, overlay,
+};
+use kivact_interaction::PopupState;
 
-// xtask-allow(state): align and shortcut are independent optional settings; every combination is valid
+/// What a tooltip shows; its label names it in every case.
+#[derive(Clone)]
+enum Body {
+    Label,
+    /// The label and these keys, as key caps.
+    Shortcut(Value<String>),
+    Content(ViewFn),
+}
+
 /// A themed hint for a trigger, created by [`tooltip`]. The builder is the
 /// trigger's element: its modifiers, `.style(..)` and `.test_id(..)` among
 /// them, go to the trigger's root.
@@ -20,14 +35,10 @@ pub struct Tooltip<T> {
     trigger: T,
     label: Value<String>,
     enabled: Value<bool>,
-    placement: Placement,
-    align: Option<OverlayAlign>,
-    offset: f64,
-    /// The keys shown after the label, when no content is set.
-    shortcut: Option<Value<String>>,
-    content: Option<kivact_core::view::ViewFn>,
+    placement: Option<SurfacePlacement>,
+    body: Body,
 }
-/// A tooltip that says `label` for `trigger`, shown above it by default.
+/// A tooltip that says `label` for `trigger`, shown where the theme places it.
 /// The trigger stays the element the caller styles: `tooltip("Save",
 /// button("Save"))`.
 ///
@@ -41,26 +52,26 @@ pub fn tooltip<T: Element + IntoView>(label: impl IntoText, trigger: T) -> Toolt
         trigger,
         label: label.into_text_value(),
         enabled: true.into_value(),
-        placement: Placement::Above,
-        align: None,
-        offset: 4.0,
-        shortcut: None,
-        content: None,
+        placement: None,
+        body: Body::Label,
     }
 }
 impl<T> Tooltip<T> {
-    /// Render rich caller content in a fresh tooltip owner on each opening.
+    /// Show this view instead of the label and its shortcut, built on each
+    /// opening. The label still describes the trigger.
     pub fn content<V: IntoView>(mut self, factory: impl kivact_core::view::IntoViewFn<V>) -> Self {
-        self.content = Some(factory.into_view_fn());
+        self.body = Body::Content(factory.into_view_fn());
         self
     }
 
     /// Show these keys after the label, as key caps, written as for [`kbd`](crate::kbd):
-    /// `"Ctrl+Z"`. Like `<Tooltip label="Undo" shortcut="Ctrl+Z">`. A tooltip with
-    /// [`content`](Self::content) shows its content instead.
+    /// `"Ctrl+Z"`. Like `<Tooltip label="Undo" shortcut="Ctrl+Z">`.
     #[track_caller]
     pub fn shortcut(mut self, keys: impl IntoText) -> Self {
-        self.shortcut = Some(keys.into_text_value());
+        let keys = keys.into_text_value();
+        if !matches!(self.body, Body::Content(_)) {
+            self.body = Body::Shortcut(keys);
+        }
         self
     }
 
@@ -71,21 +82,13 @@ impl<T> Tooltip<T> {
         self
     }
 
-    /// Align the surface along its anchor, preserving the overlay default if unset.
-    pub fn align(mut self, align: OverlayAlign) -> Self {
-        self.align = Some(align);
-        self
-    }
-    /// Set the gap from the anchor in logical pixels; the default is 4.
-    pub fn offset(mut self, offset: impl Into<f64>) -> Self {
-        let offset = offset.into();
-        self.offset = offset;
-        self
-    }
-    /// The side of the trigger the surface shows on (default
-    /// [`Placement::Above`]).
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
+    /// The side of the trigger it shows on: a [`Placement`], with an
+    /// alignment and distances if they matter (`Placement::End.offset(8.0)`).
+    /// What it leaves out comes from
+    /// [`TooltipTheme::placement`](crate::theme::TooltipTheme::placement), by
+    /// default centred above the trigger, 4 px away.
+    pub fn placement(mut self, placement: impl Into<SurfacePlacement>) -> Self {
+        self.placement = Some(placement.into());
         self
     }
 }
@@ -109,48 +112,63 @@ impl<T: Element + IntoView> IntoView for Tooltip<T> {
         let part = behavior.trigger();
         let anchor = node_ref();
         let enabled = self.enabled;
-        let description = match self.shortcut {
-            Some(keys) => {
+        let description = match &self.body {
+            Body::Shortcut(keys) => {
+                let keys = *keys;
                 let label = self.label;
                 kivact_core::state::memo(move || format!("{}, {}", label.get(), keys.get()))
             }
-            None => self.label,
+            Body::Label | Body::Content(_) => self.label,
         };
         let fallback = kivact_core::custom::Part::new(part.state(), move |mut node| {
             // Earlier parts publish their semantics when the node is resolved.
-            if node.has_description() || !enabled.get_untracked() {
-                node
-            } else {
-                node.description(description)
+            if node.has_description() {
+                return node;
             }
+            // An empty description is none.
+            node.description(move || {
+                if enabled.get() {
+                    description.get()
+                } else {
+                    String::new()
+                }
+            })
         });
         let trigger = self
             .trigger
             .node_ref(anchor)
             .with_node(|node| node.part(part).part(fallback));
         let surface = kivact_core::view::show(behavior.is_open(), move || {
+            let theme = *use_theme().get().ext::<TooltipTheme>().placement_value();
+            let placement = placement_over(self.placement, theme);
             let part = behavior.content();
-            let state = part.state();
+            let state = tooltip_state(part.state(), placement.side, &self.body);
             let placed = node_ref();
-            let content = match (self.content.as_ref(), self.shortcut) {
-                (Some(factory), _) => factory.call(()),
-                (None, Some(keys)) => with_recipe_style(
-                    row((text(self.label), kbd(keys))),
-                    |r: &TooltipTheme| r.shortcut_row_recipe(),
-                    &variants,
-                    move || state.get(),
-                )
-                .into_view(),
-                (None, None) => text(self.label).into_view(),
-            };
+            let (body, label) = (self.body.clone(), self.label);
+            let content_variants = variants.clone();
+            // Key caps in the hint take the colors of a cap on a tooltip and
+            // not those of a group around the trigger.
+            let content = provide(OnTooltip, move || {
+                leave_groups(move || match body {
+                    Body::Content(factory) => factory.call(()),
+                    Body::Shortcut(keys) => with_recipe_style(
+                        row((text(label), kbd(keys))),
+                        |r: &TooltipTheme| r.shortcut_row_recipe(),
+                        &content_variants,
+                        move || state.get(),
+                    )
+                    .into_view(),
+                    Body::Label => text(label).into_view(),
+                })
+            });
             let layer = overlay(
                 anchor,
-                self.placement,
+                placement.side,
                 with_recipe_style(
                     node().node_ref(placed).child(content).child(arrow(
                         anchor,
                         placed,
-                        self.placement,
+                        placement.side,
                         &variants,
                     )),
                     |r: &TooltipTheme| r.surface_recipe(),
@@ -160,15 +178,25 @@ impl<T: Element + IntoView> IntoView for Tooltip<T> {
             )
             .with_node(|node| node.part(part))
             .name(self.label)
-            .keep_anchor_clear()
-            .offset(self.offset);
-            match self.align {
-                Some(align) => layer.align(align),
-                None => layer,
-            }
+            .keep_anchor_clear();
+            layer.placed(placement)
         });
         (trigger, surface).into_view()
     }
+}
+
+/// The surface's state with what the tooltip shows and where.
+fn tooltip_state(part: Value<PopupState>, side: Placement, body: &Body) -> Value<TooltipState> {
+    let shortcut = matches!(body, Body::Shortcut(_));
+    kivact_core::state::memo(move || {
+        let state = part.get();
+        TooltipState {
+            input: state.input,
+            open: state.open,
+            side,
+            shortcut,
+        }
+    })
 }
 
 /// The arrow box of the surface bound to `placed`, styled by the theme's

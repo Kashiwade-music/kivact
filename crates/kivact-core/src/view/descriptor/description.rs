@@ -143,15 +143,30 @@ impl View {
     }
 
     /// A group of `views` (empty ones dropped): nothing for none, the view
-    /// itself for one, a group otherwise.
+    /// itself for one, a group otherwise. One that is itself a group stays a
+    /// member, so that [`into_children`](Self::into_children) gives one child
+    /// for each view, however many there are.
     pub(crate) fn group(views: Vec<View>) -> Self {
         let mut views: Vec<View> = views.into_iter().filter(|v| !v.is_empty()).collect();
         match views.len() {
             0 => View::empty(),
-            1 => views.pop().expect("invariant: one view"),
+            1 if !matches!(views[0].repr, ViewRepr::Group(_)) => {
+                views.pop().expect("invariant: one view")
+            }
             _ => View {
                 repr: ViewRepr::Group(views),
             },
+        }
+    }
+
+    /// The children a component that wraps each one (a split, a button
+    /// group) was given as one view: the members of a tuple or a `Vec`, a
+    /// single view as itself, and none for an empty view.
+    pub fn into_children(self) -> Vec<View> {
+        match self.repr {
+            ViewRepr::Empty => Vec::new(),
+            ViewRepr::One(_) => vec![self],
+            ViewRepr::Group(views) => views,
         }
     }
 
@@ -240,6 +255,12 @@ impl<V: IntoView> IntoView for Option<V> {
 }
 
 impl<V: IntoView> IntoView for Vec<V> {
+    fn into_view(self) -> View {
+        View::group(self.into_iter().map(IntoView::into_view).collect())
+    }
+}
+
+impl<V: IntoView, const N: usize> IntoView for [V; N] {
     fn into_view(self) -> View {
         View::group(self.into_iter().map(IntoView::into_view).collect())
     }

@@ -1,12 +1,14 @@
 //! Role: The toggle button component: a button with a pressed state.
 
+use crate::button_group::look::ButtonGroupMemberKind;
+use crate::control_scope::control_disabled;
 use crate::control_size::{ControlSize, default_control_size};
 use crate::layer::with_base_recipe_style;
 use crate::toggle_button::look::{ToggleButtonState, ToggleButtonTheme, ToggleLabelReservation};
 use kivact_core::custom::{Caller, Constraints, primitive};
 use kivact_core::draw::TextFormat;
 use kivact_core::geometry::Size;
-use kivact_core::state::{Callback, IntoValue, Signal, Value};
+use kivact_core::state::{Callback, Signal, Value};
 use kivact_core::style::{Align, TextAlign, style, use_theme};
 use kivact_core::view::{
     EditPhase, Element, IntoView, Node, View, column, dynamic, node, show, text,
@@ -110,31 +112,34 @@ pub fn toggle_button(
         behavior = behavior.on_edit(move |phase| observer.call(phase));
     }
     // `.disabled(..)` ignores input while true.
-    if let Some(disabled) = caller.disabled() {
+    if let Some(disabled) = control_disabled(&caller) {
         behavior = behavior.disabled(move || disabled.get());
     }
-    let size = size.unwrap_or_else(|| default_control_size().into_value());
-    let leading_icon = icon.is_some();
+    let size = size.unwrap_or_else(default_control_size);
+    let has_icon = icon.is_some();
+    let invalid = caller.invalid();
     let part = behavior
         .control()
         .map_state(move |state: ToggleState| ToggleButtonState {
             input: state.input,
             pressed: state.checked.is_checked(),
             size: size.get(),
-            leading_icon,
+            has_icon,
             label_hidden: hide_label.is_some_and(|hide| hide.get()),
+            invalid: invalid.is_some_and(|invalid| invalid.get()),
         });
     let state = part.state();
     let root: Node = node()
         .name(label)
         .base_style(crate::helpers::single_line_text());
-    with_base_recipe_style(
+    let root = with_base_recipe_style(
         root,
         |r: &ToggleButtonTheme| r.root_recipe(),
         &variants,
         move || state.get(),
-    )
-    .part(part)
-    .child(icon)
-    .child(toggle_label(label, hide_label, size))
+    );
+    crate::button_group::joined(root, &variants, ButtonGroupMemberKind::Plain)
+        .part(part)
+        .child(icon)
+        .child(toggle_label(label, hide_label, size))
 }

@@ -2,7 +2,7 @@
 
 [English](../../en/how-to-guide/collections.md)
 
-静的な表には `ui::table`、セルのグリッド移動・並べ替え・フィルターが必要な表には `ui::data_table` を使います。静的な表は table・row-group・row・column-header・cell の役割を公開します。キーボード移動や選択の動作は追加しません。
+静的な表には `ui::table`、セルのグリッド移動・並べ替え・フィルターが必要な表には `ui::data_table` を使います。静的な表は table・row-group・row・column-header・cell の役割を公開します。キーボード移動や選択の動作は追加しません。列はすべての行で共通で、一番広いセルの幅になります。1 つのセルの `.width(..)` がその列の幅を固定し、`.caption(..)` は表の下に、表の名前にもなる文を足します。
 
 ```no_run
 use kivact::prelude::*;
@@ -12,12 +12,12 @@ use kivact::ui::{table, table_body, table_cell, table_footer, table_head, table_
 #[component]
 fn invoices() -> impl Element {
     table((
-        table_header((table_row((table_head("Invoice"), table_head("Amount"))),)),
-        table_body((table_row((
+        table_header(table_row((table_head("Invoice"), table_head("Amount")))),
+        table_body(table_row((
             table_cell("INV001"),
             table_cell("$250.00").align(TextAlign::End),
-        )),)),
-        table_footer((table_row((table_cell("One invoice").col_span(2usize),)),)),
+        ))),
+        table_footer(table_row(table_cell("One invoice").col_span(2usize))),
     )).name("Invoices")
 }
 ```

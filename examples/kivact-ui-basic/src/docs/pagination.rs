@@ -1,84 +1,76 @@
-//! Catalog page of Pagination: pages helper, manual links, labels and long lists.
+//! Catalog page of Pagination: buttons that move through pages.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
-use kivact::ui::PageItem;
+use kivact::style::Length;
+use kivact::ui::{FieldOrientation, PaginationMode, PaginationWindow, pagination};
 
 pub(crate) fn page() -> Page {
     Page::new("pagination", "Pagination", "Components", include_str!("pagination.rs"))
-        .description("Moves through a long list by page number. pagination builds the whole control from a binding of the current page (counted from 0) and the total page count: the previous and next moves and the ellipses. label_format changes how page numbers are written.")
-        .usage("use kivact::prelude::*;\nuse kivact_ui_basic as basic;")
-        .example(Example::new(
-            "pages",
-            "Pages",
-            "Shows the first and last pages and the current page with its neighbors; at the ends, previous and next are disabled.",
-            pages,
-        ))
-        .example(Example::new(
-            "manual",
-            "Custom cell contents",
-            "Even if the item slot changes how a cell looks, moving and selecting use the same page binding.",
-            manual,
-        ))
-        .example(Example::new(
-            "labels",
-            "Page labels",
-            "label_format receives the page number counted from 1 and returns the text and the name of the link.",
-            labels,
-        ))
-        .example(Example::new(
-            "long",
-            "Many pages",
-            "Even with 100 pages, only the area around the current page is shown.",
-            long,
-        ))
+        .description("Buttons that move through pages. pagination takes the number of pages and a signal of the zero-based page.")
+        .usage("use kivact::prelude::*;\nuse kivact::ui::pagination;")
+        .align(PreviewAlign::Fill)
+        .example(Example::new("basic", "Basic", "The page numbers between the previous and next buttons. has_more is for a total that is not known yet.", basic_pages))
+        .example(Example::new("simple", "Simple", "arrows(false) leaves the numbers alone; siblings is how many show on either side of the page.", simple))
+        .example(Example::new("select", "With Select", "PaginationMode::Arrows shows no numbers, beside a select for the rows on a page.", with_select))
+        .example(Example::new("many", "Many pages", "PaginationWindow::Buffered keeps the row the same length, and first_last adds buttons to both ends.", many))
+        .example(Example::new("field", "Page field", "PaginationMode::Input is a field to type the page number in.", page_field))
 }
 
-// example: pages
-fn pages() -> impl IntoView {
-    let page = signal(0usize);
-    column((
-        kivact::ui::pagination(5usize, page).item(|item| match item {
-            PageItem::Previous => row((icon("chevron-left"), text("Previous"))).into_view(),
-            PageItem::Next => row((text("Next"), icon("chevron-right"))).into_view(),
-            PageItem::Page(n) => text((n + 1).to_string()).into_view(),
-            _ => icon("ellipsis").into_view(),
-        }),
-        text(move || format!("Page {} of 5", page.get() + 1)).style(style().font_size(12)),
+// example: basic
+fn basic_pages() -> impl IntoView {
+    let page = signal(1);
+    pagination(3, page).has_more(true)
+}
+// end example
+
+// example: simple
+fn simple() -> impl IntoView {
+    let page = signal(1);
+    pagination(5, page).siblings(4).arrows(false)
+}
+// end example
+
+// example: select
+fn with_select() -> impl IntoView {
+    let page = signal(1);
+    let rows = signal(Some(25));
+    let sizes = [10, 25, 50, 100].map(|size| ListItem::new(size, size.to_string()));
+    row((
+        field(
+            "Rows per page",
+            select(Vec::from(sizes), rows).style(style().width(80)),
+        )
+        .orientation(FieldOrientation::Horizontal)
+        .style(style().width(Length::Auto)),
+        pagination(8, page)
+            .mode(PaginationMode::Arrows)
+            .style(style().width(Length::Auto)),
     ))
-    .style(style().gap(12).align_items(Align::Center))
+    .style(
+        style()
+            .width(pct(100))
+            .gap(16)
+            .align_items(Align::Center)
+            .justify_content(Justify::SpaceBetween),
+    )
 }
 // end example
 
-// example: manual
-fn manual() -> impl IntoView {
-    let page = signal(1usize);
-    kivact::ui::pagination(10usize, page)
-        .siblings(0usize)
-        .item(|item| match item {
-            PageItem::Previous => row((icon("chevron-left"), text("Previous"))).into_view(),
-            PageItem::Next => row((text("Next"), icon("chevron-right"))).into_view(),
-            PageItem::Page(n) => text((n + 1).to_string()).into_view(),
-            _ => icon("ellipsis").into_view(),
-        })
+// example: many
+fn many() -> impl IntoView {
+    let page = signal(9);
+    pagination(40, page)
+        .first_last(true)
+        .window(PaginationWindow::Buffered)
 }
 // end example
 
-// example: labels
-fn labels() -> impl IntoView {
-    let page = signal(1usize);
-    kivact::ui::pagination(5usize, page).label_format(|number| format!("p.{number}"))
-}
-// end example
-
-// example: long
-fn long() -> impl IntoView {
-    let page = signal(41usize);
-    kivact::ui::pagination(100usize, page).item(|item| match item {
-        PageItem::Previous => row((icon("chevron-left"), text("Previous"))).into_view(),
-        PageItem::Next => row((text("Next"), icon("chevron-right"))).into_view(),
-        PageItem::Page(n) => text((n + 1).to_string()).into_view(),
-        _ => icon("ellipsis").into_view(),
-    })
+// example: field
+fn page_field() -> impl IntoView {
+    let page = signal(0);
+    pagination(40, page)
+        .mode(PaginationMode::Input)
+        .summary(|at| text(move || at.with(|at| format!("of {}", at.count))))
 }
 // end example

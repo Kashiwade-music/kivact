@@ -1,7 +1,11 @@
 //! Role: The date-time field's component, its controller wiring and desktop picker.
 
+use crate::control_scope::{ControlScope, provide_control_scope};
+use crate::control_semantics::ControlSemantics;
+use crate::control_size::{ControlSize, default_control_size};
 use crate::date_time_input::look::DateTimeInputTheme;
 use crate::date_time_input::model::{DateTimeFields, field_bindings};
+use crate::helpers::open_while_enabled;
 use crate::{DatePresentation, button, calendar, date_input, dialog};
 use kivact_core::custom::Caller;
 use kivact_core::i18n::{DateStyle, DateTime, TimeStyle, Weekday, message};
@@ -18,7 +22,8 @@ use kivact_macros::component;
 /// their own messages), `picker_label` (the separate picker button's name),
 /// `format` (the date text format), `min` and `max` (the accepted date and
 /// time), `week_start` (the first weekday column), `presentation` (the picker
-/// surface) and `time_format` (the wall-clock precision, independent of the
+/// surface), `size` (of the fields and the picker button, by default that of
+/// the group around it) and `time_format` (the wall-clock precision, independent of the
 /// date format).
 #[component]
 pub fn date_time_input(
@@ -31,10 +36,14 @@ pub fn date_time_input(
     week_start: Option<Value<Weekday>>,
     #[prop(default = DatePresentation::Adaptive)] presentation: DatePresentation,
     time_format: Option<Value<TimeStyle>>,
+    size: Option<Value<ControlSize>>,
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
+    let size = size.unwrap_or_else(default_control_size);
     let label = label.unwrap_or_else(|| message("date_time.open", "Choose date and time"));
+    let semantics =
+        ControlSemantics::of(&caller, Some(label)).with_groups("date_time_input", &caller);
     let seconds: Value<bool> = match time_format {
         Some(format) => (move || format.get().seconds).into_value(),
         None => false.into_value(),
@@ -50,25 +59,33 @@ pub fn date_time_input(
             max,
             week_start,
             seconds,
+            size,
+            semantics,
             variants,
         });
     }
     let fields = field_bindings(value, min, max);
-    let editors = desktop_editors(
-        DateTimeFields {
+    let editors = DesktopEditors {
+        fields: DateTimeFields {
             date: fields.date,
             time: fields.time,
         },
-        (format, seconds),
+        format,
+        seconds,
         min,
         max,
         week_start,
         presentation,
-        &variants,
-    );
+        semantics: &semantics,
+        size,
+    }
+    .view(&variants);
     let (picker, open) = picker_controller();
+    let open = open_while_enabled(open, semantics.disabled);
     let trigger =
-        button(picker_label.unwrap_or_else(|| message("date_time.open", "Choose date and time")));
+        button(picker_label.unwrap_or_else(|| message("date_time.open", "Choose date and time")))
+            .size(size)
+            .disabled(semantics.is_disabled());
     let content = desktop_content(fields, min, max, week_start, presentation, seconds, picker);
     let root = crate::layer::with_base_recipe_style(
         node(),
@@ -76,14 +93,16 @@ pub fn date_time_input(
         &variants,
         kivact_core::custom::PartState::default,
     );
-    root.name(label).child(column((
-        editors,
-        dialog(label, open)
-            .with_variants(&variants)
-            .mode(presentation.mode())
-            .content(move || content.call(()))
-            .attach(trigger),
-    )))
+    let picker = presentation
+        .surface(dialog(label, open))
+        .with_variants(&variants)
+        .content(move || content.call(()))
+        .attach(trigger);
+    // The fields and the button stand in two rows, which a group does not join.
+    root.name(label)
+        .child(provide_control_scope(ControlScope::Free, move || {
+            column((editors, picker))
+        }))
 }
 
 /// The picker's open state and panel, opened from the dialog's trigger.
@@ -103,38 +122,63 @@ fn picker_tabs(picker: DatePickerApi) -> Node {
     ))
 }
 
-fn desktop_editors(
+/// The two fields in which the date and the time are typed.
+struct DesktopEditors<'a> {
     fields: DateTimeFields,
-    formats: (Value<DateStyle>, Value<bool>),
+    format: Value<DateStyle>,
+    seconds: Value<bool>,
     min: Value<Option<DateTime>>,
     max: Value<Option<DateTime>>,
     week_start: Option<Value<Weekday>>,
     presentation: DatePresentation,
-    variants: &kivact_core::view::Variants,
-) -> Node {
-    let DateTimeFields { date, time } = fields;
-    let (format, seconds) = formats;
-    let mut date_field = date_input(date)
-        .label(message("date_time.date", "Date"))
-        .format(format)
-        .min(move || min.get().map(|value| value.date))
-        .max(move || max.get().map(|value| value.date))
-        .presentation(presentation)
-        .with_variants(variants);
-    if let Some(day) = week_start {
-        date_field = date_field.week_start(day);
+    semantics: &'a ControlSemantics,
+    size: Value<ControlSize>,
+}
+
+impl DesktopEditors<'_> {
+    fn view(self, variants: &kivact_core::view::Variants) -> Node {
+        let Self {
+            fields,
+            format,
+            seconds,
+            min,
+            max,
+            week_start,
+            presentation,
+            semantics,
+            size,
+        } = self;
+        let DateTimeFields { date, time } = fields;
+        let mut date_field = semantics
+            .of_part(message("date_time.date", "Date"))
+            .give_to(date_input(date))
+            .size(size)
+            .format(format)
+            .min(move || min.get().map(|value| value.date))
+            .max(move || max.get().map(|value| value.date))
+            .presentation(presentation)
+            .with_variants(variants);
+        if let Some(day) = week_start {
+            date_field = date_field.week_start(day);
+        }
+        let no_bounds: Value<Option<kivact_core::i18n::TimeOfDay>> = None.into_value();
+        let time_field = crate::time_input::time_field(
+            crate::time_input::TimeField {
+                value: time,
+                semantics: semantics.of_part(message("date_time.time", "Time")),
+                picker_label: None,
+                placeholder: None,
+                size,
+                seconds,
+                min: no_bounds,
+                max: no_bounds,
+                presentation,
+                has_picker: true,
+            },
+            variants,
+        );
+        row((date_field, time_field))
     }
-    let no_bounds: Value<Option<kivact_core::i18n::TimeOfDay>> = None.into_value();
-    let time_field = crate::time_input::time_field(
-        time,
-        message("date_time.time", "Time"),
-        None,
-        seconds,
-        (no_bounds, no_bounds),
-        presentation,
-        variants,
-    );
-    row((date_field, time_field))
 }
 
 fn desktop_content(

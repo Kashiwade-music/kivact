@@ -2,9 +2,27 @@
 
 use crate::recipe::recipe_table;
 use crate::theme::Look;
+use kivact_core::custom::PartState;
 use kivact_core::style::{Align, Position, Style, Theme, style};
-use kivact_interaction::PopupState;
-pub(crate) fn tooltip(t: &Theme, _: &Look<PopupState>) -> Style {
+use kivact_core::view::{OverlayAlign, Placement, SurfacePlacement};
+
+/// The state of a tooltip's surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TooltipState {
+    pub input: PartState,
+    pub open: bool,
+    /// The side of its trigger it was asked to show on.
+    pub side: Placement,
+    /// Key caps follow the label.
+    pub shortcut: bool,
+}
+
+pub(crate) fn tooltip(t: &Theme, _: &Look<TooltipState>) -> Style {
+    popup(t)
+}
+
+/// The small framed box of a tooltip and a hover card.
+pub(crate) fn popup(t: &Theme) -> Style {
     style()
         .padding_x(8)
         .padding_y(4)
@@ -20,7 +38,7 @@ pub(crate) fn no_arrow(_: &Theme, _: &Look<TooltipArrowState>) -> Style {
 }
 
 /// The label and the key caps side by side, centred, 8 px apart.
-pub(crate) fn shortcut_row(_: &Theme, _: &Look<PopupState>) -> Style {
+pub(crate) fn shortcut_row(_: &Theme, _: &Look<TooltipState>) -> Style {
     style().gap(8).align_items(Align::Center)
 }
 
@@ -41,12 +59,18 @@ pub struct TooltipArrowState {
 recipe_table! {
     /// The recipes of a [`tooltip`](super::tooltip).
     TooltipTheme {
-        surface(surface_recipe): PopupState = tooltip,
+        surface(surface_recipe): TooltipState = tooltip,
         /// The arrow toward the trigger: an absolutely positioned box in the
         /// surface, given the side the tooltip shows on and where the
         /// trigger's centre is along that edge. The default draws no arrow.
         arrow(arrow_recipe): TooltipArrowState = no_arrow,
         /// The row of the label and the key caps of a tooltip with a shortcut.
-        shortcut_row(shortcut_row_recipe): PopupState = shortcut_row,
+        shortcut_row(shortcut_row_recipe): TooltipState = shortcut_row,
+    }
+    settings {
+        /// Where the hint shows, as far as the caller's `placement` leaves it
+        /// open.
+        placement(placement_value): SurfacePlacement =
+            Placement::Above.align(OverlayAlign::Center).offset(4.0),
     }
 }

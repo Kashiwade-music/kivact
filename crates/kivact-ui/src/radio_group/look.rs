@@ -23,8 +23,10 @@ pub(crate) fn group(t: &Theme, look: &Look<Orientation>) -> Style {
 
 pub(crate) fn item(t: &Theme, look: &Look<CheckableState>) -> Style {
     let base = radio_item(t, look);
-    if look.variant::<RadioGroupVariant>() != Some(RadioGroupVariant::Segmented) {
-        return base;
+    match look.variant::<RadioGroupVariant>() {
+        Some(RadioGroupVariant::Segmented) => (),
+        Some(RadioGroupVariant::Card) => return radio_card(t, look, base),
+        None => return base,
     }
     let base = base
         .padding_left(t.get(&kivact_core::style::space::MD_VAR))
@@ -37,6 +39,21 @@ pub(crate) fn item(t: &Theme, look: &Look<CheckableState>) -> Style {
     } else {
         base.background(kivact_core::style::color::SURFACE_ALT)
     }
+}
+
+/// An option drawn as a bordered card, edged with the accent while chosen.
+fn radio_card(t: &Theme, state: &CheckableState, base: Style) -> Style {
+    base.padding(t.get(&kivact_core::style::space::MD_VAR))
+        .border_radius(t.get(&kivact_core::style::radius::MD_VAR))
+        .border(
+            1,
+            if state.is_checked() {
+                kivact_core::style::color::ACCENT
+            } else {
+                kivact_core::style::color::BORDER
+            },
+        )
+        .hover(style().background(kivact_core::style::color::HOVER))
 }
 
 pub(crate) fn indicator(t: &Theme, look: &Look<CheckableState>) -> Style {
@@ -135,6 +152,8 @@ impl RadioGroupTheme {
 pub enum RadioGroupVariant {
     /// Adjacent choices drawn as a segmented control.
     Segmented,
+    /// Every option in a bordered card, for choices with a description.
+    Card,
 }
 
 impl Variant for RadioGroupVariant {}

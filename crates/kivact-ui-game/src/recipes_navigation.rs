@@ -9,8 +9,8 @@ use kivact::style::{
     Align, Color, FlexDirection, FontStyle, Justify, Shape, Style, Theme, pct, style,
 };
 use kivact::ui::theme::{
-    BreadcrumbItemState, BreadcrumbTheme, Look, NavigationMenuTheme, PaginationItemState,
-    PaginationTheme, StepperItemState, StepperState, StepperTheme, TabsTheme,
+    BreadcrumbItemState, BreadcrumbTheme, Look, NavigationMenuTheme, NavigationPanelState,
+    PaginationItemState, PaginationTheme, StepperItemState, StepperState, StepperTheme, TabsTheme,
 };
 
 /// Install the tabs, pagination, breadcrumb, stepper and navigation menu recipes.
@@ -172,7 +172,7 @@ pub(crate) fn navigation_root(_: &Theme, _: &Look<NavOpen>, base: Style) -> Styl
     base.gap(2)
 }
 
-pub(crate) fn navigation_panel(_: &Theme, _: &Look<NavOpen>, base: Style) -> Style {
+pub(crate) fn navigation_panel(_: &Theme, _: &Look<NavigationPanelState>, base: Style) -> Style {
     base.border_radius(0)
         .border_color(crate::color::LINE_STRONG)
 }

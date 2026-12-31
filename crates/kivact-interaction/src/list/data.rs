@@ -20,9 +20,10 @@ use kivact_core::view::{Modifiers, Orientation};
 /// constants or the same reactive source, so renaming a constant label
 /// reaches a mounted row.
 ///
-/// An option may also carry an [`icon`](Self::icon) and a
-/// [`description`](Self::description) for the component that draws it; the
-/// behaviors only read the key, the label and the availability.
+/// An option may also carry an [`icon`](Self::icon), a
+/// [`description`](Self::description) and the [`group`](Self::group) it is
+/// listed under, for the component that draws it; the behaviors only read the
+/// key, the label and the availability.
 ///
 /// ```
 /// use kivact::interaction::ListItem;
@@ -38,6 +39,7 @@ pub struct ListItem<K> {
     pub(crate) icon: Option<Icon>,
     pub(crate) pressed_icon: Option<Icon>,
     pub(crate) description: Option<Prop<String>>,
+    pub(crate) group: Option<Prop<String>>,
 }
 
 impl<K> ListItem<K> {
@@ -51,6 +53,7 @@ impl<K> ListItem<K> {
             icon: None,
             pressed_icon: None,
             description: None,
+            group: None,
         }
     }
 
@@ -87,6 +90,36 @@ impl<K> ListItem<K> {
         self
     }
 
+    /// Put the option under this heading. Neighbouring options with the same
+    /// group share one heading; an empty text makes a group without a heading.
+    ///
+    /// ```
+    /// use kivact::interaction::ListItem;
+    /// let food = vec![
+    ///     ListItem::new("apple", "Apple").with_group("Fruits"),
+    ///     ListItem::new("pear", "Pear").with_group("Fruits"),
+    ///     ListItem::new("leek", "Leek").with_group("Vegetables"),
+    /// ];
+    /// assert_eq!(food[2].group().as_deref(), Some("Vegetables"));
+    /// ```
+    pub fn with_group(mut self, group: impl IntoText) -> Self {
+        self.group = Some(Prop::new(group.into_text()));
+        self
+    }
+
+    /// The same option under another key.
+    pub fn with_key<J>(self, key: J) -> ListItem<J> {
+        ListItem {
+            key,
+            label: self.label,
+            disabled: self.disabled,
+            icon: self.icon,
+            pressed_icon: self.pressed_icon,
+            description: self.description,
+            group: self.group,
+        }
+    }
+
     /// The application's identity of the option.
     pub fn key(&self) -> &K {
         &self.key
@@ -113,6 +146,13 @@ impl<K> ListItem<K> {
     #[track_caller]
     pub fn description(&self) -> Option<String> {
         self.description.as_ref().map(Prop::get)
+    }
+
+    /// The current text of the heading the option is listed under; tracked
+    /// when read inside a computation.
+    #[track_caller]
+    pub fn group(&self) -> Option<String> {
+        self.group.as_ref().map(Prop::get)
     }
 }
 

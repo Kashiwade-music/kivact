@@ -200,7 +200,7 @@ impl ScalarApi {
     /// and a reversed scroll starts anew. All notches of one event are one
     /// edit. The coarse key is ignored: Shift turns a wheel sideways on some
     /// platforms. For a component's own
-    /// [`on_wheel_default`](kivact_core::view::Element::on_wheel_default).
+    /// `Node::on_wheel_default`.
     #[track_caller]
     pub fn wheel(self, event: &WheelEvent) -> Handled {
         self.wheel_notches(event, |notches| {

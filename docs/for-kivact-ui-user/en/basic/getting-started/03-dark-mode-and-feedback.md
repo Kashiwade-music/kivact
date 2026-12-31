@@ -12,7 +12,7 @@ In this step the screen learns three things. A switch in the header changes betw
 use kivact::interaction::{Toast, Tone, use_toaster};
 use kivact::prelude::*;
 use kivact::style::{FlexDirection, FontFamily, Theme, ThemeMode, font};
-use kivact::ui::{DialogKind, toast_region};
+use kivact::ui::{DialogKind, dialog_close, toast_region};
 use kivact_ui_basic as basic;
 
 fn theme(mode: ThemeMode) -> Theme {
@@ -147,7 +147,7 @@ fn settings(dark: Signal<bool>) -> impl Element {
                 use_toaster().push(
                     Toast::new("Settings saved")
                         .tone(Tone::Success)
-                        .body(format!("Display name: {}", name.get())),
+                        .description(format!("Display name: {}", name.get())),
                 );
             }),
             basic::muted(move || format!("Saved name: {}", saved_name.get())),
@@ -155,7 +155,7 @@ fn settings(dark: Signal<bool>) -> impl Element {
         .style(style().gap(12).align_items(Align::Center)),
         basic::separator(),
         kivact::ui::alert("Danger zone")
-            .variant(basic::AlertTone::Destructive)
+            .tone(Tone::Danger)
             .icon(icon("triangle-alert"))
             .description("Deleting your account cannot be undone.")
             .actions({
@@ -165,23 +165,19 @@ fn settings(dark: Signal<bool>) -> impl Element {
             })
             .style(style().width(856)),
         dialog("Delete your account?", confirm_delete)
-            .mode(DialogKind::AlertModal)
-            .closable(false)
+            .kind(DialogKind::AlertModal)
             .description("All of your settings will be removed.")
-            .footer(move || {
+            .footer(|| {
                 (
-                    button("Cancel")
-                        .variant(kivact::ui::ButtonVariant::Outline)
-                        .on_press(move || confirm_delete.set(false)),
-                    button("Delete")
+                    dialog_close("Cancel"),
+                    dialog_close("Delete")
                         .variant(kivact::ui::ButtonVariant::Danger)
-                        .on_press(move || {
-                            confirm_delete.set(false);
+                        .on_press(|| {
                             use_toaster().push(Toast::new("Account deleted"));
                         }),
                 )
             }),
-        toast_region(use_toaster()).hold_all_on_hover(true),
+        toast_region(use_toaster()),
     ))
     .style(
         style()
@@ -289,8 +285,8 @@ Run `cargo run`. You should see the same two cards with a "Dark mode" switch at 
 ## How it works
 
 - **Switching the theme.** `provide_theme(theme, child)` gives the subtree below it a theme. Its first argument is a closure that reads `dark`, so every time `dark` changes the theme is rebuilt and every style re-resolves its colors. Components keep their state because they are not remounted. Pass the same kind of closure instead of a fixed `Theme` whenever the theme can change.
-- **Toasts.** `toast_region(use_toaster())` is mounted once; it is the place the toasts appear. Any handler can then call `use_toaster().push(Toast::new(title))`. `.tone(..)` picks the icon and urgency, `.body(..)` adds a second line. A toast closes itself after five seconds, pauses while the pointer is over it, and has a close button.
-- **Alert dialog.** `dialog(title, open)` is the standard dialog; `.mode(DialogKind::AlertModal)` makes it the kit's alert dialog. `open` is a plain `signal(bool)`: a button sets it to `true`, and the buttons in `.footer(..)` set it to `false`. `.closable(false)` removes the close button an alert dialog does not have.
+- **Toasts.** `toast_region(use_toaster())` is mounted once; it is the place the toasts appear. Any handler can then call `use_toaster().push(Toast::new(title))`. `.tone(..)` picks the icon and urgency, `.description(..)` adds a second line. A toast closes itself after five seconds, pauses while the pointer is over it, and has a close button.
+- **Alert dialog.** `dialog(title, open)` is the standard dialog; `.kind(DialogKind::AlertModal)` makes it the kit's alert dialog. `open` is a plain `signal(bool)`: a button sets it to `true`, and the buttons in `.footer(..)` set it to `false`. `.closable(false)` removes the close button an alert dialog does not have.
 - **Alert vs. alert dialog.** `kivact::ui::alert(..)` is a static callout on the page (the "Danger zone" box). The dialog is the pop-up that interrupts.
 
 ## The test

@@ -240,10 +240,10 @@ fn gallery(
                 style().size(viewport.width, viewport.height)
             })
             .on_key(move |event| gallery_key(event, zoom, zoomed, set_zoom, view, step, rtl));
-        (overlay(node_ref(), Placement::Center, frame)
+        overlay(node_ref(), Placement::Center, frame)
             .viewport_margin(0.0)
             .with_node(move |node| node.part(behavior.content()))
-            .name(label),)
+            .name(label)
     })
     .into_view()
 }

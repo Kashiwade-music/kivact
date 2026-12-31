@@ -299,3 +299,117 @@ fn a_touch_swipe_turns_the_month_within_the_bounds_without_selecting_the_contact
     );
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
+
+#[test]
+fn a_calendar_of_several_days_adds_and_removes_each_day() {
+    let (screen, value) = mount(|| {
+        let value = signal(vec![day(14)]);
+        (
+            value,
+            ui::calendar(value).default_month(CalendarMonth::new(2026, 10)),
+        )
+    });
+    screen.get_by_role(Role::GridCell, "2026-10-12").click();
+    assert_eq!(value.with_untracked(Vec::len), 2);
+    screen.get_by_role(Role::GridCell, "2026-10-14").click();
+    assert_eq!(value.get_untracked(), [day(12)]);
+    assert!(
+        !screen
+            .get_by_role(Role::GridCell, "2026-10-14")
+            .is_selected()
+    );
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn a_calendar_stops_at_the_months_of_its_bounds_and_can_number_the_weeks() {
+    let (screen, numbered) = mount(|| {
+        let numbered = signal(false);
+        (
+            numbered,
+            ui::calendar(signal(None::<CalendarDate>))
+                .default_month(CalendarMonth::new(2026, 10))
+                .week_start(kivact::i18n::Weekday::Monday)
+                .show_week_numbers(numbered)
+                .min(Some(day(5)))
+                .max(Some(CalendarDate::new(2026, 11, 20))),
+        )
+    });
+    let previous = screen.get_by_role(Role::Button, "Previous month");
+    let next = screen.get_by_role(Role::Button, "Next month");
+    assert!(previous.is_disabled() && !next.is_disabled());
+    next.focus();
+    next.press_key(Key::Enter);
+    screen.run_until_idle();
+    assert!(!previous.is_disabled() && next.is_disabled());
+    previous.focus();
+    previous.press_key(Key::Enter);
+    screen.run_until_idle();
+    assert!(
+        previous.is_disabled(),
+        "the same button turned the month back"
+    );
+    next.click();
+    screen.run_until_idle();
+    // The week of Monday 2 November 2026 is ISO week 45.
+    assert!(screen.query_by_text("45").is_none());
+    numbered.set(true);
+    screen.run_until_idle();
+    screen.get_by_text("45");
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn a_time_input_without_a_picker_is_only_a_text_field() {
+    let (screen, ()) = mount(|| {
+        let time = signal(None::<TimeOfDay>);
+        ((), ui::time_input(time).label("Meeting").picker(false))
+    });
+    screen.get_by_role(Role::TextBox, "Meeting");
+    assert!(screen.query_by_role(Role::Button, "Choose time").is_none());
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn the_note_under_a_day_is_shown_and_describes_the_day() {
+    let (screen, ()) = mount(|| {
+        let calendar = ui::calendar(signal(None::<CalendarDate>))
+            .default_month(CalendarMonth::new(2026, 10))
+            .day_note(|date: CalendarDate| (date == day(14)).then(|| "$120".to_owned()));
+        ((), calendar)
+    });
+    assert!(screen.query_by_text("$120").is_some());
+    let description = |name: &str| screen.get_by_role(Role::GridCell, name).description();
+    assert_eq!(description("2026-10-14"), "$120");
+    assert_eq!(description("2026-10-15"), "");
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn a_caption_can_offer_only_the_month_or_only_the_year() {
+    use kivact::ui::CalendarCaption::{Dropdown, DropdownMonths, DropdownYears};
+    for (caption, month, year) in [
+        (Dropdown, true, true),
+        (DropdownMonths, true, false),
+        (DropdownYears, false, true),
+    ] {
+        let (screen, shown) = mount(move || {
+            let shown = signal(CalendarMonth::new(2026, 10));
+            let calendar = ui::calendar(signal(None::<CalendarDate>))
+                .month(shown)
+                .today(day(14))
+                .caption(caption);
+            (shown, calendar)
+        });
+        let select = |name: &str| screen.query_by_role(Role::ComboBox, name);
+        assert_eq!(select("Month").is_some(), month, "{caption:?}");
+        assert_eq!(select("Year").is_some(), year, "{caption:?}");
+        assert_eq!(screen.query_by_text("October").is_some(), !month);
+        if let Some(months) = select("Month") {
+            months.click();
+            screen.get_by_role(Role::Option, "Mar").click();
+            assert_eq!(shown.get_untracked(), CalendarMonth::new(2026, 3));
+        }
+        assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+    }
+}

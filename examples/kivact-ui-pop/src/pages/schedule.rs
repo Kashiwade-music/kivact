@@ -167,7 +167,7 @@ fn agenda_panel(date: Signal<CalendarDate>) -> impl kivact::view::Element {
                                 kivact::interaction::use_toaster().push(
                                     kivact::interaction::Toast::new(title)
                                         .tone(super::common::tone_of(hue))
-                                        .body(subtitle),
+                                        .description(subtitle),
                                 );
                             })
                             .style(style().border_left(3, rgb(color)))

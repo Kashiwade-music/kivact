@@ -116,7 +116,7 @@ fn popped_windows(session: Session) -> impl IntoView {
             )
             .size(900, 600)
             .content(move || {
-                column((panel_view(panel, session),))
+                column(panel_view(panel, session))
                     .style(style().size(pct(100), pct(100)).min_height(0))
             })
         },

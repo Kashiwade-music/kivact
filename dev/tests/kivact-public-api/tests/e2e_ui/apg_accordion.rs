@@ -8,9 +8,13 @@ fn accordion_enter_and_space_toggle_panels_and_publish_expanded() {
     let (screen, ()) = mount(|| {
         (
             (),
-            kivact::ui::disclosure_group(signal(Vec::<u8>::new()))
-                .panel(1, "First", || button("Inside"))
-                .panel(2, "Second", || text("Second body")),
+            kivact::ui::disclosure_group(
+                [
+                    kivact::ui::DisclosureItem::new(1, "First", || button("Inside")),
+                    kivact::ui::DisclosureItem::new(2, "Second", || text("Second body")),
+                ],
+                signal(Vec::<u8>::new()),
+            ),
         )
     });
     let first = screen.get_by_role(Role::Button, "First");
@@ -38,9 +42,13 @@ fn accordion_tab_sequence_includes_headers_and_expanded_panel_controls() {
     let (screen, ()) = mount(|| {
         (
             (),
-            kivact::ui::disclosure_group(signal(Some(1)))
-                .panel(1, "First", || button("Inside"))
-                .panel(2, "Second", || text("Second body")),
+            kivact::ui::disclosure_group(
+                [
+                    kivact::ui::DisclosureItem::new(1, "First", || button("Inside")),
+                    kivact::ui::DisclosureItem::new(2, "Second", || text("Second body")),
+                ],
+                signal(Some(1)),
+            ),
         )
     });
     screen.get_by_role(Role::Button, "First").focus();
@@ -59,9 +67,7 @@ fn accordion_always_open_header_exposes_disabled_and_expanded() {
         let open = signal(false);
         (
             open,
-            kivact::ui::disclosure("Permanent", open)
-                .always_open(true)
-                .content(|| text("Permanent body")),
+            kivact::ui::disclosure("Permanent", open, || text("Permanent body")).always_open(true),
         )
     });
     let header = screen.get_by_role(Role::Button, "Permanent");

@@ -74,7 +74,7 @@ impl LayoutTree for Two {
     fn layout_props(&self, slot: usize) -> (Option<&LayoutProps>, bool) {
         (Some(&self.props[slot]), false)
     }
-    fn overlay_width_anchor(&self, _slot: usize) -> Option<NodeId> {
+    fn overlay_width_anchor(&self, _slot: usize) -> Option<(NodeId, f64)> {
         None
     }
     fn overlay_fit(&self, _slot: usize) -> Option<OverlayFit> {
@@ -243,7 +243,7 @@ impl LayoutTree for WithDetachedOverlay {
     fn layout_props(&self, slot: usize) -> (Option<&LayoutProps>, bool) {
         (Some(&self.0.props[slot.min(1)]), false)
     }
-    fn overlay_width_anchor(&self, _slot: usize) -> Option<NodeId> {
+    fn overlay_width_anchor(&self, _slot: usize) -> Option<(NodeId, f64)> {
         None
     }
     fn overlay_fit(&self, _slot: usize) -> Option<OverlayFit> {

@@ -64,7 +64,7 @@ pub(super) fn effects_panel() -> Node {
         ui::TreeItem::new(9, None, "Generate", "folder"),
         ui::TreeItem::new(10, None, "Keying", "folder"),
     ]);
-    col((kivact::ui::tabs(
+    col(kivact::ui::tabs(
         "Effects panel",
         keyed_options([
             ("effects", "Effects & Presets"),
@@ -110,7 +110,7 @@ pub(super) fn effects_panel() -> Node {
                 kivact::ui::button("Right").variant(kivact::ui::ButtonVariant::Secondary),
             ))
         }
-    }),))
+    }))
     .style(style().min_height(300).gap(8))
 }
 pub(super) fn layer_property(
@@ -281,14 +281,20 @@ pub(super) fn dock_panel(
         "text" => kivact::ui::split(
             editor_sizes,
             (
-                kivact::ui::text_area(document)
-                    .label("Document source")
-                    .style(style().width(pct(100)).height(pct(100))),
-                ui::panel("Console", console_view(output, command)).style(style().height(pct(100))),
+                kivact::ui::split_pane(
+                    kivact::ui::text_area(document)
+                        .label("Document source")
+                        .style(style().width(pct(100)).height(pct(100))),
+                )
+                .min_size(0.15),
+                kivact::ui::split_pane(
+                    ui::panel("Console", console_view(output, command))
+                        .style(style().height(pct(100))),
+                )
+                .min_size(0.15),
             ),
         )
         .orientation(Orientation::Vertical)
-        .min_size(0.15)
         .into_view(),
         "console" => dock_console(output, command).into_view(),
         "image" => scroll(super::editors::scene().style(style().height(230))).into_view(),

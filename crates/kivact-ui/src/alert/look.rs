@@ -75,6 +75,8 @@ pub struct AlertState {
     pub content: Option<Expansion>,
     pub dismissible: bool,
     pub has_icon: bool,
+    /// Whether there is a title: an alert with an empty title has only its description.
+    pub has_title: bool,
     pub has_actions: bool,
     pub has_description: bool,
 }

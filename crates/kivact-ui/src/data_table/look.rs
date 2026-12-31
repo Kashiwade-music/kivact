@@ -97,6 +97,28 @@ pub(crate) fn frame(t: &Theme, _: &Look<PartState>) -> Style {
         .overflow(Overflow::Hidden)
 }
 
+/// The scrolled box around the header and the rows; the frame draws its edge.
+pub(crate) fn grid(_: &Theme, _: &Look<PartState>) -> Style {
+    style().flex_shrink(0)
+}
+
+/// The header row; its cells draw their own edges.
+pub(crate) fn head(_: &Theme, _: &Look<PartState>) -> Style {
+    style().flex_direction(FlexDirection::Row)
+}
+
+/// The column of the rows.
+pub(crate) fn body(_: &Theme, _: &Look<PartState>) -> Style {
+    style().flex_direction(FlexDirection::Column)
+}
+
+/// The place of the rows when there are none.
+pub(crate) fn empty(_: &Theme, _: &Look<PartState>) -> Style {
+    style()
+        .padding(24)
+        .color(kivact_core::style::color::TEXT_MUTED)
+}
+
 /// The row above the grid.
 pub(crate) fn toolbar(t: &Theme, _: &Look<PartState>) -> Style {
     style()
@@ -260,7 +282,7 @@ pub struct DataTableRowState {
 pub struct DataTableCellState {
     /// The actual state of the cell's attached table part.
     pub interaction: kivact_interaction::TableCellState,
-    /// Whether the column is [`numeric`](super::DataColumn::numeric).
+    /// Whether the column is [`numeric`](crate::DataColumn::numeric).
     pub numeric: bool,
 }
 
@@ -317,6 +339,14 @@ recipe_table! {
     DataTableTheme {
         /// The frame around the toolbar, the grid and the footer.
         frame(frame_recipe): PartState = frame,
+        /// The scrolled box around the header row and the rows.
+        grid(grid_recipe): PartState = grid,
+        /// The row of the column headers.
+        head(head_recipe): PartState = head,
+        /// The column of the rows.
+        body(body_recipe): PartState = body,
+        /// The message or view shown when there are no rows.
+        empty(empty_recipe): PartState = empty,
         /// The row above the grid, holding the filter field or the
         /// toolbar slot.
         toolbar(toolbar_recipe): PartState = toolbar,

@@ -8,7 +8,9 @@ use crate::recipe_parts::{ring, tween};
 use crate::space as s;
 use crate::type_scale as t;
 use crate::variants::PaginationSize;
-use kivact::style::{Align, Color, FlexDirection, Justify, Style, Theme, auto, pct, style};
+use kivact::style::{
+    Align, Color, FlexDirection, Justify, Position, Style, Theme, Visibility, auto, pct, style,
+};
 use kivact::ui::theme::{Look, PaginationItemState, PaginationSummary, PaginationTheme};
 use kivact::ui::{ControlSize, PageItem, PaginationMode};
 use kivact::view::{ReadingDirection, use_direction};
@@ -113,6 +115,18 @@ fn item(_theme: &Theme, s: &Look<PaginationItemState>, _base: Style) -> Style {
     arrow(base, s.item, c::TEXT_PRIMARY)
 }
 
+/// The standard arrow icons are not shown: an arrow item paints its own chevron, and an ellipsis shows three dots
+/// of its size.
+fn standard_icon(_theme: &Theme, s: &Look<PaginationItemState>, _base: Style) -> Style {
+    let look = style().size(16, 16);
+    if s.item == PageItem::Ellipsis {
+        look
+    } else {
+        look.position(Position::Absolute)
+            .visibility(Visibility::Hidden)
+    }
+}
+
 /// An arrow item: a chevron pointing back or forward in the reading direction, doubled for the ends.
 fn arrow(base: Style, item: PageItem, color: Color) -> Style {
     let leading = matches!(item, PageItem::First | PageItem::Previous);
@@ -179,6 +193,7 @@ pub(crate) fn install(theme: Theme) -> Theme {
             .sizes(sizes)
             .input(input)
             .item(item)
+            .arrow(standard_icon)
             .ellipsis(ellipsis)
             .summary(summary),
     )

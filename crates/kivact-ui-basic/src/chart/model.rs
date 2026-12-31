@@ -1,31 +1,47 @@
-//! Role: The public chart data types and the frame the kinds paint and hit-test.
+//! Role: The public chart data types, and the values one paint or hit test reads.
 
 use crate::color::{CHART_1, CHART_2, CHART_3, CHART_4, CHART_5};
 use kivact::Prop;
-use kivact::style::Color;
+use kivact::geometry::{Edges, Point};
+use kivact::style::{Color, Icon, Paint, linear_gradient, pct};
 
-/// One data series of a chart: a key, the name shown in the legend and tooltip, and a color.
+/// One data series of a chart: the name shown in the legend and the tooltip, and how it is drawn.
 ///
 /// Without a color, series `i` uses chart color `i % 5` (`--chart-1` to
-/// `--chart-5`) of the theme, so a live theme switch recolors it.
+/// `--chart-5`) of the theme, so a live theme switch recolors it. A color of
+/// its own for each theme is a color variable: declare a `ThemeVar<Color>`,
+/// set it in both themes, and give `Color::var(&MY_COLOR_VAR)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartSeries {
-    /// An identifier for the series, such as `"desktop"`.
-    pub key: String,
-    /// The text shown in the legend and the tooltip.
-    pub label: String,
-    /// An explicit color; `None` takes the theme's chart color.
-    pub color: Option<Color>,
+    pub(super) label: String,
+    pub(super) color: Option<Color>,
+    pub(super) fill_opacity: Option<f64>,
+    pub(super) fade_to: Option<f64>,
+    pub(super) icon: Option<Icon>,
 }
 
 impl ChartSeries {
-    /// A series with the theme's chart color.
-    pub fn new(key: impl Into<String>, label: impl Into<String>) -> Self {
+    /// A series named `label` in the theme's chart color.
+    pub fn new(label: impl Into<String>) -> Self {
         Self {
-            key: key.into(),
             label: label.into(),
             color: None,
+            fill_opacity: None,
+            fade_to: None,
+            icon: None,
         }
+    }
+
+    /// The name of the series, as the legend and the tooltip show it.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// Show `icon` for the series in the legend and the tooltip, in place of
+    /// the mark in its color: `ChartSeries::new("Running").icon("activity")`.
+    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
+        self.icon = Some(icon.into());
+        self
     }
 
     /// Draw the series in `color` instead of the theme's chart color.
@@ -33,35 +49,32 @@ impl ChartSeries {
         self.color = Some(color);
         self
     }
-}
 
-/// The series of a chart (chart.tsx `ChartConfig`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ChartConfig {
-    /// The series in drawing order; [`ChartRow::values`] holds one value per series.
-    pub series: Vec<ChartSeries>,
-}
+    /// How opaque the surface of an area (0.4 when not set) or of a radar
+    /// polygon (0.6) is, from 0 to 1.
+    pub fn fill_opacity(mut self, opacity: f64) -> Self {
+        self.fill_opacity = Some(opacity);
+        self
+    }
 
-impl ChartConfig {
-    /// A configuration of `series`.
-    pub fn new(series: impl IntoIterator<Item = ChartSeries>) -> Self {
-        Self {
-            series: series.into_iter().collect(),
-        }
+    /// Fade the surface of an area from `fill_opacity` at its top to
+    /// `opacity` at its bottom.
+    pub fn fade_to(mut self, opacity: f64) -> Self {
+        self.fade_to = Some(opacity);
+        self
     }
 }
 
 /// One category of a chart: its label and one value for each series.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChartRow {
-    /// The category: the x axis label and the tooltip title.
-    pub label: String,
-    /// The value of each series, in the order of [`ChartConfig::series`]; missing values are 0.
-    pub values: Vec<f64>,
+    pub(super) label: String,
+    pub(super) values: Vec<f64>,
 }
 
 impl ChartRow {
-    /// A row labelled `label` with `values`.
+    /// A row named `label` with one value per series, in the order of the
+    /// series. A missing value counts as 0.
     pub fn new(label: impl Into<String>, values: impl IntoIterator<Item = f64>) -> Self {
         Self {
             label: label.into(),
@@ -70,53 +83,100 @@ impl ChartRow {
     }
 }
 
-/// How a [`Chart`](crate::Chart) draws its data.
+/// How a [`chart`](crate::chart()) draws its data.
 ///
-/// Bar, stacked bar, line and area charts draw one mark per series for each
-/// row. Pie, donut and radial charts draw one slice or ring per series, sized
-/// by the sum of its values over all rows. A radar chart draws one polygon
-/// per series with one axis per row.
+/// Bar, line and area charts draw one mark per series for each row. Pie and
+/// radial charts draw one slice or ring per series, sized by the sum of its
+/// values over all rows. A radar chart draws one polygon per series with one
+/// axis per row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum ChartKind {
-    /// Bars side by side for each row.
+    /// Bars side by side for each row, or on top of each other when `stacked`.
     #[default]
     Bar,
-    /// Bars stacked on top of each other for each row.
-    StackedBar,
     /// A line through the rows for each series.
     Line,
-    /// A line with a translucent fill down to zero for each series.
+    /// A line with a translucent surface under it for each series.
     Area,
-    /// Slices of a disc.
+    /// Slices of a disc, or of a ring with an `inner_radius`.
     Pie,
-    /// Slices of a ring with the total in the middle.
-    Donut,
     /// Polygons over a web with one axis per row.
     Radar,
-    /// Concentric arcs, the largest series sweeping 270 degrees.
+    /// Concentric arcs; the largest series fills the whole angle.
     Radial,
+}
+
+/// How the line of a line or area chart runs between its points.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
+pub enum ChartCurve {
+    /// Straight from point to point.
+    #[default]
+    Linear,
+    /// A smooth curve that never goes above or below its points.
+    Monotone,
+    /// The smoothest curve, which may swing beyond its points.
+    Natural,
+    /// Level steps that change halfway between two points.
+    Step,
+}
+
+/// Where the legend of a chart stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
+pub enum ChartLegend {
+    /// There is no legend.
+    #[default]
+    Hidden,
+    /// Over the plot.
+    Top,
+    /// Under the plot.
+    Bottom,
+}
+
+/// The mark in front of a series in the tooltip; a series with an icon shows
+/// that instead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
+pub enum ChartIndicator {
+    /// A small square.
+    #[default]
+    Dot,
+    /// A vertical bar as high as the row.
+    Line,
+    /// A dashed vertical line.
+    Dashed,
+    /// No mark.
+    None,
 }
 
 /// The data and options of one paint or hit test.
 pub(super) struct Frame<'a> {
-    pub(super) config: &'a ChartConfig,
+    pub(super) series: &'a [ChartSeries],
     pub(super) rows: &'a [ChartRow],
     pub(super) kind: ChartKind,
+    pub(super) stacked: bool,
     pub(super) horizontal: bool,
+    pub(super) curve: ChartCurve,
+    pub(super) dots: bool,
+    pub(super) bar_radius: f64,
     pub(super) grid: bool,
-    pub(super) axis: bool,
-    /// The caption under the total in the middle of a donut.
-    pub(super) total_label: &'a str,
-    /// Writes a value as text: axis ticks, the donut total and the tooltip.
+    pub(super) category_axis: bool,
+    pub(super) label_gap: f64,
+    pub(super) value_axis: bool,
+    pub(super) cursor: bool,
+    pub(super) margin: Edges<f64>,
+    pub(super) inner_radius: Option<f64>,
+    pub(super) outer_radius: Option<f64>,
+    pub(super) start_angle: f64,
+    pub(super) end_angle: f64,
+    pub(super) track_width: Option<f64>,
+    /// How much of the entrance has played: 0 to 1.
+    pub(super) reveal: f64,
+    /// Writes a value of the value axis.
     pub(super) format: &'a dyn Fn(f64) -> String,
+    /// Writes a category of the category axis.
+    pub(super) category_format: &'a dyn Fn(&str) -> String,
 }
 
 impl Frame<'_> {
-    /// `value` as text, through the chart's value format.
-    pub(super) fn format(&self, value: f64) -> String {
-        (self.format)(value)
-    }
-
     /// The value of series `series` in `row`, 0 when missing or not finite.
     pub(super) fn value(&self, row: usize, series: usize) -> f64 {
         self.rows
@@ -127,40 +187,82 @@ impl Frame<'_> {
             .unwrap_or(0.0)
     }
 
-    /// The sum of series `series` over all rows (a slice, ring or legend total).
-    pub(super) fn total(&self, series: usize) -> f64 {
-        (0..self.rows.len())
-            .map(|row| self.value(row, series))
-            .sum()
+    /// The sum of each series over all rows, never negative: the sizes of the
+    /// slices or rings.
+    pub(super) fn totals(&self) -> Vec<f64> {
+        (0..self.series.len())
+            .map(|series| {
+                let sum: f64 = (0..self.rows.len())
+                    .map(|row| self.value(row, series))
+                    .sum();
+                sum.max(0.0)
+            })
+            .collect()
+    }
+
+    /// The category labels as the axis shows them.
+    pub(super) fn categories(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .map(|row| (self.category_format)(&row.label))
+            .collect()
+    }
+
+    /// The color of series `index`.
+    pub(super) fn color(&self, index: usize) -> Color {
+        series_color(self.series, index)
+    }
+
+    /// The surface color of series `index`, `opacity` opaque unless it says otherwise.
+    pub(super) fn fill(&self, index: usize, opacity: f64) -> Color {
+        let own = self.series.get(index).and_then(|s| s.fill_opacity);
+        self.color(index).with_alpha(own.unwrap_or(opacity))
+    }
+
+    /// The paint of the area of series `index`: its surface color, or a
+    /// gradient when it fades.
+    pub(super) fn area(&self, index: usize) -> Paint {
+        let top = self.fill(index, 0.4);
+        match self.series.get(index).and_then(|s| s.fade_to) {
+            Some(opacity) => linear_gradient(180)
+                .stop(top, pct(5))
+                .stop(self.color(index).with_alpha(opacity), pct(95))
+                .into(),
+            None => top.into(),
+        }
+    }
+
+    /// The tooltip of row `index`: the value of every series.
+    pub(super) fn row_hit(&self, index: usize) -> Hit {
+        Hit {
+            index,
+            title: self.rows.get(index).map(|row| row.label.clone()),
+            values: (0..self.series.len())
+                .map(|series| (series, self.value(index, series)))
+                .collect(),
+        }
     }
 }
 
 /// The color of series `index`: its own or chart color `index % 5`.
-pub(super) fn series_color(config: &ChartConfig, index: usize) -> Color {
+pub(super) fn series_color(series: &[ChartSeries], index: usize) -> Color {
     const CHARTS: [Color; 5] = [CHART_1, CHART_2, CHART_3, CHART_4, CHART_5];
-    config
-        .series
+    series
         .get(index)
         .and_then(|series| series.color)
         .unwrap_or(CHARTS[index % CHARTS.len()])
 }
 
-/// One tooltip row: a series and its value.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct HitRow {
-    pub(super) series: usize,
-    pub(super) label: String,
-    pub(super) value: f64,
-}
-
-/// What the pointer is over: the tooltip's content. Where the pointer is
-/// is kept apart, so a move within the same row changes neither the
-/// picture nor the card's content.
+/// What the pointer or the arrow keys chose: the tooltip's content.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Hit {
-    /// The row, slice or ring under the pointer; marks drawn for it are emphasized.
+    /// The row, slice or ring; its marks are emphasized.
     pub(super) index: usize,
-    /// The tooltip title (the row label); none for slices and rings.
+    /// The tooltip title (the row's label); none for slices and rings.
     pub(super) title: Option<String>,
-    pub(super) rows: Vec<HitRow>,
+    /// The series and their values.
+    pub(super) values: Vec<(usize, f64)>,
 }
+
+/// A hit and the point of the plot its tooltip stands beside.
+pub(super) type Target = (Hit, Point);

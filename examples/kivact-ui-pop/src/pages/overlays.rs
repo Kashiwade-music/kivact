@@ -66,7 +66,7 @@ fn overlays_demo() -> impl IntoView {
                             MenuEntry::item("archive", "Archive"),
                             MenuEntry::item("delete", "Delete"),
                         ]).on_activate(|_: &'static str| {}),
-                    kivact::ui::dialog("What is a halo?", popover_open).mode(kivact::ui::DialogKind::Popover).content(move || {
+                    kivact::ui::dialog("What is a halo?", popover_open).kind(kivact::ui::DialogKind::Popover).content(move || {
                             column((
                             super::feedback::halo_loader(),
                             muted("The ring above a character's head. This UI uses it as a decorative motif for avatars and loaders."),
@@ -84,9 +84,9 @@ fn overlays_demo() -> impl IntoView {
             third(card(
                 "Tooltips",
                 wrap((
-                    kivact::ui::tooltip("Shown above", kivact::ui::button("Above").variant(kivact::ui::ButtonVariant::Secondary)).align(kivact::view::OverlayAlign::Center).offset(6.0).placement(Placement::Above),
-                    kivact::ui::tooltip("Shown below", kivact::ui::button("Below").variant(kivact::ui::ButtonVariant::Secondary)).align(kivact::view::OverlayAlign::Center).offset(6.0).placement(Placement::Below),
-                    kivact::ui::tooltip("Shown on the right", kivact::ui::button("Right").variant(kivact::ui::ButtonVariant::Secondary)).align(kivact::view::OverlayAlign::Center).offset(6.0).placement(Placement::End),
+                    kivact::ui::tooltip("Shown above", kivact::ui::button("Above").variant(kivact::ui::ButtonVariant::Secondary)).placement(Placement::Above.offset(6.0)),
+                    kivact::ui::tooltip("Shown below", kivact::ui::button("Below").variant(kivact::ui::ButtonVariant::Secondary)).placement(Placement::Below.offset(6.0)),
+                    kivact::ui::tooltip("Shown on the right", kivact::ui::button("Right").variant(kivact::ui::ButtonVariant::Secondary)).placement(Placement::End.offset(6.0)),
                     muted("Save · Ctrl S").style(style().font_size(12)),
                 )),
             )),
@@ -286,27 +286,25 @@ fn overlay_palette(
     command: Signal<bool>,
     notify: kivact::state::Callback<(ui::Hue, String, String)>,
 ) -> impl IntoView {
-    kivact::ui::command_palette(
-        vec![
-            Command::new("create", "Create a new request")
-                .with_group("Actions")
-                .with_hint("Dialog")
-                .with_icon("plus"),
-            Command::new("start", "Start the mission")
-                .with_group("Actions")
-                .with_hint("Confirm")
-                .with_icon("sword"),
-            Command::new("profile", "Show the student profile")
-                .with_group("Actions")
-                .with_hint("Drawer")
-                .with_icon("user"),
-            Command::new("reward", "Claim the reward")
-                .with_group("Actions")
-                .with_hint("Toast")
-                .with_icon("gift"),
-        ],
-        command,
-    )
+    kivact::ui::command_palette(vec![
+        Command::new("create", "Create a new request")
+            .with_group("Actions")
+            .with_hint("Dialog")
+            .with_icon("plus"),
+        Command::new("start", "Start the mission")
+            .with_group("Actions")
+            .with_hint("Confirm")
+            .with_icon("sword"),
+        Command::new("profile", "Show the student profile")
+            .with_group("Actions")
+            .with_hint("Drawer")
+            .with_icon("user"),
+        Command::new("reward", "Claim the reward")
+            .with_group("Actions")
+            .with_hint("Toast")
+            .with_icon("gift"),
+    ])
+    .open(command)
     .on_activate(move |id: &'static str| match id {
         "create" => form.set(true),
         "start" => confirm.set(true),

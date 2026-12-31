@@ -1,6 +1,6 @@
-"""Generate the catalog's sample pictures (avatar.png, landscape.png).
+"""Generate the catalog's sample pictures (avatar.png, landscape.png, tone-*.png).
 
-Both pictures are drawn from scratch by this script, so they carry no third-party
+The pictures are drawn from scratch by this script, so they carry no third-party
 license. Run `python generate.py` in this directory to rewrite them.
 """
 
@@ -61,5 +61,14 @@ def landscape(x, y, width=640, height=360):
     return color
 
 
+def tone(start, end, size=64):
+    """A gray square that goes from `start` at its top left to `end` at its bottom right."""
+    return lambda x, y: (round(start + (end - start) * (x + y) / (2 * (size - 1))),) * 3
+
+
 write_png("avatar.png", 128, 128, avatar)
 write_png("landscape.png", 640, 360, landscape)
+write_png("tone-mid.png", 64, 64, tone(123, 69))
+write_png("tone-wide.png", 64, 64, tone(62, 172))
+write_png("tone-dark.png", 64, 64, tone(36, 58))
+write_png("tone-light.png", 64, 64, tone(212, 197))

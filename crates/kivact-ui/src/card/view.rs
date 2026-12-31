@@ -12,6 +12,14 @@ use kivact_macros::component;
 
 /// A surface containing optional header, media, content and footer regions.
 ///
+/// `children` is the content. `media(..)` is drawn first and touches the
+/// edges; `header(..)` stands above the content, over a rule with
+/// `header_divider(true)`, and `footer(..)` below it.
+///
+/// The theme decides the padding and the gaps; `gap(..)` sets both for
+/// this card, in logical px. `flush(true)` takes the padding away from the content, for a
+/// list or a scrolled text that runs from edge to edge.
+///
 /// `selected` makes the card a checkbox backed by the binding. A card with an
 /// `on_press` handler is a button.
 #[component]
@@ -20,6 +28,9 @@ pub fn card(
     header: Option<View>,
     media: Option<View>,
     footer: Option<View>,
+    gap: Option<Value<f64>>,
+    #[prop(default = false)] flush: Value<bool>,
+    #[prop(default = false)] header_divider: Value<bool>,
     selected: Option<Signal<bool>>,
     #[caller] caller: Caller,
 ) -> impl Element {
@@ -47,6 +58,9 @@ pub fn card(
         disabled: disabled.get(),
         has_media,
         has_footer,
+        gap: gap.map(|gap| gap.get()),
+        flush: flush.get(),
+        header_divider: header_divider.get(),
     };
     let variants = &variants;
     let header = header.map(|view| {

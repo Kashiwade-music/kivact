@@ -239,11 +239,12 @@ fn a_soft_wrapping_text_area_grows_to_its_visual_row_limit() {
         let value = signal("alpha".to_owned());
         (
             value,
-            column((ui::text_area(value)
-                .label("Notes")
-                .wrap(true)
-                .rows(1..=3)
-                .style(style().width(104).font_size(16)),)),
+            column(
+                ui::text_area(value)
+                    .label("Notes")
+                    .rows(1..=3)
+                    .style(style().width(104).font_size(16)),
+            ),
         )
     });
     let field = screen.get_by_role(Role::TextBox, "Notes");

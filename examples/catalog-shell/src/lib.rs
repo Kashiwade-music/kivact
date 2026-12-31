@@ -14,5 +14,6 @@ mod page;
 mod shell;
 
 pub use fonts::FONTS;
-pub use model::{Example, Page, PreviewAlign};
+pub use model::{BLEED_HEIGHT, Example, Page, PreviewAlign};
+pub use page::demo;
 pub use shell::{CatalogTheme, catalog, open_page};

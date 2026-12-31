@@ -6,6 +6,10 @@ use crate::policy::scalar_mapping::ScalarMapping;
 use kivact_core::geometry::{Point, Rect};
 use kivact_core::state::{Signal, Value};
 use kivact_core::view::NodeRef;
+use std::rc::Rc;
+
+/// The values of all thumbs of one control at one moment, in thumb order.
+pub(crate) type ThumbValues = Rc<[f64]>;
 
 // xtask-allow(state): independent: binding is the thumb's value, written by set and set_position; bounds is the neighbor thumbs' values of a range slider, fixed when the target is made
 /// One thumb as the pointer moves it: its writer, range, mapping and element.
@@ -71,22 +75,22 @@ pub(crate) enum Grip {
     Track,
     /// The thumb with this index.
     Thumb(usize),
-    /// A range's body ([`RangeScalarApi::body`]): the span between the two
-    /// thumbs, which moves both.
+    /// A range's body ([`RangeScalarApi::body`]): the span between the outer
+    /// thumbs, which moves all of them.
     ///
     /// [`RangeScalarApi::body`]: crate::RangeScalarApi::body
     Body,
 }
 
 /// What the active drag holds, from its start to its end.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Grab {
     /// Thumb `index`; `offset` is the pointer's distance from its center
     /// along the axis (0 from the track).
     Thumb { index: usize, offset: f64 },
-    /// A range's body: the pointer along the axis at the press, and both
-    /// thumbs' values then.
-    Body { from: f64, ends: [f64; 2] },
+    /// A range's body: the pointer along the axis at the press, and every
+    /// thumb's value then.
+    Body { from: f64, values: ThumbValues },
 }
 
 /// The thumb whose value lies nearest to `pointer` (a fraction of the

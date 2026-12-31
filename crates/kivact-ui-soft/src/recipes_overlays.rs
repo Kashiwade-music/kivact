@@ -5,15 +5,14 @@ use crate::radius as r;
 use crate::recipe_parts::{anchored, body_text, shadowed};
 use crate::shadows;
 use crate::space as s;
-use kivact::interaction::PopupState;
 use kivact::style::{FlexDirection, Style, Theme, ThemeMode, pct, style};
-use kivact::ui::theme::{HoverCardSurfaceState, HoverCardTheme, Look, TooltipTheme};
+use kivact::ui::theme::{HoverCardSurfaceState, HoverCardTheme, Look, TooltipState, TooltipTheme};
 use kivact::view::Placement;
 
 const TOOLTIP_CONTENT_MAX_WIDTH: f64 = 300.0;
 
 /// The tooltip: a small inverted surface that rises from its trigger.
-fn tooltip(theme: &Theme, _look: &Look<PopupState>, _base: Style) -> Style {
+fn tooltip(theme: &Theme, _look: &Look<TooltipState>, _base: Style) -> Style {
     let gap = theme.get(&s::SPACE_S2_VAR);
     let base = body_text(style())
         .color(c::BG_SURFACE)
@@ -35,7 +34,7 @@ fn hover_card(theme: &Theme, look: &Look<HoverCardSurfaceState>, _base: Style) -
         .max_width(pct(100) - 32.0)
         .padding(s::SPACE_S3);
     let gap = theme.get(&s::SPACE_S2_VAR);
-    let (x, y) = match look.placement {
+    let (x, y) = match look.side {
         Placement::Above => (0.0, gap),
         Placement::Below => (0.0, -gap),
         Placement::Start => (gap, 0.0),

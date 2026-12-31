@@ -13,7 +13,7 @@
 //! gone) is reported by the action button's press handler. The caller mounts
 //! the polite and the assertive region from the start, renders each
 //! region's `visible(assertive)` ids with `item(id)` on each card, and reads
-//! the data with `toast(id)`. A region is a `Role::Group`, a warning or error
+//! the data with `content(id)`. A region is a `Role::Group`, a warning or error
 //! item a `Role::Alert` and any other a `Role::Status`, named by the title.
 //! The countdown is an owner-scoped machine timer that stops while the toast is really
 //! hovered or holds the focus and resumes with what is left; a toast with no
@@ -24,8 +24,6 @@
 //! component here. A kit keeps only the card, the placement and its
 //! defaults for the duration and `max_visible`, and does not implement the
 //! queue or the timers again.
-
-use std::time::Duration;
 
 use kivact_core::ErrorKind;
 use kivact_core::UiError;
@@ -61,7 +59,7 @@ impl Toast {
 
 /// The App-wide queue of notifications.
 ///
-/// [`toaster`] returns the App's toaster, which the first call makes
+/// [`use_toaster`](crate::use_toaster) returns the App's toaster, which the first call makes
 /// under the App's root owner and which lives as long as the App; an App that
 /// never calls it has none. The handle is `Copy` and can be used from setup,
 /// handlers, tasks and effects.
@@ -74,7 +72,7 @@ impl Toast {
 /// The caller draws the shown toasts and places them in the window: two
 /// [`region`](Self::region) parts (polite and assertive) that hold the rows
 /// of [`visible`](Self::visible), each row with the [`item`](Self::item) part,
-/// drawn from [`toast`](Self::toast). [`toasts`](Self::toasts) reads what is
+/// drawn from [`content`](Self::content). [`toasts`](Self::toasts) reads what is
 /// shown without rendering it.
 ///
 /// ```no_run
@@ -88,8 +86,9 @@ impl Toast {
 ///     let group = move |assertive: bool, live: LiveRegion| {
 ///         column(for_each(toaster.visible(assertive), |id| *id, move |item| {
 ///             let id = item.get();
-///             let title = toaster.toast(id).map(|toast| toast.title).unwrap_or_default();
-///             node().part(toaster.item(id)).child(text(title))
+///             let content = toaster.content(id);
+///             let title = text(move || content.with(|toast| toast.title.clone()));
+///             node().part(toaster.item(id)).child(title)
 ///         }))
 ///         .part(toaster.region(live))
 ///     };
@@ -109,9 +108,8 @@ impl Toast {
 /// ```
 #[derive(Clone, Copy)]
 pub struct ToasterApi {
-    /// Every toast not yet gone, shown or waiting, oldest first.
     column: MachineHandle<ColumnMachine>,
-    /// The first `limit` of `queue`.
+    /// The first `limit` of the column's queue.
     visible: Value<Entries>,
     next: Signal<Generation>,
 }
@@ -193,11 +191,21 @@ impl ToasterApi {
         let id = ToastId(self.next.get_untracked());
         self.column.send(ColumnEvent::Push(QueuedToast {
             id,
+            assertive: toast.tone.is_urgent(),
             toast,
             options,
             focus: FocusAttachment::Detached,
+            updates: 0,
         }));
         id
+    }
+
+    /// Give the toast `id`, shown or waiting, other content, and count its
+    /// time from the start: a [`Toast::loading`] that becomes the result, for
+    /// one. The toast keeps its place, and is announced as urgently as it was
+    /// pushed. Nothing happens once the toast is gone.
+    pub fn update(self, id: ToastId, toast: Toast) {
+        self.column.send(ColumnEvent::Update(id, toast));
     }
 
     /// Remove a toast, shown or waiting. If focus is inside it, request its
@@ -263,32 +271,19 @@ impl ToasterApi {
         on_cleanup(move || self.column.send(ColumnEvent::Hold(id, false)));
     }
 
-    /// The toast `id` if it is shown now.
-    fn is_open(self, id: ToastId) -> Option<Toast> {
-        self.visible.with_untracked(|visible| {
-            visible
-                .iter()
-                .find(|(shown, _)| *shown == id)
-                .map(|(_, toast)| toast.clone())
-        })
-    }
-
     fn track_toast(
         self,
         id: ToastId,
         within: Value<bool>,
-        duration: Option<Duration>,
+        content: Value<Toast>,
         engaged: Value<bool>,
     ) {
         let owner = Owner::current();
-        let left_ns = duration.map_or(0, |duration| {
-            duration.as_nanos().min(u128::from(u64::MAX)) as u64
-        });
         let state = machine(
-            TimerState::new(left_ns),
+            TimerState::new(content.with_untracked(time_ns)),
             move || TimerMachine {
                 now_ns: now_ns(),
-                timed: duration.is_some(),
+                timed: content.with_untracked(|toast| toast.duration.is_some()),
             },
             move |_, effect| match effect {
                 TimerEffect::Dismiss => {
@@ -311,6 +306,15 @@ impl ToasterApi {
                 engaged: engaged.get(),
             })
         });
+        let updates = memo(move || {
+            self.column
+                .state()
+                .with(|state| state.entry(id).map(|entry| entry.updates))
+        });
+        state.feed(updates, move |_| TimerEvent::Restart {
+            left_ns: content.with_untracked(time_ns),
+            engaged: engaged.get_untracked(),
+        });
     }
 }
 
@@ -318,30 +322,48 @@ impl ToasterApi {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToastState {
     pub input: PartState,
-    /// The toast's tone; [`Tone::Neutral`] once it is gone.
+    /// The toast's tone, also while it leaves.
     pub tone: Tone,
     /// The pointer is over the toast or the keyboard focus is in it, or a
     /// [`ToasterApi::hold_while`] is true, which stops its countdown.
     pub engaged: bool,
-    /// How many newer toasts are shown in the same live region: 0 for the
-    /// newest, which a stacked look draws in front of the others.
+    /// How many newer toasts are shown, in both regions: 0 for the newest,
+    /// which a stacked look draws in front of the others.
     pub depth: usize,
 }
 
 impl ToasterApi {
-    /// The toast `id` while it is shown, for drawing it.
-    pub fn toast(self, id: ToastId) -> Option<Toast> {
-        self.is_open(id)
+    /// The toast `id`, following every [`update`](Self::update), for drawing
+    /// it: the content stays while the toast leaves. An id that is gone gives
+    /// an empty toast. Setup only, in the toast's row.
+    #[track_caller]
+    pub fn content(self, id: ToastId) -> Value<Toast> {
+        memo(move || {
+            self.column.state().with(|state| {
+                state
+                    .entry(id)
+                    .map_or_else(|| Toast::new(""), |entry| entry.toast.clone())
+            })
+        })
     }
 
-    /// The ids of the toasts shown now whose tone is announced assertively
-    /// (`true`: [`Warning`](Tone::Warning) and [`Danger`](Tone::Danger))
-    /// or politely (`false`), oldest first, for the caller's `for_each` in
+    /// The ids of the toasts shown now that were pushed with a tone that is
+    /// announced assertively (`true`: [`Warning`](Tone::Warning) and
+    /// [`Danger`](Tone::Danger)) or politely (`false`), oldest first, for the caller's `for_each` in
     /// the matching [`region`](Self::region). Setup only.
     #[track_caller]
     pub fn visible(self, assertive: bool) -> Value<Vec<ToastId>> {
-        let shown = self.visible;
-        memo(move || shown.with(|shown| ids(shown, assertive)))
+        memo(move || {
+            self.column.state().with(|state| {
+                state
+                    .queue
+                    .iter()
+                    .take(state.limit)
+                    .filter(|entry| entry.assertive == assertive)
+                    .map(|entry| entry.id)
+                    .collect()
+            })
+        })
     }
 
     /// A live region for the toasts of one urgency: a `Role::Group` that
@@ -360,7 +382,7 @@ impl ToasterApi {
     }
 
     /// One shown toast: a `Role::Status` (polite) or `Role::Alert`
-    /// (assertive) named by its title.
+    /// (assertive) named by its title, or its description without one.
     ///
     /// Its time is counted with an owner-scoped machine timer, not by frames, from when it is
     /// mounted. It stops while the pointer is over the toast and while the
@@ -382,10 +404,11 @@ impl ToasterApi {
     }
 
     fn item_with_hold(self, id: ToastId, held: Option<Value<bool>>) -> Part<ToastState> {
-        let toast = self.is_open(id);
-        let tone = toast.as_ref().map_or(Tone::Neutral, |toast| toast.tone);
-        let duration = toast.as_ref().and_then(|toast| toast.duration);
-        let title = toast.map(|toast| toast.title).unwrap_or_default();
+        let content = self.content(id);
+        let is_urgent = self
+            .column
+            .state()
+            .with_untracked(|state| state.entry(id).is_some_and(|entry| entry.assertive));
         let target = kivact_core::view::node_ref();
         let hover = target.hovered();
         let focus = target.focus_within();
@@ -398,15 +421,16 @@ impl ToasterApi {
         let shown = self.visible;
         let depth = memo(move || {
             shown.with(|shown| {
-                let same = ids(shown, tone.is_urgent());
-                same.iter()
-                    .position(|other| *other == id)
-                    .map_or(0, |at| same.len() - 1 - at)
+                shown
+                    .iter()
+                    .rev()
+                    .position(|(other, _)| *other == id)
+                    .unwrap_or(0)
             })
         });
         let input = part(move |input| ToastState {
             input,
-            tone,
+            tone: content.with(|toast| toast.tone),
             engaged: engaged.get(),
             depth: depth.get(),
         });
@@ -415,12 +439,8 @@ impl ToasterApi {
             let attachment = host.part(input).node_ref(target);
             let anchor = target;
             attachment
-                .role(if tone.is_urgent() {
-                    Role::Alert
-                } else {
-                    Role::Status
-                })
-                .name(title)
+                .role(if is_urgent { Role::Alert } else { Role::Status })
+                .name(move || content.with(|toast| toast.name().to_owned()))
                 .on_key(move |event: KeyEvent| {
                     if event.key() == Key::Escape && event.modifiers() == Modifiers::default() {
                         self.dismiss_for(id, kivact_core::view::DismissReason::Escape);
@@ -430,19 +450,17 @@ impl ToasterApi {
                     }
                 })
                 .on_attach(move |_| {
-                    self.track_toast(id, anchor.focus_within(), duration, engaged);
+                    self.track_toast(id, anchor.focus_within(), content, engaged);
                 })
         })
     }
 }
 
-/// The ids among `shown` whose tone is (not) assertive.
-fn ids(shown: &[(ToastId, Toast)], assertive: bool) -> Vec<ToastId> {
-    shown
-        .iter()
-        .filter(|(_, toast)| toast.tone.is_urgent() == assertive)
-        .map(|(id, _)| *id)
-        .collect()
+/// How long `toast` stays, in nanoseconds; 0 for one that stays.
+fn time_ns(toast: &Toast) -> u64 {
+    toast.duration.map_or(0, |duration| {
+        duration.as_nanos().min(u128::from(u64::MAX)) as u64
+    })
 }
 
 fn now_ns() -> u64 {

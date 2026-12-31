@@ -321,7 +321,7 @@ pub fn top_nav_menu<I: IntoIterator<Item = NavHeadingMenuItem>>(
         let rows = items.iter().map(drawer_menu_item).collect::<Vec<_>>();
         let item = sidebar_menu_button(label)
             .sub(sidebar_menu(rows))
-            .sub_open(signal(true));
+            .open(signal(true));
         return node().child(item);
     }
     let align = try_use_context::<TopNavCx>().map_or(OverlayAlign::Start, |cx| cx.align);
@@ -467,7 +467,7 @@ impl IntoView for TopNavMegaMenu {
                 ));
                 let disclosure = sidebar_menu_button(label)
                     .sub(body)
-                    .sub_open(signal(true))
+                    .open(signal(true))
                     .with_node(move |node| node.absorb(root));
                 return node().child(disclosure).into_view();
             }

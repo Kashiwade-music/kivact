@@ -26,7 +26,7 @@ fn app() -> impl IntoView {
         button("Delete note").on_press(move || open.set(true)),
         text(move || if deleted.get() { "Deleted" } else { "Kept" }),
         dialog("Delete this note?", open)
-            .mode(DialogKind::AlertModal)
+            .kind(DialogKind::AlertModal)
             .dismiss(DismissOn { escape: true, outside: false })
             .description("This cannot be undone.")
             .content(|| text("The note and its attachments will be removed."))
@@ -81,21 +81,24 @@ What the dialog does for you:
   content, or the target of `.initial_focus(node_ref)`), Tab stays inside a
   modal, and when it closes focus returns to the control that opened it.
 - **Closing.** Escape and a press outside close it unless you change
-  `.dismiss(Dismiss { escape, outside })`. The header close button is on by
-  default; `.closable(false)` removes it. A modal blocks pointer and keyboard
+  `.dismiss(DismissOn { escape, outside })`. A `Modal` and a `Sheet` have
+  a close button in the corner; `.closable(false)` removes it. A modal blocks pointer and keyboard
   input to the rest of the screen.
 - **Accessibility.** The title is the dialog's accessible name and its visible
   heading; `.hide_title(true)` keeps the name but draws no heading, and
   `.description(..)` adds a description.
-- **Width.** `.width(480)` overrides the theme's width.
+- **Look.** `.style(..)`, `.variant(..)` and `.test_id(..)` go to the panel:
+  `.style(style().width(480))` overrides the theme's width.
 
 `DialogKind` chooses the style:
 
 | Kind | Looks like | Outside press |
 | --- | --- | --- |
 | `Modal` (default) | a centered dialog | closes |
-| `AlertModal` | a centered dialog that asks for an answer (`Role::AlertDialog`) | does not close unless `Dismiss` says so |
-| `Drawer(Edge::Right)` | a sheet fixed to an edge (`Left`, `Right`, `Top`, `Bottom`) | closes |
+| `AlertModal` | a centered dialog that asks for an answer (`Role::AlertDialog`) | does not close unless `DismissOn` says so |
+| `Sheet(Edge::Right)` | a panel fixed to an edge (`Left`, `Right`, `Top`, `Bottom`) | closes |
+| `Drawer(Edge::Bottom)` | a sheet that is swiped away, may rest at `.snap_points(..)` and stacks | closes |
+| `Popover` | a panel at its trigger; the page stays in use | closes |
 
 ### The content is rebuilt on every open
 
@@ -136,8 +139,9 @@ fn main() -> kivact::Result<()> {
 ### Open from a trigger, or as a popover
 
 `.attach(trigger)` makes the trigger open the dialog and returns the trigger and
-the dialog together. For a non-modal panel next to its trigger, use the popup
-behavior: `use_popup(open)` gives the trigger its Part, and `surface(placement,
+the dialog together. With `.kind(DialogKind::Popover)` it is a non-modal panel at
+the trigger, on the side `.placement(..)` says. For a panel with a look of its own,
+use the behavior alone: `use_popup(open)` gives the trigger its Part, and `surface(placement,
 content)` places the panel at the trigger. A second press on the trigger closes
 it again.
 
@@ -188,15 +192,13 @@ fn main() -> kivact::Result<()> {
 }
 ```
 
-Four setters on the tooltip, all optional, adjust where the hint goes and what
+Two setters on the tooltip, both optional, adjust where the hint goes and what
 it shows. They are set on the tooltip, not on the trigger:
 
 - `.placement(side)` sets the side of the trigger the hint shows on. The default
-  is `Placement::Above`.
-- `.align(align)` aligns the hint along the trigger's edge: `OverlayAlign::Start`,
-  `Center` or `End`. Without it, the overlay's default alignment applies.
-- `.offset(px)` sets the gap between the trigger and the hint in logical pixels.
-  The default is 4.
+  is `Placement::Above`. `side.align(align)` lines the hint up with the start or
+  the end of the trigger (`OverlayAlign::Start`, `End`) instead of its middle, and
+  `side.offset(px)` sets the gap between the two, 4 logical pixels by default.
 - `.content(factory)` shows rich content instead of the text. The factory runs
   on each opening, in a fresh owner, so the content starts clean every time.
 
@@ -207,9 +209,7 @@ use kivact::view::{OverlayAlign, Placement};
 fn app() -> impl IntoView {
     row((
         tooltip("Save the document (Ctrl+S)", button("Save"))
-            .placement(Placement::Below)
-            .align(OverlayAlign::End)
-            .offset(8.0),
+            .placement(Placement::Below.align(OverlayAlign::End).offset(8.0)),
         tooltip("Open another file", button("Open"))
             .content(|| text("Opens a file from disk")),
     ))
@@ -317,8 +317,9 @@ fn main() -> kivact::Result<()> {
 }
 ```
 
-`.placement(..)`, `.align(..)`, `.offset(px)` and `.at_least_anchor_width()`
-control where a menu opens.
+`.placement(..)` says where a menu opens, for example
+`Placement::Below.align(OverlayAlign::End).offset(8.0)`, and `.width(px)` fixes
+its width. Without them the theme decides.
 
 ## Show toasts
 
@@ -339,7 +340,7 @@ fn app() -> impl IntoView {
         button("Save").on_press(move || {
             toasts.push(
                 Toast::new("Saved")
-                    .body("Your changes were written to disk.")
+                    .description("Your changes were written to disk.")
                     .tone(Tone::Success),
             );
         }),
@@ -390,6 +391,8 @@ mod tests {
   icon and how it is announced: `Warning` and `Danger` are announced at once,
   the others politely.
 - `.action(label, f)` adds one button that runs `f` and dismisses the toast.
+- `Toast::loading(title)` is for work in progress: it shows a spinner and stays.
+  `toasts.update(id, toast)` gives a shown toast other content and starts its time again.
 - At most three toasts show at a time (`toasts.max_visible(n)`); the rest wait.
   `toasts.dismiss(id)` removes one early, where `id` is what `push` returned.
 - The theme places the region at the bottom right of the window. Mount one

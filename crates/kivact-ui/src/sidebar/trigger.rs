@@ -2,7 +2,7 @@
 
 use super::look::SidebarTheme;
 use super::look::themed;
-use super::state::{current, part_state};
+use super::state::{SidebarState, current};
 use crate::ButtonVariant;
 use crate::ControlSize;
 use kivact_core::i18n::message;
@@ -19,7 +19,7 @@ use kivact_macros::component;
 pub fn sidebar_trigger(on_press: Option<Callback<()>>) -> impl Element {
     let cx = current();
     let after = on_press;
-    let root = crate::button(message("ui.sidebar.toggle", "Toggle Sidebar"))
+    let root = crate::button(message("sidebar.toggle", "Toggle Sidebar"))
         .variant(ButtonVariant::Ghost)
         .hide_label(true)
         .icon(icon("panel-left"))
@@ -34,5 +34,6 @@ pub fn sidebar_trigger(on_press: Option<Callback<()>>) -> impl Element {
                 }
             })
         });
-    themed(root, |r: &SidebarTheme| r.trigger_recipe(), part_state(cx))
+    let state = cx.map_or_else(|| SidebarState::OPEN.constant(), |cx| cx.docked);
+    themed(root, |r: &SidebarTheme| r.trigger_recipe(), state)
 }

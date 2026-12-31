@@ -65,6 +65,10 @@ pub enum HourCycle {
 pub enum NameWidth {
     /// Narrow name, which may be ambiguous.
     Narrow,
+    /// The shortest name that is still clear in a calendar: `Su` for Sunday
+    /// where [`Short`](Self::Short) is `Sun`. Months have no such name and use
+    /// the abbreviated one.
+    Compact,
     /// Abbreviated name.
     Short,
     /// Full name.

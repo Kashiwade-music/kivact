@@ -86,7 +86,6 @@ pub(crate) fn a11y(state: State, add_track: Option<Callback<()>>, event: A11yEve
     let State {
         track_data,
         regions,
-        active_auto,
         selection,
         cycling,
         cycle,
@@ -102,9 +101,7 @@ pub(crate) fn a11y(state: State, add_track: Option<Callback<()>>, event: A11yEve
     match event.request {
         A11yRequest::Select => match target {
             Target::Item(id) => select(id, kivact::interaction::ListGesture::Replace),
-            Target::Automation(track, id) => {
-                active_auto.set(Some((track, id)));
-            }
+            Target::Automation(track, id) => state.select_point(track, id),
             _ => {}
         },
         A11yRequest::Activate => match target {

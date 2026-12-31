@@ -5,7 +5,6 @@ use crate::recipe::Look;
 use kivact_core::custom::PartState;
 use kivact_core::style::Shadow;
 use kivact_core::style::{Align, Color, FlexDirection, Style, Theme, style};
-use kivact_interaction::PopupState;
 /// The font size of a control.
 pub(crate) fn font_size(theme: &Theme, size: ControlSize) -> f64 {
     match size {
@@ -64,7 +63,8 @@ pub(crate) fn trigger(t: &Theme) -> Style {
         .background(kivact_core::style::color::SURFACE)
 }
 
-pub(crate) fn surface(t: &Theme, _: &Look<PopupState>) -> Style {
+/// A bordered floating surface for a list of rows.
+pub(crate) fn surface_style(t: &Theme) -> Style {
     style()
         .padding(4)
         .background(kivact_core::style::color::SURFACE)

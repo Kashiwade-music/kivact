@@ -348,7 +348,7 @@ pub struct TreeItemState {
 /// reads its level, position, expanded state and label as they change, but
 /// whether it is a parent is decided when it is built.
 ///
-/// Roving: the tree is one tab stop. The supplied [`Selection`] chooses
+/// Roving: the tree is one tab stop. The supplied `Selection` chooses
 /// single or multiple selection. Disabled nodes are shown, but the keys
 /// skip them and they cannot be selected.
 ///

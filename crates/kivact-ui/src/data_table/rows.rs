@@ -8,7 +8,7 @@ use crate::data_table::look::DataTableTheme;
 use crate::layer::with_recipe_style;
 use crate::theme::{DataTableCellState, DataTableCheckState, DataTableRowState};
 use crate::{DataColumn, checkbox};
-use kivact_core::custom::{NodeRefExt, Part};
+use kivact_core::custom::{NodeRefExt, Part, PartState};
 use kivact_core::style::linear_gradient;
 use kivact_core::view::Element;
 use kivact_core::view::IntoView;
@@ -18,7 +18,8 @@ use kivact_core::geometry::Rect;
 use kivact_core::i18n::message_with;
 use kivact_core::state::{Callback, Signal, Value, binding, memo};
 use kivact_core::style::{
-    Color, Cursor, FlexDirection, Justify, Position, Style, TransitionProp, pct, style, use_theme,
+    Align, Color, Cursor, FlexDirection, Justify, Position, Style, TransitionProp, pct, style,
+    use_theme,
 };
 use kivact_core::view::{
     ButtonPress, Handled, Key as KeyboardKey, MouseButton, NodeRef, PointerEvent, PointerPhase,
@@ -26,8 +27,8 @@ use kivact_core::view::{
 };
 use kivact_core::view::{Node, column, icon, node, row, text};
 use kivact_interaction::{
-    DataTableApi, ListGesture, ReorderDragApi, ReorderPlace, TableCellState, TableFocus,
-    TableRowState, use_disclosure, use_reorder_drag,
+    DataTableApi, HeaderSort, ListGesture, ReorderDragApi, ReorderPlace, TableCellState,
+    TableFocus, TableRowState, use_disclosure, use_reorder_drag,
 };
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -438,11 +439,36 @@ pub(super) fn header<R: kivact_core::state::PropValue, K: kivact_core::state::It
             root
         }
     });
-    row((status, index, check, disclosure, columns, actions))
-        .style(grid.direction())
-        .role(Role::Row)
-        .row_index(1)
-        .into_view()
+    let head = row((status, index, check, disclosure, columns, actions));
+    crate::layer::with_base_recipe_style(
+        head,
+        |r: &DataTableTheme| r.head_recipe(),
+        &grid.variants,
+        PartState::default,
+    )
+    .style(grid.direction())
+    .role(Role::Row)
+    .row_index(1)
+    .into_view()
+}
+
+/// The row of a header's title and what follows it, at the end of a numeric
+/// column.
+fn header_line(state: Value<kivact_interaction::TableHeaderState>, is_numeric: bool) -> Node {
+    row(()).style(move || {
+        // The mark of a column that does not sort takes no room.
+        let is_sortable = state.get().sorting != HeaderSort::Unsortable;
+        style()
+            .flex_grow(1)
+            .min_width(0)
+            .gap(if is_sortable { 4 } else { 0 })
+            .align_items(Align::Center)
+            .justify_content(if is_numeric {
+                Justify::End
+            } else {
+                Justify::Start
+            })
+    })
 }
 
 /// The header of column `index`: its title, the sort mark and, when the
@@ -496,25 +522,17 @@ fn head_cell<R: kivact_core::state::PropValue, K: kivact_core::state::ItemKey>(
     .style(grid.width(index, column.is_numeric()))
     .style(grid.sticky_style(index, true, None, None))
     .child(grid.sticky_shadow(index));
-    let content = node().child(
-        grid.tree
-            .filter(|tree| tree.column == index && tree.show_all)
-            .map(|tree| tree.header()),
-    );
+    let tree = grid
+        .tree
+        .filter(|tree| tree.column == index && tree.show_all)
+        .map(|tree| tree.header());
     let title = text(title).style(crate::helpers::single_line_text());
     let content = if inline {
-        use kivact_core::style::Align;
-        content
-            .style(
-                style()
-                    .flex_direction(FlexDirection::Column)
-                    .align_items(Align::Stretch)
-                    .gap(4),
-            )
-            .child(row((title, mark)).style(style().gap(4)))
-            .child(filter)
+        kivact_core::view::column((tree, row((title, mark)).style(style().gap(4)), filter))
+            .style(style().flex_grow(1).min_width(0).gap(4))
     } else {
-        content.child(title).child(mark).child(filter)
+        let title = title.style(style().flex_shrink(1).min_width(0));
+        header_line(state, column.is_numeric()).child((tree, title, mark, filter))
     };
     column.render_header(navigation_content(
         header,

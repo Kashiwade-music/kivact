@@ -2,7 +2,9 @@
 use crate::editors::node::gesture::Target;
 use crate::editors::node::gesture::{NodeMode, State};
 use crate::editors::node::layout as geometry;
-use crate::editors::node::model::{NodeControl, NodeControlValue, NodeData, NodeLink, NodeRequest};
+use crate::editors::node::model::{
+    NodeControl, NodeControlValue, NodeData, NodeLink, NodeRequest, NodeSelection,
+};
 use kivact::geometry::Point;
 use kivact::interaction::ListGesture;
 use kivact::state::IntoValue;
@@ -71,9 +73,13 @@ impl State {
         self.active.set(None);
     }
     pub(crate) fn select(self, id: u64, gesture: ListGesture) {
-        self.selected_link.set(None);
         self.active.set(None);
         self.choose.select(id, gesture);
+    }
+    /// Select one link, which lets go of the selected nodes.
+    pub(crate) fn select_link(self, link: NodeLink) {
+        self.active.set(None);
+        self.selection.set(NodeSelection::Link(link));
     }
     pub(crate) fn control(self, id: u64, index: usize) -> Option<NodeControl> {
         self.data().with_untracked(|nodes| {
@@ -255,8 +261,9 @@ impl State {
             }
             Target::Control(id, index, _) => self.activate(id, index),
             Target::Link(..) => {
-                self.selected_link.set(target.as_link());
-                self.choose.clear();
+                if let Some(link) = target.as_link() {
+                    self.select_link(link);
+                }
             }
             Target::Socket(id, true, index) => self.mode.begin_connect(id, index),
             Target::Socket(id, false, index) => {

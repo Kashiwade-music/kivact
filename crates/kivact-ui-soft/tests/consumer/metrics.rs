@@ -18,7 +18,7 @@ fn heading_has_its_level() {
         screen.get_by_role(Role::Heading, "Section").level(),
         Some(3)
     );
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn stat_exposes_label_and_value() {
             .as_deref(),
         Some("30 ms")
     );
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn progress_ring_reports_its_value() {
         .get_by_role(Role::ProgressBar, "Upload")
         .value_range();
     assert_eq!(value, Some(0.6));
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]
@@ -120,5 +120,5 @@ fn description_list_pairs_terms_and_details() {
             .text(),
         "Owner"
     );
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }

@@ -171,10 +171,9 @@ fn messaging_demo() -> impl IntoView {
             }),
         },
     );
-    let chat_scroll = node_ref();
     let send = callback(move |s: String| send_message(s, reply, messages, draft));
     let list = thread_sidebar(active, unread);
-    let body = chat_body(messages, chat_scroll, send);
+    let body = chat_body(messages, send);
     let main = chat_main(active, draft, send, body);
     section(
         "10",
@@ -300,22 +299,8 @@ fn live_messages(messages: kivact::state::Signal<Vec<ChatEntry>>) -> impl IntoVi
                         .into_view()
                 }
                 ChatContent::Message(content) => {
-                    let mine: kivact::state::Value<bool> =
-                        kivact::state::IntoValue::into_value(entry.mine);
-                    let initials = kivact::state::IntoText::into_text_value("M");
-                    kivact::ui::chat_message(initials)
-                        .sender(move || {
-                            if mine.get() {
-                                kivact::ui::ChatSender::User
-                            } else {
-                                kivact::ui::ChatSender::Assistant
-                            }
-                        })
-                        .content(kivact::view::text(content))
-                        .time(if entry.mine { "Read 09:16" } else { "09:16" })
-                        .variant(ui::ChatBubbleVariant)
-                        .avatar(decorated_avatar(initials, AvatarLook::default().size(24)))
-                        .into_view()
+                    let time = if entry.mine { "Read 09:16" } else { "09:16" };
+                    said(entry.mine, content).time(time).into_view()
                 }
             }))
         },
@@ -366,60 +351,39 @@ fn quick_replies(
     )
 }
 
+/// One bubble with an avatar: `mine` is on the right.
+fn said(mine: bool, words: impl IntoView) -> kivact::ui::ChatMessage {
+    let (sender, initials) = if mine {
+        (kivact::ui::ChatSender::User, "")
+    } else {
+        (kivact::ui::ChatSender::Assistant, "M")
+    };
+    kivact::ui::chat_message(kivact::ui::chat_bubble(words))
+        .sender(sender)
+        .avatar(decorated_avatar(
+            kivact::state::IntoText::into_text_value(initials),
+            AvatarLook::default().size(24),
+        ))
+}
+
+/// Two bubbles of one message, which share the avatar and the time.
 fn morning_report() -> impl IntoView {
-    {
-        let mine: kivact::state::Value<bool> = kivact::state::IntoValue::into_value(false);
-        let initials = kivact::state::IntoText::into_text_value("M");
-        let time = kivact::state::IntoText::into_text_value("09:12");
-        let paragraphs: kivact::state::Value<Vec<String>> =
-            kivact::state::IntoValue::into_value(vec![
-                "Good morning, teacher.".into(),
-                "I left the chapter 3 report on your desk!".into(),
-            ]);
-        kivact::view::column(kivact::view::dynamic(paragraphs, move |paragraphs| {
-            let count = paragraphs.len();
-            paragraphs
-                .into_iter()
-                .enumerate()
-                .map(move |(index, paragraph)| {
-                    let group = if count == 1 {
-                        kivact::ui::ChatBubbleGroup::Single
-                    } else if index == 0 {
-                        kivact::ui::ChatBubbleGroup::First
-                    } else if index + 1 == count {
-                        kivact::ui::ChatBubbleGroup::Last
-                    } else {
-                        kivact::ui::ChatBubbleGroup::Middle
-                    };
-                    let mut message = kivact::ui::chat_message(initials)
-                        .sender(move || {
-                            if mine.get() {
-                                kivact::ui::ChatSender::User
-                            } else {
-                                kivact::ui::ChatSender::Assistant
-                            }
-                        })
-                        .content(kivact::view::text(paragraph))
-                        .group(group)
-                        .variant(ui::ChatBubbleVariant);
-                    if index == 0 {
-                        message = message
-                            .avatar(decorated_avatar(initials, AvatarLook::default().size(24)));
-                    }
-                    if index + 1 == count {
-                        message = message.time(time);
-                    }
-                    message
-                })
-                .collect::<Vec<_>>()
-        }))
-        .style(style().gap(4))
-    }
+    let bubble = kivact::ui::chat_bubble;
+    kivact::ui::chat_message((
+        bubble("Good morning, teacher.").group(kivact::ui::ChatBubbleGroup::First),
+        bubble("I left the chapter 3 report on your desk!")
+            .group(kivact::ui::ChatBubbleGroup::Last),
+    ))
+    .sender(kivact::ui::ChatSender::Assistant)
+    .time("09:12")
+    .avatar(decorated_avatar(
+        kivact::state::IntoText::into_text_value("M"),
+        AvatarLook::default().size(24),
+    ))
 }
 
 fn chat_body(
     messages: kivact::state::Signal<Vec<ChatEntry>>,
-    chat_scroll: kivact::view::NodeRef,
     send: kivact::state::Callback<String>,
 ) -> kivact::ui::ChatThread {
     kivact::ui::chat_thread(
@@ -435,48 +399,13 @@ fn chat_body(
                     .color(color::TEXT_MUTED),
             ),
             morning_report(),
-            {
-                let mine: kivact::state::Value<bool> = kivact::state::IntoValue::into_value(true);
-                let initials = kivact::state::IntoText::into_text_value("");
-                kivact::ui::chat_message(initials)
-                    .sender(move || {
-                        if mine.get() {
-                            kivact::ui::ChatSender::User
-                        } else {
-                            kivact::ui::ChatSender::Assistant
-                        }
-                    })
-                    .content(kivact::view::text(
-                        "Thanks, that helps. I will read it later.",
-                    ))
-                    .time("Read 09:14")
-                    .variant(ui::ChatBubbleVariant)
-                    .avatar(decorated_avatar(initials, AvatarLook::default().size(24)))
-            },
-            {
-                let mine: kivact::state::Value<bool> = kivact::state::IntoValue::into_value(false);
-                let initials = kivact::state::IntoText::into_text_value("M");
-                kivact::ui::chat_message(initials)
-                    .sender(move || {
-                        if mine.get() {
-                            kivact::ui::ChatSender::User
-                        } else {
-                            kivact::ui::ChatSender::Assistant
-                        }
-                    })
-                    .content(kivact::view::text(
-                        "Also, lunch today... do you have a little time?",
-                    ))
-                    .time("09:15")
-                    .variant(ui::ChatBubbleVariant)
-                    .avatar(decorated_avatar(initials, AvatarLook::default().size(24)))
-            },
+            said(true, "Thanks, that helps. I will read it later.").time("Read 09:14"),
+            said(false, "Also, lunch today... do you have a little time?").time("09:15"),
             quick_replies(messages, send),
             live_messages(messages),
         ))
         .style(style().gap(14).padding_x(20).padding_y(18)),
     )
-    .viewport_ref(chat_scroll)
     .style(style().flex_grow(1).min_height(0))
     .draw(|d, s| {
         for x in (0..s.width as usize).step_by(18) {

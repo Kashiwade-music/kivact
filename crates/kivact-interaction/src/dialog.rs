@@ -7,7 +7,7 @@
 //! description in the new branch of every opening. The name, the scrim, the
 //! panel, the drawer's edge, the body's scrolling and the enter and exit
 //! animations are the caller's style (`Style::enter`, `Style::exit`). A modal
-//! or a drawer keeps the focus in and restores it through the engine's modal
+//! surface keeps the focus in and restores it through the engine's modal
 //! and the overlay's cleanup, which this module does not repeat. The initial
 //! focus (the given node, or the surface's first focusable one through
 //! `focus_first_inside`) is requested after the mount through the core's
@@ -41,11 +41,29 @@ pub enum DialogMode {
     /// A modal dialog that asks for an answer (`Role::AlertDialog`): an
     /// outside press does not close it unless [`DialogApi::dismiss`] says so.
     AlertModal,
-    /// A modal sheet attached to an edge of the window (`Role::Dialog`).
-    Drawer(Edge),
+    /// A sheet attached to an edge of the window (`Role::Dialog`).
+    Drawer {
+        /// The edge it is attached to.
+        edge: Edge,
+        /// Whether the rest of the window is out of reach while it is shown.
+        /// One that is not modal leaves the page in use; it closes on an
+        /// outside press and when the focus goes elsewhere, unless
+        /// [`DialogApi::dismiss`] refuses the outside.
+        modal: bool,
+    },
 }
 
-/// Which requests close a [`DialogApi`]. Assistive technology's DismissOn always
+impl DialogMode {
+    /// Whether the rest of the window is out of reach while it is shown.
+    pub fn is_modal(self) -> bool {
+        match self {
+            Self::Modal | Self::AlertModal => true,
+            Self::Drawer { modal, .. } => modal,
+        }
+    }
+}
+
+/// Which requests close a [`DialogApi`]. Assistive technology's Dismiss always
 /// does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DismissOn {
@@ -83,7 +101,7 @@ struct DialogOptions {
 /// |---|---|---|
 /// | [`DialogMode::Modal`] | `Role::Dialog` | yes |
 /// | [`DialogMode::AlertModal`] | `Role::AlertDialog` | yes |
-/// | [`DialogMode::Drawer`] | `Role::Dialog` | yes |
+/// | [`DialogMode::Drawer`] | `Role::Dialog` | as its `modal` says |
 ///
 /// Attach [`content`](Self::content) to the caller's `overlay(..)`, centred for
 /// a modal and at an edge for a drawer, or use [`surface`](Self::surface). A
@@ -95,8 +113,8 @@ struct DialogOptions {
 /// [`close_trigger`](Self::close_trigger) part makes any button close it.
 ///
 /// Escape, an outside press and assistive technology's Dismiss close it, as
-/// [`dismiss`](Self::dismiss) allows. While a modal is open, focus, Tab and
-/// input stay inside it, and once it closes the focus goes back to the node
+/// [`dismiss`](Self::dismiss) allows. While a modal one is open, focus, Tab
+/// and input stay inside it, and once it closes the focus goes back to the node
 /// that had it when it opened: the engine and the overlay do that, and the
 /// dialog adds nothing to it. The focus starts on the
 /// [`initial_focus`](Self::initial_focus), or else on the first focusable
@@ -227,10 +245,16 @@ impl DialogApi {
             DismissReason::Accessibility => true,
             DismissReason::Timeout => false,
         };
+        let modal = self.mode.is_modal();
+        if !modal {
+            self.popup.closes_on_focus_leave(self.rules().outside);
+        }
         let surface = self.popup.content_with(allowed);
         let part_state = surface.state();
         Part::new(part_state, move |host| {
-            host.part(surface).modal().role(match self.mode {
+            let host = host.part(surface);
+            let host = if modal { host.modal() } else { host };
+            host.role(match self.mode {
                 DialogMode::AlertModal => Role::AlertDialog,
                 _ => Role::Dialog,
             })

@@ -31,12 +31,12 @@ fn a_property_row_lays_out_label_leading_value_and_trailing_in_order() {
                         .variant(kivact::ui::ButtonVariant::Secondary)
                         .with_node(move |node| node.test_id("value")),
                 )
-                .leading({
+                .start({
                     kivact::ui::button("Lead")
                         .variant(kivact::ui::ButtonVariant::Secondary)
                         .with_node(move |node| node.test_id("lead"))
                 })
-                .trailing({
+                .end({
                     kivact::ui::button("Trail")
                         .variant(kivact::ui::ButtonVariant::Secondary)
                         .with_node(move |node| node.test_id("trail"))

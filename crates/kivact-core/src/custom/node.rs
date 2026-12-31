@@ -99,6 +99,14 @@ pub trait NodeRefExt {
     /// caret alone), not every line of a long document. Returns `None` if
     /// no editor can be shaped.
     fn text_layout(&self, lines: std::ops::Range<usize>) -> Option<kivact_editing::TextLayout>;
+    /// [`NodeRefExt::text_layout`], read again when the text, the composition or
+    /// the box of the editor changes. Scrolling an ancestor moves the lines, so
+    /// it is a change of the box too.
+    #[track_caller]
+    fn tracked_text_layout(
+        &self,
+        lines: std::ops::Range<usize>,
+    ) -> Option<kivact_editing::TextLayout>;
     /// Replace the mounted editor's state outside pure computations.
     ///
     /// Disabled editors reject the update; read-only editors allow selection
@@ -168,9 +176,9 @@ impl NodeRefExt for NodeRef {
         if target.node.region.is_some() {
             return;
         }
-        let changed = ViewState::tree_mut(&rt).update(
+        let changed = ViewState::tree_mut(&rt).write_input_value(
             target.node.node,
-            PropValue::InputValue(value),
+            value,
             rt.running_effect(),
         );
         if changed {
@@ -203,6 +211,17 @@ impl NodeRefExt for NodeRef {
         ViewState::tree(&rt)
             .reader()
             .text_layout(target.node.node, lines)
+    }
+    #[track_caller]
+    fn tracked_text_layout(
+        &self,
+        lines: std::ops::Range<usize>,
+    ) -> Option<kivact_editing::TextLayout> {
+        self.observed_status(|observation| {
+            observation.editing_revision.track();
+            observation.measured.get();
+        })?;
+        self.text_layout(lines)
     }
     #[track_caller]
     fn set_edit_state(&self, state: kivact_editing::EditState) {

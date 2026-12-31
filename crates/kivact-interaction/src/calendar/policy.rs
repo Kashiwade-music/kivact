@@ -5,11 +5,13 @@ use kivact_core::state::{Callback, Signal, Value};
 use kivact_core::state::{IntoValue, callback};
 use std::rc::Rc;
 
-/// The caller's authoritative selection: one day or a range.
+/// The caller's authoritative selection: one day, several days or a range.
 #[derive(Clone, Copy)]
 pub enum CalendarSelection {
     /// At most one chosen day.
     Single(Signal<Option<CalendarDate>>),
+    /// Any number of days, in calendar order.
+    Multiple(Signal<Vec<CalendarDate>>),
     /// At most one range of days.
     Range(Signal<Option<DateRange>>),
 }
@@ -103,15 +105,15 @@ impl CalendarOptions {
 
     /// With a single-day selection, a key that moves the focus also chooses
     /// the day it reaches, without running [`on_activate`](Self::on_activate) (default false: Enter
-    /// or Space chooses). With a range it is a usage error.
+    /// or Space chooses). With several days or a range it is a usage error.
     pub fn select_on_move(mut self, on: bool) -> Self {
         self.select_on_move = on;
         self
     }
 
     /// Run `f` with the day whose choice completes a selection: every choice
-    /// of a single day (a day that is already chosen too), the second choice
-    /// of a range. Arrow keys never commit.
+    /// of a single day (a day that is already chosen too), every day added or
+    /// taken away with several days, the second choice of a range. Arrow keys never commit.
     pub fn on_activate<R: kivact_core::view::HandlerResult>(
         mut self,
         f: impl Fn(CalendarDate) -> R + 'static,
@@ -124,6 +126,11 @@ impl CalendarOptions {
 impl From<kivact_core::state::Signal<Option<CalendarDate>>> for CalendarSelection {
     fn from(value: kivact_core::state::Signal<Option<CalendarDate>>) -> Self {
         Self::Single(value)
+    }
+}
+impl From<kivact_core::state::Signal<Vec<CalendarDate>>> for CalendarSelection {
+    fn from(value: kivact_core::state::Signal<Vec<CalendarDate>>) -> Self {
+        Self::Multiple(value)
     }
 }
 impl From<kivact_core::state::Signal<Option<DateRange>>> for CalendarSelection {

@@ -101,6 +101,9 @@ pub struct SurfacePlacement {
     pub align: Option<OverlayAlign>,
     /// The gap from the anchor in logical px (`None`: the overlay's own offset).
     pub offset: Option<f64>,
+    /// How far it is moved along the side from where `align` puts it, inwards
+    /// from an aligned edge, in logical px (`None`: the overlay's own).
+    pub align_offset: Option<f64>,
 }
 
 impl From<Placement> for SurfacePlacement {
@@ -109,6 +112,7 @@ impl From<Placement> for SurfacePlacement {
             side,
             align: None,
             offset: None,
+            align_offset: None,
         }
     }
 }
@@ -122,6 +126,11 @@ impl Placement {
     /// The side with its gap from the anchor, in logical px.
     pub fn offset(self, offset: f64) -> SurfacePlacement {
         SurfacePlacement::from(self).offset(offset)
+    }
+
+    /// The side with a move along it, in logical px.
+    pub fn align_offset(self, offset: f64) -> SurfacePlacement {
+        SurfacePlacement::from(self).align_offset(offset)
     }
 }
 
@@ -138,6 +147,15 @@ impl SurfacePlacement {
     pub fn offset(self, offset: f64) -> Self {
         Self {
             offset: Some(offset),
+            ..self
+        }
+    }
+
+    /// Moves the surface along the anchor's edge from where its alignment
+    /// puts it (inwards from an aligned edge), in logical px.
+    pub fn align_offset(self, align_offset: f64) -> Self {
+        Self {
+            align_offset: Some(align_offset),
             ..self
         }
     }
@@ -343,11 +361,11 @@ pub struct EditLineLayout {
 pub enum OverlayAt {
     /// On a side of the drawn box of `node`; `None` (the `NodeRef` is bound to
     /// no node, or the node is gone): centred in the window. `at_least_width`:
-    /// lay the overlay out at least as wide as `node`'s layout box (its
-    /// minimum width is raised to it).
+    /// lay the overlay out at least as wide as `node`'s layout box and this
+    /// many px more (its minimum width is raised to it).
     Anchor {
         node: Option<NodeId>,
-        at_least_width: bool,
+        at_least_width: Option<f64>,
     },
     /// At a window point (an empty anchor rectangle there).
     Point(Point),
@@ -380,6 +398,14 @@ impl OverlayFit {
     }
 }
 
+/// Two nodes an overlay lines up: the start edge and the vertical centre of
+/// `inside`, a node of the overlay, lie on those of `outside`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineUp {
+    pub inside: NodeId,
+    pub outside: NodeId,
+}
+
 /// Props of an `Overlay` node. While it is shown, a host sends
 /// `HostEvent::A11y` with `A11yRequest::Dismiss(DismissReason::OutsidePress)`
 /// to an overlay whose `Actions` offer `Dismiss` when a pointer press lands
@@ -395,6 +421,12 @@ pub struct OverlayProps {
     pub align: OverlayAlign,
     /// The gap between the anchor and the overlay (logical px).
     pub offset: f64,
+    /// A move along the anchor's side from where `align` puts it, inwards
+    /// from an aligned edge (logical px).
+    pub align_offset: f64,
+    /// Lay the overlay over its anchor so that two nodes line up, instead of
+    /// on a side of it (`None`, or a node that is gone: on the side).
+    pub line_up: Option<LineUp>,
     /// Optional viewport bounds and ordered placement fallback.
     pub fit: Option<OverlayFit>,
     /// Confine interaction to this overlay while shown.

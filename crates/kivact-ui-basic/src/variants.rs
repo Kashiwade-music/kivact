@@ -1,17 +1,13 @@
-//! Role: The variant types of the basic kit's standard components.
+//! Role: The look, size and status types of the basic kit's components.
+//!
+//! One rule names them. The look of a part is given with `.variant(..)`. The
+//! size and the status of a part of this kit are properties of their own,
+//! `.size(..)` and `.status(..)`. A standard component of `kivact::ui` has
+//! no property for what only this kit draws, so a size of the kit for it,
+//! such as [`CardSize`], goes through `.variant(..)` too; a type of its own
+//! keeps it apart from the look.
 
 use kivact::Prop;
-
-/// Colors of a standard alert callout. Chosen with `kivact::ui::alert(..).variant(AlertTone::Destructive)`;
-/// other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum AlertTone {
-    /// Card colors.
-    #[default]
-    Default,
-    /// Destructive text and icon.
-    Destructive,
-}
 
 /// The width class of a standard alert dialog. Chosen with
 /// `kivact::ui::dialog(..).variant(AlertDialogSize::Sm)`; other themes ignore it and draw the standard look.
@@ -24,28 +20,30 @@ pub enum AlertDialogSize {
     Sm,
 }
 
-/// The size of an attachment (attachment.tsx `size`). Chosen with
-/// `kivact::ui::attachment(..).variant(AttachmentSize::Xs)`; other themes ignore it and draw the standard look.
+/// The tone of the media box of a standard alert dialog, which holds an
+/// [`alert_dialog_media`](crate::alert_dialog_media()). Chosen with
+/// `kivact::ui::dialog(..).variant(AlertDialogMediaVariant::Destructive)`; other themes ignore it and draw the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum AttachmentSize {
-    /// 40 px media, 8 px gap.
+pub enum AlertDialogMediaVariant {
+    /// Muted.
     #[default]
     Default,
-    /// 32 px media.
-    Sm,
-    /// 28 px media.
-    Xs,
+    /// Tinted destructive, for a question about something that is lost.
+    Destructive,
 }
 
-/// The frame of the media of an attachment. Chosen with
-/// `kivact::ui::attachment(..).variant(AttachmentMediaVariant::Image)`; other themes ignore it and draw the standard look.
+/// The trigger of a standard `kivact::ui::select`. Chosen with
+/// `kivact::ui::select(..).variant(SelectVariant::Native)`, or with
+/// [`native_select`](crate::native_select); other themes ignore it and draw
+/// the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum AttachmentMediaVariant {
-    /// An icon on a muted square.
+pub enum SelectVariant {
+    /// select.tsx: the placeholder is muted.
     #[default]
-    Icon,
-    /// A picture that fills the square.
-    Image,
+    Default,
+    /// native-select.tsx: the text keeps clear of the chevron, and the
+    /// placeholder is an option like the others.
+    Native,
 }
 
 /// The look of a standard `kivact::ui::badge` (badge.tsx `variant`). Chosen with
@@ -71,29 +69,15 @@ pub enum BadgeVariant {
 /// other themes ignore it and draw the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum CardSize {
+    /// 16 px of padding and between the regions.
     #[default]
     Default,
+    /// 12 px.
     Sm,
 }
 
-/// Draw the header rule of a standard card. Chosen with
-/// `kivact::ui::card(..).variant(CardHeaderBordered(true))`; other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Prop)]
-pub struct CardHeaderBordered(pub bool);
-
-/// The Basic visual arrangement of a canonical chat message. Chosen with
-/// `kivact::ui::chat_message(..).variant(ChatLayout::Bubble)`; other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]
-pub enum ChatLayout {
-    /// A full-width message row with optional author, avatar and metadata.
-    #[default]
-    Message,
-    /// A standalone bubble sized to its contents.
-    Bubble,
-}
-
-/// The Basic color treatment of a standard chat message content slot. Chosen with
-/// `kivact::ui::chat_message(..).variant(ChatBubbleVariant::Secondary)`; other themes ignore it and draw the standard look.
+/// The colors of a standard chat bubble (bubble.tsx `variant`). Chosen with
+/// `kivact::ui::chat_bubble(..).variant(ChatBubbleVariant::Secondary)`; other themes ignore it and draw the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum ChatBubbleVariant {
     /// Solid primary: the sender's own text.
@@ -107,6 +91,8 @@ pub enum ChatBubbleVariant {
     Tinted,
     /// Bordered on the background.
     Outline,
+    /// A dashed outline: a reply offered to be picked with `on_press`.
+    Suggestion,
     /// No fill, border or padding.
     Ghost,
     /// Tinted destructive.
@@ -129,55 +115,26 @@ pub enum ToggleVariant {
 /// other themes ignore it and draw the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum CodeBlockSize {
+    /// 14 px code.
     #[default]
     Default,
+    /// 12 px code with less padding.
     Sm,
 }
 
-/// The edge and spacing of a standard date field popup. Chosen with
-/// `kivact::ui::date_input(..).variant(DatePickerVariant::Flush)`; other themes ignore it and draw the standard look.
+/// The tone of a standard code block. Chosen with
+/// `kivact::ui::code_block(..).variant(CodeBlockVariant::Destructive)`;
+/// other themes ignore it and draw the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum DatePickerVariant {
-    /// A calendar-sized surface without extra popup padding.
-    #[default]
-    Flush,
-}
-
-/// Visual treatment of a standard disclosure. Chosen with
-/// `kivact::ui::disclosure(..).variant(DisclosureVariant::Trace)`; other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum DisclosureVariant {
-    /// Content without accordion padding, used with a caller-owned trigger.
-    #[default]
-    Plain,
-    /// Muted activity detail below a compact caller-owned trigger.
-    Trace,
-}
-
-/// The visual treatment of an edge dialog. Chosen with
-/// `kivact::ui::dialog(..).variant(DrawerVariant::Sheet)`; other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum DrawerVariant {
-    /// A swipe drawer with its visible grab handle.
-    #[default]
-    Drawer,
-    /// A sheet without the visible grab handle.
-    Sheet,
-}
-
-/// The frame around a standard empty-state icon slot. Chosen with
-/// `kivact::ui::empty_state(..).variant(EmptyMediaVariant::Icon)`; other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum EmptyMediaVariant {
-    /// Bare media.
+pub enum CodeBlockVariant {
     #[default]
     Default,
-    /// A 32 px muted square around an icon.
-    Icon,
+    /// A failure: the text and the border in the destructive color.
+    Destructive,
 }
 
-/// The look of a field set legend. Chosen with
-/// `kivact::ui::field_set(..).variant(FieldLegendVariant::Label)`; other themes ignore it and draw the standard look.
+/// The look of the legend of a [`field_set`](crate::field_set()). Chosen with
+/// `basic::field_set(..).variant(FieldLegendVariant::Label)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum FieldLegendVariant {
     /// `text-sm`.
@@ -187,24 +144,8 @@ pub enum FieldLegendVariant {
     Label,
 }
 
-/// Draw a standard text input or text area without its own box inside a group. Chosen with
-/// `kivact::ui::input_group(..).variant(InputGroupControl)`; other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Prop)]
-pub struct InputGroupControl;
-
-/// Visual size of a canonical input-group button. Chosen with
-/// `kivact::ui::button(..).variant(InputGroupButtonSize::Sm)`; other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum InputGroupButtonSize {
-    #[default]
-    Xs,
-    Sm,
-    IconXs,
-    IconSm,
-}
-
-/// The frame of an standard item row (item.tsx `variant`). Chosen with
-/// `kivact::ui::item_list(..).variant(ItemVariant::Outline)`; other themes ignore it and draw the standard look.
+/// The frame of a standard item row (item.tsx `variant`). Chosen with
+/// `kivact::ui::item_row(..).variant(ItemVariant::Outline)`, or on the item list for all its rows; other themes ignore it and draw the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum ItemVariant {
     /// Transparent border.
@@ -216,36 +157,33 @@ pub enum ItemVariant {
     Muted,
 }
 
-/// The density of an standard item row (item.tsx `size`). Chosen with
-/// `kivact::ui::item_list(..).variant(ItemSize::Sm)`; other themes ignore it and draw the standard look.
+/// The density of a standard item row (item.tsx `size`). Chosen with
+/// `kivact::ui::item_row(..).variant(ItemSize::Sm)`, or on the item list for all its rows and the
+/// gap between them; other themes ignore it and draw the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum ItemSize {
-    /// 12 px / 10 px padding.
+    /// 12 px / 10 px padding and a 40 px image.
     #[default]
     Default,
-    /// The same padding with a smaller image.
+    /// The same padding with a 32 px image.
     Sm,
+    /// 10 px / 8 px padding, no gap under the title and a 24 px image.
+    Xs,
 }
 
-/// The frame of the media slot of an standard item row (item.tsx media `variant`). Chosen with
-/// `kivact::ui::item_list(..).variant(ItemMediaVariant::Icon)`; other themes ignore it and draw the standard look.
+/// What the media slot of a standard item row holds (item.tsx media `variant`). Chosen with
+/// `kivact::ui::item_row(..).variant(ItemMediaVariant::Image)`; other themes ignore it and draw the standard look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum ItemMediaVariant {
-    /// Bare content.
+    /// An icon, or any view of its own size.
     #[default]
-    Default,
-    /// An icon.
     Icon,
-    /// A 40 px (32 px for `Sm`) clipped picture.
+    /// A picture that fills the square of the row's [`ItemSize`].
     Image,
 }
 
-/// A look of `kivact::ui::tabs` beside the theme's filled one, given with
-/// `.variant(..)`.
-///
-/// `Line` is tabs.tsx's `variant="line"`: no filled list, and a 2 px
-/// underline in place of the selected tab's fill (beside the tab when
-/// vertical). The tabs' keys, semantics and panels do not change:
+/// The look of a standard `kivact::ui::tabs` (tabs.tsx `variant`), given with
+/// `.variant(..)`; other themes ignore it and draw the standard look.
 ///
 /// ```no_run
 /// use kivact::prelude::*;
@@ -262,14 +200,18 @@ pub enum ItemMediaVariant {
 ///     .content(|key| text(key))
 /// }
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Prop)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum TabsVariant {
-    /// The underlined tabs of `variant="line"`.
+    /// The selected tab stands out from a filled row (`variant="default"`).
+    #[default]
+    Default,
+    /// No filled row, and a 2 px bar under the selected tab, or beside it
+    /// when the tabs are vertical (`variant="line"`).
     Line,
 }
 
-/// The decoration of a standard marker (marker.tsx `variant`). Chosen with
-/// `kivact::ui::marker(..).variant(MarkerVariant::Separator)`; other themes ignore it and draw the standard look.
+/// The decoration of a [`marker`](crate::marker()) (marker.tsx `variant`), chosen
+/// with `.variant(MarkerVariant::Separator)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum MarkerVariant {
     /// Plain muted text.
@@ -279,38 +221,68 @@ pub enum MarkerVariant {
     Separator,
     /// A rule under the content.
     Border,
+    /// Underlined text: with `on_press`, a link instead of a button.
+    Link,
 }
 
-/// The kind of a kit menu, which the menu recipes read from the menu's
-/// `.variant(..)`: a menu without one is a dropdown or a use_context menu.
-/// Chosen with `kivact::ui::menu(..).variant(MenuVariant::Bar)`; other themes ignore it and draw the standard look.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Prop)]
-pub enum MenuVariant {
-    /// menubar.tsx: wider levels and check marks at the start.
-    Bar,
+/// The size of an [`attachment`](crate::attachment()) (attachment.tsx `size`),
+/// given with `.size(..)`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
+pub enum AttachmentSize {
+    /// 40 px media.
+    #[default]
+    Default,
+    /// 32 px media.
+    Sm,
+    /// 28 px media.
+    Xs,
 }
 
-impl kivact::ui::theme::Variant for AlertTone {}
+/// The progress of an [`attachment`](crate::attachment()) (attachment.tsx
+/// `state`), given with `.status(..)`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
+pub enum AttachmentStatus {
+    /// Added and complete.
+    #[default]
+    Done,
+    /// Selected and not sent yet: a dashed border.
+    Idle,
+    /// Being sent: a spinner replaces the icon, a picture is dimmed and the
+    /// title shimmers.
+    Uploading,
+    /// Received and being read: a picture is dimmed and the title shimmers.
+    Processing,
+    /// Failed: destructive colors.
+    Error,
+}
+
+/// How the work a [`trace_line`](crate::trace_line()) stands for is going, given
+/// with `.status(..)`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
+pub enum TraceStatus {
+    /// It is done.
+    #[default]
+    Done,
+    /// It is running: a band of light crosses the title.
+    Running,
+    /// It failed: the line is in the destructive color.
+    Error,
+    /// It has not started: the line is fainter.
+    Pending,
+}
+
 impl kivact::ui::theme::Variant for AlertDialogSize {}
-impl kivact::ui::theme::Variant for AttachmentSize {}
-impl kivact::ui::theme::Variant for AttachmentMediaVariant {}
+impl kivact::ui::theme::Variant for AlertDialogMediaVariant {}
+impl kivact::ui::theme::Variant for SelectVariant {}
 impl kivact::ui::theme::Variant for BadgeVariant {}
 impl kivact::ui::theme::Variant for CardSize {}
-impl kivact::ui::theme::Variant for CardHeaderBordered {}
-impl kivact::ui::theme::Variant for ChatLayout {}
 impl kivact::ui::theme::Variant for ChatBubbleVariant {}
 impl kivact::ui::theme::Variant for ToggleVariant {}
 impl kivact::ui::theme::Variant for CodeBlockSize {}
-impl kivact::ui::theme::Variant for DatePickerVariant {}
-impl kivact::ui::theme::Variant for DisclosureVariant {}
-impl kivact::ui::theme::Variant for DrawerVariant {}
-impl kivact::ui::theme::Variant for EmptyMediaVariant {}
+impl kivact::ui::theme::Variant for CodeBlockVariant {}
 impl kivact::ui::theme::Variant for FieldLegendVariant {}
-impl kivact::ui::theme::Variant for InputGroupControl {}
-impl kivact::ui::theme::Variant for InputGroupButtonSize {}
 impl kivact::ui::theme::Variant for ItemVariant {}
 impl kivact::ui::theme::Variant for ItemSize {}
 impl kivact::ui::theme::Variant for ItemMediaVariant {}
 impl kivact::ui::theme::Variant for TabsVariant {}
 impl kivact::ui::theme::Variant for MarkerVariant {}
-impl kivact::ui::theme::Variant for MenuVariant {}

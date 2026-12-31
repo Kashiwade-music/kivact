@@ -21,7 +21,7 @@ type HeaderMenu = Rc<dyn Fn(Node) -> View>;
 /// [`compare`](Self::compare) (or [`sortable`](Self::sortable)) and
 /// [`filter`](Self::filter) say how, and it is sortable exactly when it has
 /// a comparison. The column is plain data the app builds; the table gives its
-/// [`definition`](Self::definition) to
+/// definition to
 /// [`use_data_table_model`](kivact_interaction::use_data_table_model), which sorts and
 /// filters the rows.
 ///

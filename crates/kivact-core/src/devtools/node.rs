@@ -264,6 +264,9 @@ fn handler_info(handlers: Option<&Handlers>) -> Vec<p::HandlerInfo> {
     if !handlers.pointer.is_empty() {
         events.push("pointer");
     }
+    if handlers.unhandled_pointer.is_some() {
+        events.push("unhandled_pointer");
+    }
     if handlers.secondary_context.is_some() {
         events.push("secondary_context");
     }

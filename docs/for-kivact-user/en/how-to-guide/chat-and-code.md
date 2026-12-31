@@ -10,16 +10,16 @@ scroll following and clipboard feedback.
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact::ui::{chat_composer, chat_message, chat_thread, ChatMessageStatus, ChatSender};
+use kivact::ui::{chat_bubble, chat_composer, chat_message, chat_thread, ChatMessageStatus, ChatSender};
 
 #[component]
 fn conversation() -> impl Element {
     let draft = signal(String::new());
     let messages = signal(vec!["Welcome!".to_owned()]);
     let history = for_index(messages, |_, message| {
-        chat_message("Ada")
+        chat_message(chat_bubble(text(message)))
+            .author("Ada")
             .sender(ChatSender::Assistant)
-            .content(text(message))
             .time("10:42")
             .status(ChatMessageStatus::Read)
     });
@@ -34,16 +34,31 @@ fn conversation() -> impl Element {
 
 `chat_thread` is a `Role::Log`. Give it a bounded height. It follows appended
 content until the reader scrolls away, and its “Jump to latest” action resumes
-following. `.viewport_ref(reference)` exposes the actual scroll viewport.
+following. `.start_button(true)` adds a button to the first message,
+and `.button_variant(..)` and `.button_size(..)` set the look of both.
 When prepending earlier history, pass `.history_revision(version)`: the value is
 the history dataset's version, changed in the same update as that prepend. It
 preserves the reader's visual anchor without forcing them to the end.
 
-`chat_message(author)` displays the participant name. `.sender(..)` supplies the
-participant role independently. `.content`, `.avatar`, `.header`, `.media`, `.icon`,
-`.actions`, `.footer`, `.metadata` and `.reactions` are view slots. `.time` and
-`.status` add metadata. `.align`, `.group` and `.reactions_side` control grouping;
-`.on_press` makes the body a keyboard-accessible button.
+To move the log yourself, make its handle with `interaction::use_chat_thread()`
+and pass it with `.api(thread)`; a part inside the log gets it from
+`ui::use_chat_thread_context()`. `thread.scroll_to_start()`, `scroll_to_end()` and
+`scroll_to_item(id)` move it, where an item is a `chat_thread_item(id, content)`.
+`can_scroll_to_start()`, `can_scroll_to_end()` and `visible_items()` are values to
+read in the view, and `viewport_ref()` is the scrolling viewport. An item with
+`.scroll_anchor(true)`, usually what the user sent, goes to the start of the view
+when it joins the log, and the answer grows below it.
+
+`chat_message(content)` lays out one message: `.avatar(..)` beside it, `.author(..)`
+and `.header(..)` above it, and `.time(..)`, `.status(..)` and `.footer(..)` below it.
+Its content is usually one or more `chat_bubble(..)`, but can be any view.
+`.sender(..)` is the participant's role, which also gives the side of the thread;
+`.align(..)` overrides the side.
+
+`chat_bubble(content)` takes a string or a view. `.reactions(..)` and `.actions(..)` sit
+over its edge (`.reactions_side(..)`, `.reactions_align(..)`), `.group(..)` tells a theme
+that bubbles belong together, and `.on_press(..)` makes the bubble a
+keyboard-accessible button.
 
 Show `typing_indicator()` while awaiting a response. `chat_thread.streaming(..)`
 shows the same indicator after the message history, and `.loading_top(..)` shows
@@ -101,13 +116,21 @@ request; the component performs the clipboard write.
 `highlighter(content, f)` gives `.highlight(..)` the `TextEditing::line_styles` contract: the pure
 callback gets content, one source line without its break, and the previous
 line's parser state. It returns styled byte ranges and the next state. The first
-state is `Default`. Theme-aware content can carry a kit's syntax palette; language
-parsers and syntax palettes stay in the kits. `.language(..)` is a display label.
+state is `Default`. For Rust code use the ready-made
+`.highlight(syntax_highlighter(rust_tokens))`, which draws the tokens in the theme's
+syntax colors; other languages take their own token function or a kit's.
+`.language(..)` is a display label.
 
-`.line_numbers(..)`, `.wrap(..)`, `.highlight_lines(..)`, `.diff(..)` and
-`.copy_button(..)` accept reactive values. `.collapsible(true)`,
-`.collapsible_threshold(..)` and `.expanded(binding)` configure disclosure.
-`.end_content(..)` and `.footer(..)` fill the header's trailing and footer slots.
+`.line_numbers(..)`, `.start_line(..)`, `.wrap(..)`, `.highlight_lines(..)`,
+`.added_lines(..)`, `.removed_lines(..)` and `.copy_button(..)` accept reactive values.
+For the text of a unified diff, `diff_lines(text)` returns the code without its signs
+and the numbers of the added and removed lines.
+
+`.collapsible(true)` folds a block that is longer than `.collapsible_threshold(..)` lines;
+`.open(binding)` lets the application open and close it. With `.collapsed_height(..)`
+the first lines stay visible above a "Show more" button. `.icon(..)`, `.title(..)` and
+`.actions(..)` fill the header, `.footer(..)` the row below the code. A block with
+neither a title nor a language has no header, and its buttons float over the code.
 
 ## Change appearance
 

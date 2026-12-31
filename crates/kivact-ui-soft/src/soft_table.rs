@@ -52,7 +52,7 @@ pub fn table_selection_toolbar<K: PropValue>(
             })
         })
         .start((count_label, clear))
-        .end((actions,))
+        .end(actions)
 }
 
 /// The semantic colors of a table's status marker.

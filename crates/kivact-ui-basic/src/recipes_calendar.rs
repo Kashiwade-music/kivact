@@ -1,100 +1,140 @@
 //! Role: Lyra calendar panels, day cells and range-band recipes.
 //!
-//! The looks of calendar.tsx: the panel, its month, the band of a range and
-//! the day cells.
+//! The looks of calendar.tsx: the panel, its caption, its month, the band of a
+//! range and the day cells.
 
-use crate::color::{BACKGROUND, FOREGROUND, MUTED, MUTED_FOREGROUND, PRIMARY, PRIMARY_FOREGROUND};
+use crate::color::{FOREGROUND, MUTED, MUTED_FOREGROUND, PRIMARY, PRIMARY_FOREGROUND};
 use crate::recipe_parts::wide_focus_ring;
 use kivact::custom::PartState;
-use kivact::interaction::{CalendarDayState, CalendarSpan, DaySelection};
+use kivact::interaction::{CalendarSpan, DaySelection};
 use kivact::style::{
     Align, Color, FlexDirection, Justify, Position, Style, Theme, ThemeMode, style,
 };
-use kivact::ui::theme::{CalendarDayVisual, CalendarTheme, Look};
+use kivact::ui::theme::{CalendarDayVisual, CalendarTheme, Look, calendar};
 
-/// The width and height of a day cell.
-const CELL: f64 = 28.0;
+/// `text-[0.8rem]` in the line height of `text-xs/relaxed` around it.
+const SMALL: (f64, f64) = (12.8, 1.625);
 
-/// `flex gap-4 p-2`: the panel holds its months side by side.
-fn calendar_root(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+/// `flex gap-4 p-2`: the panel holds its months side by side, on the surface
+/// around it.
+fn root(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
     style()
         .flex_direction(FlexDirection::Row)
-        .gap(16.0)
+        .gap(calendar::MONTH_GAP)
         .padding(8.0)
         .flex_shrink(0.0)
-        .background(BACKGROUND)
         .color(FOREGROUND)
         .font_size(12.0)
         .align_self(Align::Start)
 }
 
-/// A month: seven cells wide, its weeks 16 px apart.
-fn calendar_month(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
-    style().gap(16.0).width(CELL * 7.0).flex_shrink(0.0)
+/// A month: its caption 16 px above its weeks.
+fn month(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+    style().gap(16.0).flex_shrink(0.0)
 }
 
-/// The band behind a range: half a cell at the start and the end, a full cell
-/// in the middle.
-fn calendar_range(_: &Theme, s: &Look<CalendarDayState>, _base: Style) -> Style {
-    let base = style()
+/// `text-sm font-medium`.
+fn caption(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+    style()
+        .font_size(14.0)
+        .line_height(20.0 / 14.0)
+        .font_weight(500)
+}
+
+fn weekday(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+    style()
+        .font_size(SMALL.0)
+        .line_height(SMALL.1)
+        .align_items(Align::Center)
+        .color(MUTED_FOREGROUND)
+}
+
+fn week_number(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+    style()
+        .align_items(Align::Center)
+        .justify_content(Justify::Center)
+        .font_size(SMALL.0)
+        .line_height(SMALL.1)
+        .color(MUTED_FOREGROUND)
+}
+
+/// The band behind a range, under the primary squares of its ends too.
+fn range(_: &Theme, s: &Look<CalendarDayVisual>, _base: Style) -> Style {
+    let side = if s.day.span == CalendarSpan::None {
+        0.0
+    } else {
+        s.cell_size
+    };
+    style()
         .position(Position::Absolute)
+        .left(0.0)
         .top(0.0)
-        .height(CELL)
-        .background(MUTED);
-    match s.span {
-        CalendarSpan::Start => base.left(CELL / 2.0).width(CELL / 2.0),
-        CalendarSpan::End => base.left(0.0).width(CELL / 2.0),
-        CalendarSpan::Middle => base.left(0.0).width(CELL),
-        CalendarSpan::None => base.width(0.0),
-    }
+        .size(side, side)
+        .background(MUTED)
 }
 
-/// A day cell: a square of `CELL`, in the primary color when selected at an
-/// edge, muted in a range or on today, and muted-foreground outside the month.
-fn calendar_day(t: &Theme, s: &Look<CalendarDayVisual>, _base: Style) -> Style {
-    let (state, today, in_month) = (&s.day, s.today, s.in_month);
-    let dark = t.mode() == ThemeMode::Dark;
-    let disabled = state.disabled;
-    let (fill, color) = if state.selection == DaySelection::Edge {
+/// A day: a square in the primary color when it is chosen or an end of a range,
+/// muted in a range and on today, muted-foreground outside the month.
+fn day(t: &Theme, s: &Look<CalendarDayVisual>, _base: Style) -> Style {
+    let state = &s.day;
+    let is_edge = state.selection == DaySelection::Edge;
+    let is_inside = state.span == CalendarSpan::Middle;
+    let (fill, color) = if is_edge {
         (PRIMARY, PRIMARY_FOREGROUND)
-    } else if state.span == CalendarSpan::Middle || (today && in_month) {
+    } else if is_inside || (s.today && s.in_month) {
         (MUTED, FOREGROUND)
-    } else if !in_month || disabled {
+    } else if !s.in_month || state.disabled {
         (Color::TRANSPARENT, MUTED_FOREGROUND)
     } else {
         (Color::TRANSPARENT, FOREGROUND)
     };
-    let hover = if dark { MUTED.with_alpha(0.5) } else { MUTED };
-    let s = style()
+    let cell = style()
         .position(Position::Absolute)
         .left(0.0)
         .top(0.0)
-        .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
         .justify_content(Justify::Center)
-        .size(CELL, CELL)
-        .border_radius(0.0)
-        .border(1.0, Color::TRANSPARENT)
+        .gap(4.0)
         .font_size(12.0)
-        .font_weight(400)
+        .line_height(1.0)
         .text_wrap(false)
         .background(fill)
         .color(color)
         .focus_visible(wide_focus_ring());
-    if state.selection == DaySelection::Edge || disabled {
-        s
-    } else {
-        s.hover(style().background(hover))
+    if state.disabled {
+        return cell.opacity(0.5);
     }
+    if is_edge {
+        return cell;
+    }
+    // `variant="ghost"`: `hover:bg-muted dark:hover:bg-muted/50`.
+    let hover = if t.mode() == ThemeMode::Dark {
+        MUTED.with_alpha(0.5)
+    } else {
+        MUTED
+    };
+    cell.hover(style().background(hover).color(FOREGROUND))
+}
+
+/// `[&>span]:text-xs [&>span]:opacity-70`.
+fn note(_: &Theme, _: &Look<CalendarDayVisual>, _base: Style) -> Style {
+    style()
+        .font_size(12.0)
+        .line_height(16.0 / 12.0)
+        .opacity(0.7)
 }
 
 /// Installs the calendar parts of the kit.
 pub(crate) fn install(theme: Theme) -> Theme {
     theme.with(
         CalendarTheme::default()
-            .root(calendar_root)
-            .month(calendar_month)
-            .day(calendar_day)
-            .range(calendar_range),
+            .root(root)
+            .month(month)
+            .caption(caption)
+            .weekday(weekday)
+            .week_number(week_number)
+            .day(day)
+            .note(note)
+            .range(range),
     )
 }

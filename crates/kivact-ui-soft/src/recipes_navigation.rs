@@ -19,8 +19,8 @@ use kivact::style::{
     ThemeMode, TransitionProp, pct, style,
 };
 use kivact::ui::theme::{
-    BreadcrumbItemState, BreadcrumbTheme, Look, NavigationLinkState, NavigationMenuTheme,
-    NavigationTriggerState, TabsTheme,
+    BreadcrumbItemState, BreadcrumbTheme, Look, NavigationActionState, NavigationLinkState,
+    NavigationMenuTheme, NavigationPanelState, NavigationTriggerState, TabsTheme,
 };
 use kivact::view::{Orientation, ReadingDirection, use_direction};
 
@@ -77,47 +77,32 @@ fn item(open: bool) -> Style {
 }
 
 /// The action item of the bar: the item in its closed state.
-fn action(_theme: &Theme, _s: &Look<NavOpen>, _base: Style) -> Style {
-    item(false)
+fn action(_theme: &Theme, s: &Look<NavigationActionState>, _base: Style) -> Style {
+    item(s.current)
 }
 
-/// The trigger of a menu item: the item with room for a chevron, which turns when the menu is open.
+/// The trigger of a menu item.
 fn trigger(_theme: &Theme, s: &Look<NavigationTriggerState>, _base: Style) -> Style {
-    let open = s.open;
-    let rtl = use_direction() == ReadingDirection::Rtl;
-    let base = item(open);
-    let base = if rtl {
-        base.padding_left(36)
-    } else {
-        base.padding_right(36)
-    };
-    base.paint(move |draw, size| {
-        use kivact::draw::{Path, Stroke};
-        use kivact::geometry::Point;
-        let x = if rtl { 20.0 } else { size.width - 20.0 };
-        let y = size.height / 2.0;
-        let flip = if open { -1.0 } else { 1.0 };
-        draw.stroke_path(
-            &Path::new()
-                .move_to(Point::new(x - 4.0, y - 2.0 * flip))
-                .line_to(Point::new(x, y + 2.0 * flip))
-                .line_to(Point::new(x + 4.0, y - 2.0 * flip)),
-            &Stroke::new(1.5),
-            c::TEXT_SECONDARY,
-        );
-    })
+    item(s.open || s.current)
+}
+
+/// The chevron of a trigger, which turns when the menu is open.
+fn chevron(_theme: &Theme, s: &Look<NavigationTriggerState>, _base: Style) -> Style {
+    style()
+        .size(16, 16)
+        .flex_shrink(0)
+        .color(c::TEXT_SECONDARY)
+        .rotate(if s.open { 180.0 } else { 0.0 })
 }
 
 /// The panel of a menu item: a popover column that fades and slides in, on the low shadow.
-fn panel(theme: &Theme, _s: &Look<NavOpen>, _base: Style) -> Style {
+fn panel(theme: &Theme, _s: &Look<NavigationPanelState>, _base: Style) -> Style {
     let hidden = style()
         .opacity(0.0)
         .translate_y(-theme.get(&s::SPACE_S2_VAR))
         .scale_xy(0.95, 0.95);
     let base = style()
         .flex_direction(FlexDirection::Column)
-        .padding(s::SPACE_S1)
-        .gap(s::SPACE_S1)
         .min_width(280)
         .background(c::BG_POPOVER)
         .border_radius(r::RADIUS_CONTAINER)
@@ -129,10 +114,17 @@ fn panel(theme: &Theme, _s: &Look<NavOpen>, _base: Style) -> Style {
     )
 }
 
+/// The content of a panel, inset from its edge.
+fn content(_theme: &Theme, _s: &Look<NavigationPanelState>, _base: Style) -> Style {
+    style()
+        .flex_direction(FlexDirection::Column)
+        .padding(s::SPACE_S1)
+}
+
 /// A link in a panel: the row of its icon, title and description, with the hover fill.
 fn link(_theme: &Theme, look: &Look<NavigationLinkState>, _base: Style) -> Style {
     let hovered = !look.input.is_disabled() && (look.input.is_hovered() || look.input.is_focused());
-    let fill = if hovered {
+    let fill = if hovered || look.current {
         c::OVERLAY_HOVER
     } else {
         Color::TRANSPARENT
@@ -359,7 +351,9 @@ pub(crate) fn install(theme: Theme) -> Theme {
             .root(root)
             .action(action)
             .trigger(trigger)
+            .chevron(chevron)
             .panel(panel)
+            .content(content)
             .link(link)
             .link_title(link_title)
             .link_description(link_description)
@@ -373,6 +367,7 @@ pub(crate) fn install(theme: Theme) -> Theme {
             .separator(breadcrumb_separator),
     );
     let theme = theme.with(crate::recipes_navigation_sidebar::sidebar());
+    let theme = crate::recipes_navigation_link::install(theme);
     let theme = crate::recipes_navigation_pagination::install(theme);
     crate::recipes_navigation_stepper::install(theme)
 }

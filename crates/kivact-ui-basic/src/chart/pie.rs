@@ -1,171 +1,162 @@
-//! Role: Paint and hit-test the pie, donut and radial charts.
+//! Role: Paint and hit-test the pie and radial charts.
 
-use super::model::{ChartKind, Frame, Hit, HitRow, series_color};
-use super::polar::{disc, locate, polar};
-use crate::color::{FOREGROUND, MUTED, MUTED_FOREGROUND};
-use kivact::draw::{Draw, Path, Stroke, TextBaseline, TextFormat};
+use super::model::{Frame, Hit, Target};
+use super::polar::{disc, is_between, locate, polar, sector};
+use crate::color::MUTED;
+use kivact::draw::Draw;
 use kivact::geometry::{Point, Size};
-use kivact::style::TextAlign;
 
-/// The inner radius of a donut and of the innermost radial ring, against the outer radius.
-const DONUT_INNER: f64 = 0.6;
+/// The inner radius of the innermost radial ring against the outer radius,
+/// when the chart does not set it.
 const RADIAL_INNER: f64 = 0.3;
-/// The gap between radial rings.
-const RING_GAP: f64 = 4.0;
-/// The angle the largest radial ring sweeps.
-const RADIAL_SWEEP: f64 = 270.0;
-/// How far the hovered slice grows.
-const POP: f64 = 4.0;
-/// The angle where slices and rings start: the top.
-const START: f64 = -90.0;
+/// The free share of a ring's band on each of its sides.
+const RING_GAP: f64 = 0.1;
 
-/// The slice sizes: the sum of each series, never negative.
-fn totals(f: &Frame) -> Vec<f64> {
-    (0..f.config.series.len())
-        .map(|series| f.total(series).max(0.0))
+/// One slice or ring: the sector between two radii and two angles.
+struct Sector {
+    series: usize,
+    inner: f64,
+    outer: f64,
+    start: f64,
+    end: f64,
+}
+
+impl Sector {
+    /// The point its tooltip stands beside: the middle of the sector.
+    fn middle(&self, center: Point) -> Point {
+        polar(
+            center,
+            (self.inner + self.outer) / 2.0,
+            (self.start + self.end) / 2.0,
+        )
+    }
+
+    fn contains(&self, distance: f64, angle: f64) -> bool {
+        distance >= self.inner
+            && distance <= self.outer
+            && self.start != self.end
+            && is_between(angle, self.start, self.end)
+    }
+
+    fn paint(&self, d: &mut Draw, center: Point, f: &Frame) {
+        if self.start != self.end {
+            let shape = sector(center, self.inner, self.outer, self.start, self.end);
+            d.fill_path(&shape, f.color(self.series));
+        }
+    }
+}
+
+/// The slices, one after the other. `reveal` is how far each one has opened.
+fn slices(radius: f64, f: &Frame, reveal: f64) -> Vec<Sector> {
+    let totals = f.totals();
+    let sum: f64 = totals.iter().sum();
+    let sweep = if sum > 0.0 {
+        (f.end_angle - f.start_angle) * reveal / sum
+    } else {
+        0.0
+    };
+    let mut start = f.start_angle;
+    totals
+        .iter()
+        .enumerate()
+        .map(|(series, total)| {
+            let from = start;
+            start += total * sweep;
+            Sector {
+                series,
+                inner: f.inner_radius.unwrap_or(0.0),
+                outer: radius,
+                start: from,
+                end: start,
+            }
+        })
         .collect()
 }
 
-/// Paint the chart; `hit` is the slice or ring under the pointer.
-pub(super) fn paint(d: &mut Draw, size: Size, f: &Frame, hit: Option<&Hit>) {
-    let hovered = hit.map(|hit| hit.index);
-    if f.kind == ChartKind::Radial {
-        paint_rings(d, size, f, hovered);
-    } else {
-        paint_slices(d, size, f, hovered);
-    }
-}
-
-fn paint_slices(d: &mut Draw, size: Size, f: &Frame, hovered: Option<usize>) {
-    let (center, radius) = disc(size);
-    let donut = f.kind == ChartKind::Donut;
-    let inner = if donut { radius * DONUT_INNER } else { 0.0 };
-    let totals = totals(f);
-    let sum: f64 = totals.iter().sum();
-    if sum <= 0.0 {
-        return;
-    }
-    let mut from = START;
-    for (series, total) in totals.iter().enumerate() {
-        let to = from + (360.0 * total / sum);
-        let outer = if hovered == Some(series) {
-            radius + POP
-        } else {
-            radius
-        };
-        if *total > 0.0 {
-            let mut slice = if donut {
-                Path::new().arc(center, outer, from, to, false)
-            } else {
-                Path::new()
-                    .move_to(center)
-                    .line_to(polar(center, outer, from))
-                    .arc(center, outer, from, to, false)
-            };
-            if donut {
-                slice = slice
-                    .line_to(polar(center, inner, to))
-                    .arc(center, inner, to, from, true);
-            }
-            d.fill_path(&slice.close(), series_color(f.config, series));
-        }
-        from = to;
-    }
-    if donut {
-        let value = TextFormat {
-            size: 24.0,
-            weight: 700,
-            color: FOREGROUND,
-            align: TextAlign::Center,
-            baseline: TextBaseline::Middle,
-            ..TextFormat::default()
-        };
-        d.text(&f.format(sum), Point::new(center.x, center.y - 8.0), value);
-        let label = TextFormat {
-            size: 12.0,
-            color: MUTED_FOREGROUND,
-            align: TextAlign::Center,
-            baseline: TextBaseline::Middle,
-            ..TextFormat::default()
-        };
-        d.text(f.total_label, Point::new(center.x, center.y + 14.0), label);
-    }
-}
-
-/// The ring geometry: the middle radius and thickness of ring `series` of `count`.
-fn ring(radius: f64, count: usize, series: usize) -> (f64, f64) {
-    let inner = radius * RADIAL_INNER;
-    let band = (radius - inner) / count.max(1) as f64;
-    (
-        radius - band * (series as f64 + 0.5),
-        (band - RING_GAP).max(2.0),
-    )
-}
-
-fn paint_rings(d: &mut Draw, size: Size, f: &Frame, hovered: Option<usize>) {
-    let (center, radius) = disc(size);
-    let totals = totals(f);
+/// The rings from the inside out; the largest series fills the whole angle.
+fn rings(radius: f64, f: &Frame, reveal: f64) -> Vec<Sector> {
+    let totals = f.totals();
     let largest = totals.iter().copied().fold(0.0, f64::max);
-    for (series, total) in totals.iter().enumerate() {
-        let (middle, thickness) = ring(radius, totals.len(), series);
-        let thickness = if hovered == Some(series) {
-            thickness + POP
-        } else {
-            thickness
-        };
-        let track = Path::new().arc(center, middle, START, START + RADIAL_SWEEP, false);
-        d.stroke_path(&track, &Stroke::new(thickness), MUTED);
-        if largest > 0.0 && *total > 0.0 {
-            let sweep = RADIAL_SWEEP * (total / largest);
-            let value = Path::new().arc(center, middle, START, START + sweep, false);
-            d.stroke_path(
-                &value,
-                &Stroke::new(thickness),
-                series_color(f.config, series),
-            );
-        }
+    let inner = f.inner_radius.unwrap_or(radius * RADIAL_INNER).min(radius);
+    let band = (radius - inner) / totals.len().max(1) as f64;
+    totals
+        .iter()
+        .enumerate()
+        .map(|(series, total)| {
+            let share = if largest > 0.0 { total / largest } else { 0.0 };
+            let near = inner + band * series as f64;
+            Sector {
+                series,
+                inner: near + band * RING_GAP,
+                outer: near + band * (1.0 - RING_GAP),
+                start: f.start_angle,
+                end: f.start_angle + (f.end_angle - f.start_angle) * share * reveal,
+            }
+        })
+        .collect()
+}
+
+pub(super) fn paint_pie(d: &mut Draw, size: Size, f: &Frame) {
+    let (center, radius) = disc(size, f);
+    for slice in slices(radius, f, f.reveal) {
+        slice.paint(d, center, f);
     }
 }
 
-/// The slice or ring under `at`, with its series' total.
-pub(super) fn hit(size: Size, f: &Frame, at: Point) -> Option<Hit> {
-    let (center, radius) = disc(size);
-    let (distance, angle) = locate(center, at);
-    let totals = totals(f);
-    let series = match f.kind {
-        ChartKind::Radial => {
-            let inner = radius * RADIAL_INNER;
-            if distance > radius || distance < inner {
-                return None;
+pub(super) fn paint_radial(d: &mut Draw, size: Size, f: &Frame) {
+    let (center, radius) = disc(size, f);
+    for ring in rings(radius, f, f.reveal) {
+        let track = match f.track_width {
+            Some(width) => {
+                let middle = (ring.inner + ring.outer) / 2.0;
+                let inner = (middle - width / 2.0).max(0.0);
+                sector(center, inner, middle + width / 2.0, 0.0, 360.0)
             }
-            let band = (radius - inner) / totals.len().max(1) as f64;
-            Some((((radius - distance) / band) as usize).min(totals.len().saturating_sub(1)))
-        }
-        kind => {
-            let inner = if kind == ChartKind::Donut {
-                radius * DONUT_INNER
-            } else {
-                0.0
-            };
-            let sum: f64 = totals.iter().sum();
-            if distance > radius + POP || distance < inner || sum <= 0.0 {
-                return None;
-            }
-            let mut end = 0.0;
-            totals.iter().position(|total| {
-                end += 360.0 * total / sum;
-                (angle) < end && *total > 0.0
-            })
-        }
-    }?;
-    let config = f.config.series.get(series)?;
-    Some(Hit {
-        index: series,
+            None => sector(center, ring.inner, ring.outer, f.start_angle, f.end_angle),
+        };
+        d.fill_path(&track, MUTED);
+        ring.paint(d, center, f);
+    }
+}
+
+fn target(sector: &Sector, center: Point, f: &Frame) -> Target {
+    let value = f.totals()[sector.series];
+    let hit = Hit {
+        index: sector.series,
         title: None,
-        rows: vec![HitRow {
-            series,
-            label: config.label.clone(),
-            value: totals[series],
-        }],
-    })
+        values: vec![(sector.series, value)],
+    };
+    (hit, sector.middle(center))
+}
+
+fn at(sectors: &[Sector], center: Point, f: &Frame, at: Point) -> Option<Target> {
+    let (distance, angle) = locate(center, at);
+    sectors
+        .iter()
+        .find(|sector| sector.contains(distance, angle))
+        .map(|sector| target(sector, center, f))
+}
+
+pub(super) fn pie_at(size: Size, f: &Frame, point: Point) -> Option<Target> {
+    let (center, radius) = disc(size, f);
+    at(&slices(radius, f, 1.0), center, f, point)
+}
+
+pub(super) fn radial_at(size: Size, f: &Frame, point: Point) -> Option<Target> {
+    let (center, radius) = disc(size, f);
+    at(&rings(radius, f, 1.0), center, f, point)
+}
+
+pub(super) fn pie_index(size: Size, f: &Frame, index: usize) -> Option<Target> {
+    let (center, radius) = disc(size, f);
+    slices(radius, f, 1.0)
+        .get(index)
+        .map(|slice| target(slice, center, f))
+}
+
+pub(super) fn radial_index(size: Size, f: &Frame, index: usize) -> Option<Target> {
+    let (center, radius) = disc(size, f);
+    rings(radius, f, 1.0)
+        .get(index)
+        .map(|ring| target(ring, center, f))
 }

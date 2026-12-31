@@ -112,13 +112,11 @@ fn input_group_preserves_adornments() {
     let (screen, ()) = render_with_handle(options(), || {
         (
             (),
-            ui::input_group(
-                "Address",
-                (
-                    ui::input_addon("https://"),
-                    ui::text_input(signal(String::new())).label("Host"),
-                ),
-            )
+            ui::input_group((
+                ui::input_addon("https://"),
+                ui::text_input(signal(String::new())).label("Host"),
+            ))
+            .label("Address")
             .size(ControlSize::Large)
             .start(text("Start"))
             .end(text("End"))
@@ -253,13 +251,11 @@ fn input_group_addons_focus_controls_without_stealing_nested_button_focus() {
         let presses = signal(0usize);
         (
             presses,
-            ui::input_group(
-                "Search group",
-                (
-                    ui::input_addon("Prefix"),
-                    ui::text_input(signal(String::new())).label("Search"),
-                ),
-            )
+            ui::input_group((
+                ui::input_addon("Prefix"),
+                ui::text_input(signal(String::new())).label("Search"),
+            ))
+            .label("Search group")
             .start(text("Search icon").test_id("search-addon"))
             .end(ui::button("Copy").on_press(move || presses.update(|n| *n += 1)))
             .block_end(text("Hint").test_id("search-hint")),

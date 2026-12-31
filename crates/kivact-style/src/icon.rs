@@ -122,6 +122,7 @@ impl PartialEq for IconSet {
 
 /// The marks of the standard set, 24 px outlines drawn in the icon's color.
 static ARROW_DOWN: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-7-7 7 7 7-7"/></svg>"##;
+static ARROW_UP: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-7 7 7-7 7 7"/></svg>"##;
 static COPY: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>"##;
 static CHECK: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>"##;
 static DOT: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5" fill="#000"/></svg>"##;
@@ -133,12 +134,14 @@ static CHEVRONS_LEFT: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewB
 static CHEVRONS_RIGHT: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><path d="M5 6l6 6-6 6M13 6l6 6-6 6"/></svg>"##;
 static PANEL_LEFT: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>"##;
 static CALENDAR: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>"##;
+static CLOCK: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>"##;
 static PLUS: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>"##;
 static TOAST_INFO: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>"##;
 static TOAST_SUCCESS: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>"##;
 static TOAST_WARNING: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>"##;
 static TOAST_DANGER: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg>"##;
 static TOAST_ACCENT: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7l5.6-.7z"/></svg>"##;
+static ELLIPSIS: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>"##;
 static X: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>"##;
 
 impl IconSet {
@@ -152,14 +155,17 @@ impl IconSet {
     /// `menu-radio` (a chosen radio item of a menu, the same dot; a theme
     /// that marks it with a check gives it its own image), `minus` (a mixed
     /// state), `chevron-down` (a select's trigger), `chevron-right` (a
-    /// submenu), `x` (a close button), `plus` (an increase button) and the
-    /// icons of a toast's tone: `toast-info`, `toast-success`,
+    /// submenu), `chevron-left`, `chevrons-left`, `chevrons-right` and
+    /// `ellipsis` (a pagination's buttons and gaps), `copy`, `arrow-down`, `arrow-up`,
+    /// `panel-left`, `calendar`, `clock`, `x` (a close button), `plus` (an increase
+    /// button) and the icons of a toast's tone: `toast-info`, `toast-success`,
     /// `toast-warning`, `toast-danger` and `toast-accent`.
     pub fn standard() -> Self {
         [
             ("check", CHECK),
             ("copy", COPY),
             ("arrow-down", ARROW_DOWN),
+            ("arrow-up", ARROW_UP),
             ("dot", DOT),
             ("menu-radio", DOT),
             ("minus", MINUS),
@@ -168,8 +174,10 @@ impl IconSet {
             ("chevron-left", CHEVRON_LEFT),
             ("chevrons-left", CHEVRONS_LEFT),
             ("chevrons-right", CHEVRONS_RIGHT),
+            ("ellipsis", ELLIPSIS),
             ("panel-left", PANEL_LEFT),
             ("calendar", CALENDAR),
+            ("clock", CLOCK),
             ("x", X),
             ("plus", PLUS),
             ("toast-info", TOAST_INFO),

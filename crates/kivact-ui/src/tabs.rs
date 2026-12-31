@@ -14,5 +14,5 @@ pub(crate) mod look;
 mod overflow;
 mod view;
 
-pub use overflow::TabOverflow;
+pub use overflow::{TabOverflow, TabSpacing};
 pub use view::{Tabs, tabs};

@@ -120,7 +120,7 @@ use kivact::prelude::*;
 fn app() -> impl IntoView {
     column((
         // Centered on both axes in a 240 px high box.
-        column((text("Hello"),))
+        column(text("Hello"))
             .style(style().height(240).align_items(Align::Center).justify_content(Justify::Center)),
         // The first button keeps its natural width; the second still stretches.
         column((

@@ -8,7 +8,7 @@
 use kivact_runtime::{Value, memo, require_setup};
 use kivact_types::Orientation;
 
-use crate::geometry::Rect;
+use crate::geometry::{Edges, Rect};
 use crate::view::node_ref::NodeRef;
 use crate::view::tree::ScrollState;
 
@@ -43,6 +43,35 @@ pub fn scroll_progress(scroller: NodeRef, axis: Orientation) -> Value<f64> {
     })
 }
 
+/// How much of `scroller`'s content is scrolled out of view past each edge, in
+/// logical px (0 on every edge while the content fits or the scroller is
+/// unbound). A look that fades or marks the edges with more content reads it.
+#[track_caller]
+pub fn scroll_overflow(scroller: NodeRef) -> Value<Edges<f64>> {
+    require_setup("scroll_overflow");
+    scroller.require_observation(
+        crate::view::state::RefObservation::Sources,
+        std::panic::Location::caller(),
+    );
+    memo(move || {
+        scroller
+            .tracked_observation()
+            .and_then(|observation| observation.scroll_geometry.try_get())
+            .map_or(Edges::all(0.0), hidden_edges)
+    })
+}
+
+/// The content hidden past each edge of a scroller in `state`.
+fn hidden_edges(state: ScrollState) -> Edges<f64> {
+    let after = |content: f64, viewport: f64, offset: f64| (content - viewport - offset).max(0.0);
+    Edges {
+        top: state.offset.y.max(0.0),
+        right: after(state.content.width, state.viewport.width, state.offset.x),
+        bottom: after(state.content.height, state.viewport.height, state.offset.y),
+        left: state.offset.x.max(0.0),
+    }
+}
+
 /// How far `target` has travelled through `scroller`'s viewport along `axis`,
 /// for `range` (the CSS `view()` timeline). The window layout boxes are used,
 /// so the target's own transform is ignored. 0 when either is unbound or the
@@ -59,7 +88,9 @@ pub fn view_progress(
     target.require_observation(crate::view::state::RefObservation::SourcesAndLayout, at);
     scroller.require_observation(crate::view::state::RefObservation::SourcesAndLayout, at);
     memo(move || {
-        let (Some(target), Some(scroller)) = (layout_rect(target), layout_rect(scroller)) else {
+        let (Some(target), Some(scroller)) =
+            (target.tracked_layout_rect(), scroller.tracked_layout_rect())
+        else {
             return 0.0;
         };
         let (Some((t_start, t_len)), Some((s_start, s_len))) =
@@ -69,15 +100,6 @@ pub fn view_progress(
         };
         view_ratio(range, s_len, t_len, t_start - s_start)
     })
-}
-
-/// The window layout box of `node`, tracked.
-fn layout_rect(node: NodeRef) -> Option<Rect> {
-    node.tracked_observation()?
-        .measured
-        .try_get()
-        .flatten()
-        .map(|measured| measured.layout_rect)
 }
 
 /// The start and length of `rect` along `axis`.

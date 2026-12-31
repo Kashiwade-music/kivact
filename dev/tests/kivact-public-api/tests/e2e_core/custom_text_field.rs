@@ -472,3 +472,33 @@ fn a_behavior_moves_a_page_with_the_line_queries() {
     assert_eq!(caret(), 40 * 8 + 7, "40 lines down: the end of `line 40`");
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
+
+#[test]
+fn a_standard_editor_reports_where_its_caret_and_selection_are() {
+    let (screen, seen) = mount(|| {
+        let seen = signal((0, 0));
+        let editor = kivact::interaction::use_text_edit(signal(String::from("abc")))
+            .on_selection_change(move |session: TextSession| {
+                let selection = session.selection();
+                seen.set((selection.start, selection.end));
+            });
+        (seen, node().name("Code").part(editor.control()))
+    });
+    screen.get_by_role(Role::TextBox, "Code").focus();
+    screen.press_key(Key::End);
+    screen.run_until_idle();
+    assert_eq!(seen.get_untracked(), (3, 3));
+    screen.press_key(Key::ArrowLeft);
+    screen.run_until_idle();
+    assert_eq!(seen.get_untracked(), (2, 2));
+    screen.press_key_with(
+        Key::Home,
+        Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    );
+    screen.run_until_idle();
+    assert_eq!(seen.get_untracked(), (0, 2));
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}

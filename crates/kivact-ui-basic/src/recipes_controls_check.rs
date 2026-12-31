@@ -1,14 +1,16 @@
-//! Role: Lyra recipes of the checkbox and switch: a label beside a drawn box or track.
+//! Role: Lyra recipes of the checkbox and switch: a label beside a box or a track.
 //!
-//! The drawn part is local paint, which a state style cannot carry, so the
-//! recipes read the state and draw the part with their own edge and fill.
+//! The row leaves room for the box or track at its start; the box and the
+//! track are parts of their own, so their colors and the thumb move.
 
-use crate::color::{BACKGROUND, FOREGROUND, INPUT, PRIMARY, PRIMARY_FOREGROUND, RING};
-use crate::recipe_parts::{CHECK, MINUS, field_fill, invalid_edge, stroke_glyph};
-use kivact::custom::PartState;
-use kivact::draw::{Draw, Path, Stroke};
-use kivact::geometry::{Point, Rect, Size};
-use kivact::style::{Align, Color, FlexDirection, Style, Theme, ThemeMode, style};
+use crate::color::{BACKGROUND, DESTRUCTIVE, FOREGROUND, INPUT, PRIMARY, PRIMARY_FOREGROUND};
+use crate::recipe_parts::{
+    CHECK, Glyph, MINUS, animated, animated_colors, focus_ring, invalid_edge, mark_box, stroke_mark,
+};
+use kivact::geometry::Point;
+use kivact::style::{
+    Align, Color, FlexDirection, Position, Style, Theme, ThemeMode, TransitionProp, pct, style,
+};
 use kivact::ui::ControlSize;
 use kivact::ui::theme::{CheckableState, CheckboxTheme, Look, SwitchTheme};
 use kivact::view::CheckedState;
@@ -16,156 +18,167 @@ use kivact::view::CheckedState;
 /// The side of the check box and the gap before its label.
 const CHECK_SIDE: f64 = 16.0;
 const LABEL_GAP: f64 = 8.0;
-/// The switch track (`h-[18.4px] w-[32px]`, `sm` and extra small: `h-[14px] w-[24px]`)
-/// and its thumb (`size-4`, `sm`: `size-3`).
-const TRACK: (f64, f64) = (32.0, 18.4);
-const THUMB: f64 = 16.0;
-const TRACK_SM: (f64, f64) = (24.0, 14.0);
-const THUMB_SM: f64 = 12.0;
-/// Room left of the drawn part so its 1 px focus ring is not cut.
-const LEAD: f64 = 1.0;
+/// The font size of a label (`text-xs`).
+const FONT: f64 = 12.0;
 
-/// The track and thumb of a switch of `size` (`sm` for Small).
-fn switch_metrics(size: ControlSize) -> ((f64, f64), f64) {
+/// The width and height of a switch's track (`h-[18.4px] w-[32px]`, `sm` and
+/// extra small: `h-[14px] w-[24px]`) and the side of its thumb (`size-4`,
+/// `sm`: `size-3`).
+fn switch_metrics(size: ControlSize) -> (f64, f64, f64) {
     match size {
-        ControlSize::ExtraSmall | ControlSize::Small => (TRACK_SM, THUMB_SM),
-        ControlSize::Medium | ControlSize::Large => (TRACK, THUMB),
+        ControlSize::ExtraSmall | ControlSize::Small => (24.0, 14.0, 12.0),
+        ControlSize::Medium | ControlSize::Large => (32.0, 18.4, 16.0),
     }
 }
 
-/// A label row with the room its drawn part needs on the left. The drawn
-/// box or track shows the focus ring itself, so the row draws none.
-fn toggle_row(drawn: f64) -> Style {
+/// A part of `width` by `height` alone, or with its label beside it. The part
+/// shows the focus ring itself, so the row draws none.
+fn toggle_row(width: f64, height: f64, state: &CheckableState) -> Style {
     style()
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
-        .min_height(TRACK.1.ceil())
-        .padding_left(LEAD + drawn + LABEL_GAP)
-        .font_size(12.0)
-        .line_height(1.0)
-        .color(FOREGROUND)
+        .flex_shrink(if state.shows_label { 1.0 } else { 0.0 })
+        .min_height(height)
+        .padding_left(if state.shows_label {
+            width + LABEL_GAP
+        } else {
+            width
+        })
+        .font_size(FONT)
+        .line_height(1.375)
+        .color(if state.invalid {
+            DESTRUCTIVE
+        } else {
+            FOREGROUND
+        })
         .focus_visible(style().outline_none())
 }
 
-/// The 1 px border inside `rect` and, when `halo` is given, the 1 px ring
-/// outside it: stroked, so a transparent fill shows what is behind.
-fn edge(d: &mut Draw, rect: Rect, radius: f64, border: Color, halo: Option<Color>) {
-    let stroke = Stroke::new(1.0);
-    let corners = |r: f64| [(r.max(0.0), r.max(0.0)); 4];
-    if let Some(halo) = halo {
-        let out = Rect::new(
-            rect.x - 0.5,
-            rect.y - 0.5,
-            rect.width + 1.0,
-            rect.height + 1.0,
-        );
-        let path = Path::new().rounded_rect(out, corners(radius + 0.5));
-        d.stroke_path(&path, &stroke, halo);
-    }
-    let inner = Rect::new(
-        rect.x + 0.5,
-        rect.y + 0.5,
-        rect.width - 1.0,
-        rect.height - 1.0,
-    );
-    let path = Path::new().rounded_rect(inner, corners(radius - 0.5));
-    d.stroke_path(&path, &stroke, border);
+/// A box of `width` by `height` at the start of the row, in the middle of its
+/// height.
+fn at_start(width: f64, height: f64) -> Style {
+    style()
+        .position(Position::Absolute)
+        .left(0.0)
+        .top(pct(50.0) - height / 2.0)
+        .size(width, height)
 }
 
-/// The border and ring of a drawn toggle part in its state: invalid over
-/// focus-visible over `rest`.
-fn toggle_edge(
-    input: &PartState,
-    invalid: bool,
-    dark: bool,
-    rest: Color,
-) -> (Color, Option<Color>) {
-    if invalid {
-        let (border, ring) = invalid_edge(dark);
-        (border, Some(ring))
-    } else if input.is_focus_visible() {
-        (RING, Some(RING.with_alpha(0.5)))
+/// The border and ring of `part` in its state: invalid over focus-visible. In
+/// a choice card the card shows the focus.
+fn toggle_edge(part: Style, t: &Theme, state: &CheckableState) -> Style {
+    if state.invalid {
+        let (border, ring) = invalid_edge(t.mode() == ThemeMode::Dark);
+        part.border_color(border).outline(1.0, ring)
+    } else if state.input.is_focus_visible() && !state.framed {
+        part.merge(&focus_ring(t))
     } else {
-        (rest, None)
+        part
     }
-}
-
-fn draw_checkbox(state: &CheckableState, dark: bool, d: &mut Draw, size: Size) {
-    let rect = Rect::new(
-        LEAD,
-        ((size.height - CHECK_SIDE) / 2.0).round(),
-        CHECK_SIDE,
-        CHECK_SIDE,
-    );
-    let on = state.checked() != CheckedState::Unchecked;
-    // `data-checked:bg-primary`; unchecked only `dark:bg-input/30`.
-    d.fill_rect(rect, if on { PRIMARY } else { field_fill(dark) });
-    let (border, halo) = toggle_edge(&state.input, state.invalid, dark, INPUT);
-    // `aria-invalid:aria-checked:border-primary`.
-    let border = if on && !state.input.is_focus_visible() {
-        PRIMARY
-    } else {
-        border
-    };
-    edge(d, rect, 0.0, border, halo);
-    if on {
-        let glyph = if state.is_mixed() { MINUS } else { CHECK };
-        stroke_glyph(
-            d,
-            Point::new(rect.x + 1.0, rect.y + 1.0),
-            14.0,
-            glyph,
-            PRIMARY_FOREGROUND,
-        );
-    }
-}
-
-fn draw_switch(state: &CheckableState, dark: bool, d: &mut Draw, size: Size) {
-    let on = state.is_checked();
-    let ((width, height), side) = switch_metrics(state.size);
-    let track = Rect::new(LEAD, (size.height - height) / 2.0, width, height);
-    let radius = height / 2.0;
-    let fill = match (on, dark) {
-        (true, _) => PRIMARY,
-        (false, false) => INPUT,
-        (false, true) => INPUT.with_alpha(0.8),
-    };
-    // The fill reaches under the transparent `border`.
-    d.rounded_rect(track, radius, fill);
-    let (border, halo) = toggle_edge(&state.input, state.invalid, dark, Color::TRANSPARENT);
-    if halo.is_some() {
-        edge(d, track, radius, border, halo);
-    }
-    // `translate-x-[calc(100%-2px)]` inside the 1 px transparent border.
-    let x = track.x + 1.0 + if on { side - 2.0 } else { 0.0 };
-    let thumb = match (on, dark) {
-        (_, false) => BACKGROUND,
-        (true, true) => PRIMARY_FOREGROUND,
-        (false, true) => FOREGROUND,
-    };
-    d.rounded_rect(
-        Rect::new(x, track.y + (height - side) / 2.0, side, side),
-        side / 2.0,
-        thumb,
-    );
 }
 
 /// The checkbox: a 16 px box and its label.
-fn checkbox(t: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
-    let (dark, state) = (t.mode() == ThemeMode::Dark, **state);
-    toggle_row(CHECK_SIDE).paint(move |d, size| draw_checkbox(&state, dark, d, size))
+fn checkbox(_: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
+    toggle_row(CHECK_SIDE, CHECK_SIDE, state)
+}
+
+/// `size-4 border border-input dark:bg-input/30`, `primary` while checked or
+/// mixed.
+fn checkbox_box(t: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
+    let on = state.checked() != CheckedState::Unchecked;
+    let part =
+        mark_box(t.mode() == ThemeMode::Dark, on, false).merge(&at_start(CHECK_SIDE, CHECK_SIDE));
+    let part = toggle_edge(animated_colors(part), t, state);
+    // `aria-invalid:aria-checked:border-primary`.
+    if on && state.invalid {
+        part.border_color(PRIMARY)
+    } else {
+        part
+    }
+}
+
+/// `size-3.5` in the box, shown at once (`transition-none`).
+fn mark(glyph: Glyph, shown: bool) -> Style {
+    let mark = style()
+        .position(Position::Absolute)
+        .left(0.0)
+        .top(0.0)
+        .size(14.0, 14.0);
+    if shown {
+        mark.paint(move |d, _| {
+            stroke_mark(d, Point::default(), glyph);
+        })
+    } else {
+        mark
+    }
+}
+
+fn checkbox_check(_: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
+    mark(CHECK, state.is_checked())
+}
+
+fn checkbox_mixed(_: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
+    mark(MINUS, state.is_mixed())
 }
 
 /// The switch: a track with a thumb and its label.
-fn switch(t: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
-    let (dark, state) = (t.mode() == ThemeMode::Dark, **state);
-    let (track, _) = switch_metrics(state.size);
-    toggle_row(track.0).paint(move |d, size| draw_switch(&state, dark, d, size))
+fn switch(_: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
+    let (width, height, _) = switch_metrics(state.size);
+    // `leading-snug`, but one line is no taller than a small switch.
+    toggle_row(width, height, state).line_height(f64::min(1.375, height / FONT))
+}
+
+/// `rounded-full bg-input` (`/80` in the dark), `primary` while on. The fill
+/// reaches under the transparent border.
+fn switch_track(t: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
+    let (width, height, _) = switch_metrics(state.size);
+    let fill = match (state.is_checked(), t.mode()) {
+        (true, _) => PRIMARY,
+        (false, ThemeMode::Dark) => INPUT.with_alpha(0.8),
+        (false, _) => INPUT,
+    };
+    let track = animated(at_start(width, height))
+        .border_radius(height / 2.0)
+        .border(1.0, Color::TRANSPARENT)
+        .background(fill);
+    toggle_edge(track, t, state)
+}
+
+/// `rounded-full bg-background`; on, it stands at the end of the track
+/// (`translate-x-[calc(100%-2px)]`).
+fn switch_thumb(t: &Theme, state: &Look<CheckableState>, _base: Style) -> Style {
+    let (_, height, side) = switch_metrics(state.size);
+    let on = state.is_checked();
+    let fill = match (on, t.mode()) {
+        (true, ThemeMode::Dark) => PRIMARY_FOREGROUND,
+        (false, ThemeMode::Dark) => FOREGROUND,
+        _ => BACKGROUND,
+    };
+    style()
+        .position(Position::Absolute)
+        .left(0.0)
+        .top((height - side) / 2.0 - 1.0)
+        .size(side, side)
+        .border_radius(side / 2.0)
+        .background(fill)
+        .translate_x(if on { side - 2.0 } else { 0.0 })
+        .transition(TransitionProp::Transform, crate::recipe_parts::tween())
 }
 
 /// Installs the checkbox and the switch.
 pub(crate) fn install(theme: Theme) -> Theme {
     theme
-        .with(CheckboxTheme::default().root(checkbox))
-        .with(SwitchTheme::default().root(switch))
+        .with(
+            CheckboxTheme::default()
+                .root(checkbox)
+                .indicator(checkbox_box)
+                .check(checkbox_check)
+                .mixed(checkbox_mixed),
+        )
+        .with(
+            SwitchTheme::default()
+                .root(switch)
+                .track(switch_track)
+                .thumb(switch_thumb),
+        )
 }

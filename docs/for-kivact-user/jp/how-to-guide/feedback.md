@@ -25,23 +25,25 @@ fn feedback() -> impl Element {
             .footer(text("Available offline"))
             .name("Local workspace")
             .selected(chosen),
-        ui::input_group("Website", (
+        ui::input_group((
             ui::input_addon("https://"),
             ui::text_input(signal(String::new())).label("Host"),
-        )).size(ControlSize::Large),
+        ))
+        .label("Website")
+        .size(ControlSize::Large),
     ))
 }
 ```
 
-empty state の `.icon(..)` と `.actions(..)` は一度だけ構築する view を受け取ります。title は見出しです。`.heading_level(..)` は定数またはリアクティブな `u8` を受け取り、1～6 に制限します。`.announce(true)` を指定すると mount ごとに一度だけ polite に読み上げます。その後 title や description が変わっても表示だけを更新し、再度読み上げません。
+empty state の `.icon(..)` と `.actions(..)` は一度だけ構築する view を受け取ります。`.icon(..)` は theme のアイコンの枠に入り、代わりに `.media(..)` を使うと avatar などの任意の view を置けます。`.description_content(..)` は description の代わりに、リンクなどを含む view を描きます。title は見出しです。`.heading_level(..)` は定数またはリアクティブな `u8` を受け取り、1～6 に制限します。`.announce(true)` を指定すると mount ごとに一度だけ polite に読み上げます。その後 title や description が変わっても表示だけを更新し、再度読み上げません。
 
-alert は `Role::Alert` と assertive な live region を公開します。表示しても focus は移動せず、アプリが取り除くか利用者が閉じるまで残ります。`.tone(..)` は定数またはリアクティブな意味上の tone を受け取ります。`.icon(..)` と `.actions(..)` で内容を追加し、`.dismissible(..)` で閉じる操作の表示を切り替え、`.dismiss_label(..)` で操作の読み上げ名を指定します。`.on_dismiss(..)` で閉じたことを受け取れます。閉じると core の focus 復元を通じて直前の外側の focus を復元し、callback を呼びます。`AlertVariant::Banner` は幅全体を使う構造を選びます。
+title を空にした alert は description だけを表示し、それが名前になります。alert は `Role::Alert` と assertive な live region を公開します。表示しても focus は移動せず、アプリが取り除くか利用者が閉じるまで残ります。`.tone(..)` は定数またはリアクティブな意味上の tone を受け取ります。`.icon(..)` と `.actions(..)` で内容を追加し、`.dismissible(..)` で閉じる操作の表示を切り替え、`.dismiss_label(..)` で操作の読み上げ名を指定します。`.on_dismiss(..)` で閉じたことを受け取れます。閉じると core の focus 復元を通じて直前の外側の focus を復元し、callback を呼びます。`AlertVariant::Banner` は幅全体を使う構造を選びます。
 
 詳細を付ける場合は `.content(|| view)` を使います。開くたびに詳細を構築し直します。`.collapsible(..)` で開閉操作を有効にし、`.open(binding)` で開閉をアプリの状態に接続します。`.collapsible(true)` を指定しなければ詳細は表示したままです。
 
 card は必須引数に本文を受け取り、`.header(..)`、`.media(..)`、`.footer(..)` で領域を追加します。`.on_press(..)` を指定するとキーボード操作可能な button になり、`.selected(binding)` を指定すると checkbox になります。操作可能な card には `.name(..)` で読み上げ名を付け、操作できない間は `.disabled(..)` を使います。
 
-`input_group(label, children)` は構築済みの子、または子を組み立てる closure を受け取ります。closure は `.size(..)` を継承する scope 内で一度だけ実行されるため、子自身の size 指定が優先します。`.start(..)` と `.end(..)` は横並びの付加領域、`.block_start(..)` と `.block_end(..)` は上下の付加領域です。`input_addon(text)` は操作しないテキストを表示します。
+`input_group(children)` は構築済みの子、または子を組み立てる closure を受け取ります。closure は `.size(..)` を継承する scope 内で一度だけ実行されるため、子自身の size 指定が優先します。`.start(..)` と `.end(..)` は横並びの付加領域、`.block_start(..)` と `.block_end(..)` は上下の付加領域です。`input_addon(text)` は操作しないテキストを表示します。`.label(..)` か、グループを囲む `field` が入力欄の名前になります。
 
 ## フィードバックの動作を選ぶ
 

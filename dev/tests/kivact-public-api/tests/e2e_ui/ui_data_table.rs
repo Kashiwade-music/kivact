@@ -727,3 +727,24 @@ fn dragging_a_row_reports_one_place_per_step() {
     );
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
+
+#[test]
+fn writing_the_filter_from_a_toolbar_shows_the_first_page() {
+    let (screen, page) = mount_with(options(), || {
+        let page = signal(1usize);
+        let table = data_table(people(), |p: &Person| p.id, columns())
+            .filter(signal(String::new()))
+            .page(page, 2)
+            .toolbar(|table| {
+                table
+                    .filter
+                    .map(|query| button("Only a").on_press(move || query.set("a".to_owned())))
+            });
+        (page, table)
+    });
+    assert_eq!(names(&screen), ["Linus", "Alan"]);
+    screen.get_by_role(Role::Button, "Only a").click();
+    assert_eq!(page.get_untracked(), 0);
+    assert_eq!(names(&screen), ["Ada", "Grace"]);
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}

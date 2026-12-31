@@ -1,49 +1,59 @@
-//! Role: The pagination component, its page controls and summary rendering.
+//! Role: The pagination component: its page controls, page size and summary.
 
-use crate::pagination::look::PaginationSummary;
-use crate::pagination::look::PaginationTheme;
-use crate::pagination::look::{PageItem, PaginationMode};
-use kivact_core::custom::Caller;
-use kivact_core::state::{IntoValue, Signal, Value, memo};
-use kivact_core::view::{
-    CurrentItem, Element, IntoView, Node, Orientation, Role, View, for_each, node, text,
+use crate::pagination::cells::{PaginationWindow, is_at_end, pages, target_page};
+use crate::pagination::count::{IntoPageCount, PageSizes};
+use crate::pagination::look::{
+    PageItem, PaginationItemState, PaginationMode, PaginationSummary, PaginationTheme,
 };
+use kivact_core::custom::Caller;
+use kivact_core::i18n::message;
+use kivact_core::state::{IntoValue, Signal, Value, binding, memo};
+use kivact_core::view::{
+    CurrentItem, Element, Handled, IntoView, Key, Node, NodeRef, Orientation, ReadingDirection,
+    Role, Variants, View, dynamic, for_each, icon, node, node_ref, text, use_direction,
+};
+use kivact_interaction::ListItem;
 use kivact_macros::component;
 use std::rc::Rc;
 
-/// The page count's source: `count` pages, or an item total with the page size.
-enum PageCount {
-    Pages(Value<usize>),
-    Items(Value<u64>),
-}
-
-/// Page controls backed by the application's zero-based page binding.
+/// Buttons that move `page`, a zero-based page of `count`: the number of pages,
+/// or [`PagedItems`](crate::PagedItems).
 ///
-/// `count` is the number of pages; `total_items(..)` derives the page count
-/// from an item total and the page size instead. `page_size(..)` binds the
-/// number of items per page, and `page_size_options(..)` offers those sizes in
-/// a select control. `page_label(..)` names the editable page field.
-/// `siblings(..)` is the number of neighbours shown on either side of the
-/// current page, `first_last(..)` shows explicit first and last controls, and
-/// `step(..)` is the number of pages moved by the previous and next controls.
-/// `has_more(..)` permits forward navigation while the total is not yet known.
-/// `mode(..)` selects the structural presentation at construction time, and
-/// `window(..)` the page-window enumeration. `item(..)` replaces the visible
-/// contents of every cell (its behavior stays on the cell), `label_format(..)`
-/// formats the one-based visible page numbers, and `summary(..)` replaces the
-/// summary presentation using the actual zero-based page and total inputs.
+/// `mode` is what stands between the previous and next buttons: the page
+/// numbers, dots, a page field, the position as "2 / 10", or nothing.
+///
+/// - `arrows(false)` leaves the previous and next buttons out, and `first_last(true)` adds
+///   the first and last ones. `step` is how many pages an arrow moves (default 1).
+/// - `siblings` is how many pages show on either side of the current one (default 1), and
+///   `window` how the numbers are chosen.
+/// - `has_more(true)` is for a total that is not known yet: `count` is what is known, an
+///   ellipsis follows it, and the next button goes on past it.
+/// - `label_format` writes the one-based page numbers, `item` replaces what a cell shows and
+///   `summary` what is said about the position.
+///
+/// ```no_run
+/// use kivact::prelude::*;
+/// use kivact::ui::{PagedItems, pagination};
+///
+/// fn pager() -> impl IntoView {
+///     let page = signal(0);
+///     pagination(12, page)
+/// }
+///
+/// fn results(found: Value<u64>) -> impl IntoView {
+///     let (page, page_size) = (signal(0), signal(20));
+///     pagination(PagedItems::with_sizes(found, page_size, vec![20, 50, 100]), page)
+/// }
+/// ```
 #[component]
-pub fn pagination(
-    count: Value<usize>,
+pub fn pagination<C: IntoPageCount<Kind>, Kind>(
+    count: C,
     page: Signal<usize>,
-    total_items: Option<Value<u64>>,
     #[prop(default = 1)] siblings: Value<usize>,
+    #[prop(default = true)] arrows: Value<bool>,
     #[prop(default = false)] first_last: Value<bool>,
     #[prop(default = 1)] step: Value<usize>,
     #[prop(default = false)] has_more: Value<bool>,
-    page_size: Option<Signal<u32>>,
-    page_size_options: Option<Value<Vec<u32>>>,
-    page_label: Option<Value<String>>,
     #[prop(default = PaginationMode::Pages)] mode: PaginationMode,
     #[prop(default = PaginationWindow::Adjacent)] window: PaginationWindow,
     item: Option<Rc<dyn Fn(PageItem) -> View>>,
@@ -52,13 +62,8 @@ pub fn pagination(
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
-    let disabled = caller.disabled().unwrap_or_else(|| false.into_value());
-    let count = total_items.map_or(PageCount::Pages(count), PageCount::Items);
-    let total_items = match &count {
-        PageCount::Items(value) => Some(*value),
-        PageCount::Pages(_) => None,
-    };
-    let count = page_count(count, page_size);
+    let count = count.into_page_count();
+    let (items, count) = (count.items(), count.pages());
     let current = memo(move || {
         if has_more.get() {
             page.get()
@@ -66,210 +71,320 @@ pub fn pagination(
             page.get().min(count.get().saturating_sub(1))
         }
     });
-    let format: Rc<dyn Fn(usize) -> String> = match label_format {
-        Some(format) => format,
-        None => Rc::new(|n: usize| n.to_string()),
-    };
-    let options = Rc::new(PageOptions {
-        step,
-        has_more,
-        item,
-        format,
-        mode,
-        window,
-        siblings,
-        first_last,
-        variants: variants.clone(),
+    let facts = memo(move || PaginationSummary {
+        page: current.get(),
+        count: count.get(),
+        total_items: items.map(|items| items.total.get()),
+        page_size: items.map_or(1, |items| items.page_size.get().max(1)),
+        has_more: has_more.get(),
     });
-    let facts = summary_source(total_items, page_size, current, count, has_more);
-    let root = node()
-        .role(Role::Navigation)
-        .name(kivact_core::i18n::message("pagination.label", "Pagination"));
-    render_pagination(
-        root,
+    let pager = Rc::new(Pager {
         page,
         current,
         count,
-        disabled,
-        options,
-        PageExtras {
-            summary,
-            page_size,
-            size_options: page_size_options.unwrap_or_else(|| Vec::<u32>::new().into_value()),
-            page_label: page_label
-                .unwrap_or_else(|| kivact_core::i18n::message("pagination.page", "Page")),
-            facts,
-        },
-    )
-}
-
-fn cells(
-    page: usize,
-    count: usize,
-    siblings: usize,
-    ends: bool,
-    window: PaginationWindow,
-) -> Vec<(usize, PageItem)> {
-    let mut out = Vec::new();
-    if ends {
-        out.push(PageItem::First);
-    }
-    out.push(PageItem::Previous);
-    out.extend(match window {
-        PaginationWindow::Adjacent => adjacent_pages(page, count, siblings),
-        PaginationWindow::Buffered => buffered_pages(page, count, siblings),
+        disabled: caller.disabled().unwrap_or_else(|| false.into_value()),
+        step,
+        has_more,
+        item,
+        format: label_format.unwrap_or_else(|| Rc::new(|n: usize| n.to_string())),
+        mode,
+        variants: variants.clone(),
     });
-    out.push(PageItem::Next);
-    if ends {
-        out.push(PageItem::Last);
-    }
-    out.into_iter()
-        .enumerate()
-        .map(|(at, item)| (if item == PageItem::Ellipsis { at } else { 0 }, item))
-        .collect()
+    let middle = match mode {
+        PaginationMode::Pages => pager.cells(memo(move || {
+            pages(
+                current.get(),
+                count.get(),
+                siblings.get(),
+                window,
+                has_more.get(),
+            )
+        })),
+        PaginationMode::Dots => pager.dots(),
+        PaginationMode::Input => {
+            let name = message("pagination.page", "Page");
+            let field = crate::pagination::draft::input(page, count, name, pager.disabled);
+            wrapped(field, &variants, facts, |r| r.input_recipe()).into_view()
+        }
+        PaginationMode::Compact | PaginationMode::Arrows => ().into_view(),
+    };
+    let summary = render_summary(summary, mode, facts, &variants);
+    let is_summary_between = matches!(mode, PaginationMode::Compact | PaginationMode::Input);
+    let (between, after) = if is_summary_between {
+        (summary, None)
+    } else {
+        (None, summary)
+    };
+    let before_pages = pager.ends(first_last, arrows, [PageItem::First, PageItem::Previous]);
+    let after_pages = pager.ends(arrows, first_last, [PageItem::Next, PageItem::Last]);
+    let controls = wrapped(
+        (before_pages, between, middle, after_pages, after),
+        &variants,
+        facts,
+        |r| r.controls_recipe(),
+    );
+    let sizes = items.and_then(|items| items.sizes).map(|sizes| {
+        wrapped(size_selector(sizes, page), &variants, facts, |r| {
+            r.sizes_recipe()
+        })
+    });
+    let root = node()
+        .role(Role::Navigation)
+        .name(message("pagination.label", "Pagination"));
+    // The dots move the focus themselves, with the page.
+    let root = if mode == PaginationMode::Dots {
+        root
+    } else {
+        root.roving_focus(Orientation::Horizontal)
+    };
+    crate::layer::with_base_recipe_style(
+        root,
+        |r: &PaginationTheme| r.root_recipe(),
+        &variants,
+        || (),
+    )
+    .child((sizes, controls))
 }
-/// Application-provided presentation for a pagination cell.
-type PageSlot = Rc<dyn Fn(PageItem) -> View>;
-type SummarySlot = Rc<dyn Fn(Value<PaginationSummary>) -> View>;
 
-/// Immutable presentation and navigation inputs shared by mounted page cells.
-struct PageOptions {
-    step: Value<usize>,
-    has_more: Value<bool>,
-    item: Option<PageSlot>,
-    format: Rc<dyn Fn(usize) -> String>,
-    mode: PaginationMode,
-    window: PaginationWindow,
-    siblings: Value<usize>,
-    first_last: Value<bool>,
-    variants: kivact_core::view::Variants,
-}
-fn page_control(
-    cell: PageItem,
+/// What the cells of a pagination share.
+struct Pager {
     page: Signal<usize>,
     current: Value<usize>,
     count: Value<usize>,
     disabled: Value<bool>,
-    options: &PageOptions,
-    dot: Option<DotNavigation>,
-) -> View {
-    let (label, body) = page_content(cell, options);
-    if matches!(cell, PageItem::Ellipsis) {
-        return crate::layer::with_recipe_style(
-            node().name(label),
-            |r: &PaginationTheme| r.ellipsis_recipe(),
-            &options.variants,
+    step: Value<usize>,
+    has_more: Value<bool>,
+    item: Option<Rc<dyn Fn(PageItem) -> View>>,
+    format: Rc<dyn Fn(usize) -> String>,
+    mode: PaginationMode,
+    variants: Variants,
+}
+
+/// One dot of a row of dots, and the row, which the arrow keys walk.
+struct Dot {
+    index: usize,
+    row: Rc<Vec<NodeRef>>,
+}
+
+impl Pager {
+    /// The cells of a changing list.
+    fn cells(self: &Rc<Self>, cells: Value<Vec<PageItem>>) -> View {
+        let pager = self.clone();
+        // A row can have two ellipses: the second is told from the first by its place.
+        let keyed = memo(move || {
+            let cells = cells.get().into_iter().enumerate();
+            cells
+                .map(|(at, cell)| (if cell == PageItem::Ellipsis { at } else { 0 }, cell))
+                .collect::<Vec<_>>()
+        });
+        for_each(
+            keyed,
+            |cell| *cell,
+            move |cell| pager.cell(cell.get_untracked().1, None),
+        )
+        .into_view()
+    }
+
+    /// The controls at one end: each of `cells` while its flag is on.
+    fn ends(
+        self: &Rc<Self>,
+        outer: Value<bool>,
+        inner: Value<bool>,
+        [first, second]: [PageItem; 2],
+    ) -> View {
+        self.cells(memo(move || {
+            [(outer.get(), first), (inner.get(), second)]
+                .into_iter()
+                .filter_map(|(shown, cell)| shown.then_some(cell))
+                .collect()
+        }))
+    }
+
+    /// A button for each page, drawn as a dot.
+    fn dots(self: &Rc<Self>) -> View {
+        let pager = self.clone();
+        let dots = dynamic(self.count, move |count| {
+            let row = Rc::new((0..count).map(|_| node_ref()).collect::<Vec<_>>());
+            (0..count)
+                .map(|index| {
+                    let row = row.clone();
+                    pager.cell(PageItem::Page(index), Some(Dot { index, row }))
+                })
+                .collect::<Vec<_>>()
+        });
+        crate::layer::with_recipe_style(
+            node()
+                .role(Role::Group)
+                .name(message("pagination.dots", "Page indicators"))
+                .child(dots),
+            |r: &PaginationTheme| r.dots_recipe(),
+            &self.variants,
             || (),
         )
-        .child(body)
-        .into_view();
+        .into_view()
     }
-    let has_more = options.has_more;
-    let step = options.step;
-    let selected = memo(move || matches!(cell, PageItem::Page(n) if n == current.get()));
-    let mode = options.mode;
-    let click_targets = dot.as_ref().map(|dot| dot.targets.clone());
-    let control = crate::button("")
-        .name(label)
-        .with_node(|n| n.role(Role::Button))
-        .with_node(|n| n.selected(selected))
-        .with_node(|n| n.current_item(move || selected.get().then_some(CurrentItem::Page)))
-        .disabled(move || {
-            control_disabled(
-                cell,
-                current.get(),
-                count.get(),
-                disabled.get(),
-                has_more.get(),
-            )
-        })
-        .on_press(move || {
-            let at = current.get_untracked();
-            let last = count.get_untracked().saturating_sub(1);
-            let delta = step.get_untracked().max(1);
-            let next = target_page(cell, at, last, delta);
-            page.set(if has_more.get_untracked() {
-                next
-            } else {
-                next.min(last)
-            });
-            if let Some(targets) = &click_targets {
-                targets[page.get_untracked().min(targets.len() - 1)].focus();
-            }
-        });
-    let control = if let Some(dot) = dot {
-        dot_control(control, dot, page, selected, disabled)
-    } else {
-        control
-    };
-    crate::layer::with_recipe_style(
-        control,
-        |r: &PaginationTheme| r.item_recipe(),
-        &options.variants,
-        move || crate::theme::PaginationItemState {
+
+    /// The button of `cell`, or the mark of an ellipsis.
+    fn cell(&self, cell: PageItem, dot: Option<Dot>) -> View {
+        let (current, count) = (self.current, self.count);
+        let selected = memo(move || matches!(cell, PageItem::Page(n) if n == current.get()));
+        let mode = self.mode;
+        let state = move || PaginationItemState {
             current: selected.get(),
             item: cell,
             mode,
-        },
-    )
-    .children((body,))
-    .into_view()
-}
-fn target_page(cell: PageItem, at: usize, last: usize, delta: usize) -> usize {
-    match cell {
-        PageItem::First => 0,
-        PageItem::Previous => at.saturating_sub(delta),
-        PageItem::Next => at.saturating_add(delta),
-        PageItem::Last => last,
-        PageItem::Page(n) => n,
-        PageItem::Ellipsis => at,
+        };
+        let name = self.name(cell);
+        let body = match &self.item {
+            Some(slot) => slot(cell),
+            None => self.body(cell, state),
+        };
+        if cell == PageItem::Ellipsis {
+            return crate::layer::with_recipe_style(
+                node().role(Role::Text).name(name),
+                |r: &PaginationTheme| r.ellipsis_recipe(),
+                &self.variants,
+                || (),
+            )
+            .child(body)
+            .into_view();
+        }
+        let (page, step, has_more, disabled) = (self.page, self.step, self.has_more, self.disabled);
+        let row = dot.as_ref().map(|dot| dot.row.clone());
+        let control = crate::button(name)
+            .hide_label(true)
+            .disabled(move || {
+                disabled.get() || is_at_end(cell, current.get(), count.get(), has_more.get())
+            })
+            .on_press(move || {
+                let last = count.get_untracked().saturating_sub(1);
+                let step = step.get_untracked().max(1);
+                let next = target_page(cell, current.get_untracked(), last, step);
+                page.set(if has_more.get_untracked() {
+                    next
+                } else {
+                    next.min(last)
+                });
+                if let Some(row) = &row {
+                    focus_dot(row, page);
+                }
+            })
+            .with_node(|button| {
+                button
+                    .selected(selected)
+                    .current_item(move || selected.get().then_some(CurrentItem::Page))
+            });
+        let control = match dot {
+            Some(dot) => dot_control(control, dot, page, selected, disabled),
+            None => control,
+        };
+        crate::layer::with_recipe_style(
+            control,
+            |r: &PaginationTheme| r.item_recipe(),
+            &self.variants,
+            state,
+        )
+        .children(body)
+        .into_view()
+    }
+
+    /// What assistive technology calls `cell`.
+    fn name(&self, cell: PageItem) -> Value<String> {
+        match cell {
+            PageItem::First => message("pagination.first", "First page"),
+            PageItem::Previous => message("pagination.previous", "Previous page"),
+            PageItem::Next => message("pagination.next", "Next page"),
+            PageItem::Last => message("pagination.last", "Last page"),
+            PageItem::Page(n) => (self.format)(n + 1).into_value(),
+            PageItem::Ellipsis => message("pagination.more", "More pages"),
+        }
+    }
+
+    /// What `cell` shows: an arrow and its word, or the page number.
+    fn body(&self, cell: PageItem, state: impl Fn() -> PaginationItemState + 'static) -> View {
+        let is_rtl = use_direction() == ReadingDirection::Rtl;
+        let arrow = |ltr: &'static str, rtl: &'static str| {
+            crate::layer::with_recipe_style(
+                icon(if is_rtl { rtl } else { ltr }),
+                |r: &PaginationTheme| r.arrow_recipe(),
+                &self.variants,
+                state,
+            )
+        };
+        match cell {
+            PageItem::First => arrow("chevrons-left", "chevrons-right").into_view(),
+            PageItem::Previous => (
+                arrow("chevron-left", "chevron-right"),
+                text(message("pagination.back", "Previous")),
+            )
+                .into_view(),
+            PageItem::Next => (
+                text(message("pagination.forward", "Next")),
+                arrow("chevron-right", "chevron-left"),
+            )
+                .into_view(),
+            PageItem::Last => arrow("chevrons-right", "chevrons-left").into_view(),
+            PageItem::Page(_) if self.mode == PaginationMode::Dots => text("•").into_view(),
+            PageItem::Page(n) => text((self.format)(n + 1)).into_view(),
+            PageItem::Ellipsis => arrow("ellipsis", "ellipsis").into_view(),
+        }
     }
 }
-fn visible_cells(
-    current: Value<usize>,
-    count: Value<usize>,
-    siblings: Value<usize>,
-    first_last: Value<bool>,
-    mode: PaginationMode,
-    window: PaginationWindow,
-) -> Value<Vec<(usize, PageItem)>> {
-    memo(move || {
-        let mut cells = cells(
-            current.get(),
-            count.get(),
-            siblings.get(),
-            first_last.get(),
-            window,
-        );
-        if mode != PaginationMode::Pages && mode != PaginationMode::Dots {
-            cells.retain(|(_, c)| !matches!(c, PageItem::Page(_) | PageItem::Ellipsis));
-        }
-        if mode == PaginationMode::None {
-            cells.clear();
-        }
-        cells
-    })
+
+/// `control` as `dot` of its row: the row is one tab stop, on the current
+/// page, and the arrow keys move the page and the focus around it.
+fn dot_control(
+    control: crate::Button,
+    dot: Dot,
+    page: Signal<usize>,
+    selected: Value<bool>,
+    disabled: Value<bool>,
+) -> crate::Button {
+    let direction = use_direction();
+    control
+        .node_ref(dot.row[dot.index])
+        .focusable(move || selected.get() && !disabled.get())
+        .on_key(move |event| {
+            if disabled.get_untracked() {
+                return Handled::No;
+            }
+            let forward = match event.key() {
+                Key::ArrowLeft => direction == ReadingDirection::Rtl,
+                Key::ArrowRight => direction != ReadingDirection::Rtl,
+                _ => return Handled::No,
+            };
+            let count = dot.row.len();
+            page.set(if forward {
+                (dot.index + 1) % count
+            } else {
+                dot.index.checked_sub(1).unwrap_or(count - 1)
+            });
+            focus_dot(&dot.row, page);
+            Handled::Yes
+        })
 }
-fn page_count(count: PageCount, page_size: Option<Signal<u32>>) -> Value<usize> {
-    memo(move || match &count {
-        PageCount::Items(total) => total
-            .get()
-            .div_ceil(u64::from(page_size.map_or(1, |size| size.get().max(1))))
-            .min(usize::MAX as u64) as usize,
-        PageCount::Pages(count) => count.get(),
-    })
+
+/// Moves the focus to the dot of the page the binding ended up on.
+fn focus_dot(row: &[NodeRef], page: Signal<usize>) {
+    let at = page.get_untracked().min(row.len().saturating_sub(1));
+    if let Some(dot) = row.get(at) {
+        dot.focus();
+    }
 }
-fn size_selector(size: Signal<u32>, size_options: Value<Vec<u32>>, page: Signal<usize>) -> View {
+
+fn size_selector(sizes: PageSizes, page: Signal<usize>) -> View {
+    let PageSizes {
+        chosen: size,
+        options,
+    } = sizes;
     crate::select(
         move || {
-            size_options
-                .get()
-                .into_iter()
-                .filter(|n| *n > 0)
-                .map(|n| kivact_interaction::ListItem::new(n, n.to_string()))
+            let sizes = options.get().into_iter().filter(|size| *size > 0);
+            sizes
+                .map(|size| ListItem::new(size, size.to_string()))
                 .collect::<Vec<_>>()
         },
-        kivact_core::state::binding(
+        binding(
             move || Some(size.get()),
             move |next| {
                 if let Some(next) = next {
@@ -279,452 +394,33 @@ fn size_selector(size: Signal<u32>, size_options: Value<Vec<u32>>, page: Signal<
             },
         ),
     )
-    .label("Items per page")
+    .label(message("pagination.sizes", "Items per page"))
     .into_view()
 }
 
-fn page_content(cell: PageItem, options: &PageOptions) -> (String, View) {
-    let label = match cell {
-        PageItem::First => "First page".to_owned(),
-        PageItem::Previous => "Previous page".to_owned(),
-        PageItem::Next => "Next page".to_owned(),
-        PageItem::Last => "Last page".to_owned(),
-        PageItem::Page(n) => (options.format)(n + 1),
-        PageItem::Ellipsis => "More pages".to_owned(),
-    };
-    let body = options.item.as_ref().map_or_else(
-        || {
-            text(
-                if options.mode == PaginationMode::Dots && matches!(cell, PageItem::Page(_)) {
-                    "•".to_owned()
-                } else {
-                    label.clone()
-                },
-            )
-            .into_view()
-        },
-        |slot| slot(cell),
-    );
-    (label, body)
-}
-
-fn summary_source(
-    total: Option<Value<u64>>,
-    size: Option<Signal<u32>>,
-    page: Value<usize>,
-    count: Value<usize>,
-    has_more: Value<bool>,
-) -> Value<PaginationSummary> {
-    memo(move || PaginationSummary {
-        page: page.get(),
-        count: count.get(),
-        total_items: total.map(|total| total.get()),
-        page_size: size.map_or(1, |size| size.get().max(1)),
-        has_more: has_more.get(),
-    })
-}
 fn render_summary(
-    slot: Option<SummarySlot>,
+    slot: Option<Rc<dyn Fn(Value<PaginationSummary>) -> View>>,
     mode: PaginationMode,
     facts: Value<PaginationSummary>,
-    variants: &kivact_core::view::Variants,
+    variants: &Variants,
 ) -> Option<View> {
-    let content = if let Some(slot) = slot {
-        slot(facts)
-    } else if matches!(mode, PaginationMode::Count | PaginationMode::Compact) {
-        text(move || format!("{} / {}", facts.get().page + 1, facts.get().count)).into_view()
-    } else {
-        return None;
-    };
-    Some(
-        crate::layer::with_recipe_style(
-            node().child(content),
-            |r: &PaginationTheme| r.summary_recipe(),
-            variants,
-            move || facts.get(),
-        )
-        .into_view(),
-    )
-}
-
-/// Immutable ports for exactly the mounted dots in one actual count scope.
-#[derive(Clone)]
-struct DotNavigation {
-    index: usize,
-    targets: Rc<Vec<kivact_core::view::NodeRef>>,
-}
-fn dot_control(
-    control: crate::Button,
-    dot: DotNavigation,
-    page: Signal<usize>,
-    selected: Value<bool>,
-    disabled: Value<bool>,
-) -> crate::Button {
-    let direction = kivact_core::view::use_direction();
-    control
-        .node_ref(dot.targets[dot.index])
-        .focusable(move || selected.get() && !disabled.get())
-        .on_key(move |event| {
-            use kivact_core::view::{Handled, Key, ReadingDirection};
-            if disabled.get() {
-                return Handled::No;
-            }
-            let forward = match event.key() {
-                Key::ArrowLeft => direction == ReadingDirection::Rtl,
-                Key::ArrowRight => direction != ReadingDirection::Rtl,
-                _ => return Handled::No,
-            };
-            let count = dot.targets.len();
-            let target = if forward {
-                (dot.index + 1) % count
-            } else {
-                dot.index.checked_sub(1).unwrap_or(count - 1)
-            };
-            page.set(target);
-            dot.targets[page.get_untracked().min(count - 1)].focus();
-            Handled::Yes
-        })
-}
-struct ControlContent {
-    summary: Option<View>,
-    input: Option<View>,
-}
-fn render_controls(
-    page: Signal<usize>,
-    current: Value<usize>,
-    count: Value<usize>,
-    disabled: Value<bool>,
-    options: Rc<PageOptions>,
-    middle: ControlContent,
-) -> View {
-    if options.mode == PaginationMode::Dots {
-        return (
-            dot_controls(
-                page,
-                current,
-                count,
-                disabled,
-                options.clone(),
-                options.first_last,
-            ),
-            middle.summary,
-            middle.input,
-        )
-            .into_view();
-    }
-    if matches!(
-        options.mode,
-        PaginationMode::Count | PaginationMode::Compact | PaginationMode::Input
-    ) {
-        return compact_controls(page, current, count, disabled, options, middle);
-    }
-    let items = visible_cells(
-        current,
-        count,
-        options.siblings,
-        options.first_last,
-        options.mode,
-        options.window,
-    );
-    (
-        for_each(
-            items,
-            |cell| *cell,
-            move |cell| page_control(cell.get().1, page, current, count, disabled, &options, None),
-        ),
-        middle.summary,
-        middle.input,
-    )
-        .into_view()
-}
-fn compact_controls(
-    page: Signal<usize>,
-    current: Value<usize>,
-    count: Value<usize>,
-    disabled: Value<bool>,
-    options: Rc<PageOptions>,
-    middle: ControlContent,
-) -> View {
-    let first_options = options.clone();
-    let first = kivact_core::view::show(options.first_last, move || {
-        page_control(
-            PageItem::First,
-            page,
-            current,
-            count,
-            disabled,
-            &first_options,
-            None,
-        )
-    });
-    let previous = page_control(
-        PageItem::Previous,
-        page,
-        current,
-        count,
-        disabled,
-        &options,
-        None,
-    );
-    let next = page_control(
-        PageItem::Next,
-        page,
-        current,
-        count,
-        disabled,
-        &options,
-        None,
-    );
-    let last_options = options.clone();
-    let last = kivact_core::view::show(options.first_last, move || {
-        page_control(
-            PageItem::Last,
-            page,
-            current,
-            count,
-            disabled,
-            &last_options,
-            None,
-        )
-    });
-    (first, previous, middle.summary, middle.input, next, last).into_view()
-}
-
-fn dot_controls(
-    page: Signal<usize>,
-    current: Value<usize>,
-    count: Value<usize>,
-    disabled: Value<bool>,
-    options: Rc<PageOptions>,
-    first_last: Value<bool>,
-) -> View {
-    let first_options = options.clone();
-    let first = kivact_core::view::show(first_last, move || {
-        page_control(
-            PageItem::First,
-            page,
-            current,
-            count,
-            disabled,
-            &first_options,
-            None,
-        )
-    });
-    let previous = page_control(
-        PageItem::Previous,
-        page,
-        current,
-        count,
-        disabled,
-        &options,
-        None,
-    );
-    let next = page_control(
-        PageItem::Next,
-        page,
-        current,
-        count,
-        disabled,
-        &options,
-        None,
-    );
-    let last_options = options.clone();
-    let last = kivact_core::view::show(first_last, move || {
-        page_control(
-            PageItem::Last,
-            page,
-            current,
-            count,
-            disabled,
-            &last_options,
-            None,
-        )
-    });
-    let variants = options.variants.clone();
-    let dots = kivact_core::view::dynamic(count, move |n| {
-        let targets = Rc::new(
-            (0..n)
-                .map(|_| kivact_core::view::node_ref())
-                .collect::<Vec<_>>(),
-        );
-        (0..n)
-            .map(|index| {
-                page_control(
-                    PageItem::Page(index),
-                    page,
-                    current,
-                    count,
-                    disabled,
-                    &options,
-                    Some(DotNavigation {
-                        index,
-                        targets: targets.clone(),
-                    }),
-                )
-            })
-            .collect::<Vec<_>>()
-    });
-    let dots = crate::layer::with_recipe_style(
-        node()
-            .role(Role::Group)
-            .name(kivact_core::i18n::message(
-                "pagination.dots",
-                "Page indicators",
-            ))
-            .child(dots),
-        |r: &PaginationTheme| r.dots_recipe(),
-        &variants,
-        || (),
-    );
-    (first, previous, dots, next, last).into_view()
-}
-
-fn control_disabled(
-    cell: PageItem,
-    current: usize,
-    count: usize,
-    disabled: bool,
-    has_more: bool,
-) -> bool {
-    disabled
-        || match cell {
-            PageItem::First | PageItem::Previous => current == 0 || count == 0,
-            PageItem::Next | PageItem::Last => !has_more && current.saturating_add(1) >= count,
-            _ => false,
+    let content = match slot {
+        Some(slot) => slot(facts),
+        None if mode == PaginationMode::Compact => {
+            text(move || facts.with(|facts| format!("{} / {}", facts.page + 1, facts.count)))
+                .into_view()
         }
+        None => return None,
+    };
+    Some(wrapped(content, variants, facts, |r| r.summary_recipe()).into_view())
 }
 
-struct PageExtras {
-    summary: Option<SummarySlot>,
-    page_size: Option<Signal<u32>>,
-    size_options: Value<Vec<u32>>,
-    page_label: Value<String>,
-    facts: Value<PaginationSummary>,
-}
-fn render_pagination(
-    root: Node,
-    page: Signal<usize>,
-    current: Value<usize>,
-    count: Value<usize>,
-    disabled: Value<bool>,
-    options: Rc<PageOptions>,
-    extras: PageExtras,
-) -> Node {
-    let PageExtras {
-        summary,
-        page_size,
-        size_options,
-        page_label,
-        facts,
-    } = extras;
-    let mode = options.mode;
-    let variants = options.variants.clone();
-    let summary = render_summary(summary, mode, facts, &variants);
-    let input = (mode == PaginationMode::Input)
-        .then(|| crate::pagination::draft::input(page, count, page_label, disabled));
-    let input = input.map(|view| {
-        presentation_part(view, &variants, facts, |r: &PaginationTheme| {
-            r.input_recipe()
-        })
-    });
-    let sizes = page_size.map(|size| {
-        presentation_part(
-            size_selector(size, size_options, page),
-            &variants,
-            facts,
-            |r: &PaginationTheme| r.sizes_recipe(),
-        )
-    });
-    let controls = render_controls(
-        page,
-        current,
-        count,
-        disabled,
-        options,
-        ControlContent {
-            summary,
-            input: input.map(IntoView::into_view),
-        },
-    );
-    let controls = presentation_part(controls, &variants, facts, |r: &PaginationTheme| {
-        r.controls_recipe()
-    });
-    crate::layer::with_base_recipe_style(
-        if mode == PaginationMode::Dots {
-            root
-        } else {
-            root.roving_focus(Orientation::Horizontal)
-        },
-        |r: &PaginationTheme| r.root_recipe(),
-        &variants,
-        || (),
-    )
-    .child(sizes)
-    .child(controls)
-}
-
-fn presentation_part(
+/// `content` in a box with one of the recipes that know the position.
+fn wrapped(
     content: impl IntoView,
-    variants: &kivact_core::view::Variants,
+    variants: &Variants,
     facts: Value<PaginationSummary>,
     recipe: fn(&PaginationTheme) -> &crate::recipe::Recipe<PaginationSummary>,
 ) -> Node {
     crate::layer::with_recipe_style(node().child(content), recipe, variants, move || facts.get())
-}
-
-fn adjacent_pages(page: usize, count: usize, siblings: usize) -> Vec<PageItem> {
-    let mut out = Vec::new();
-    let mut shown = vec![0, count.saturating_sub(1)];
-    shown.extend(
-        page.saturating_sub(siblings)..=page.saturating_add(siblings).min(count.saturating_sub(1)),
-    );
-    shown.retain(|n| *n < count);
-    shown.sort_unstable();
-    shown.dedup();
-    let mut last = None;
-    for n in shown {
-        if last.is_some_and(|before| n > before + 1) {
-            out.push(PageItem::Ellipsis);
-        }
-        out.push(PageItem::Page(n));
-        last = Some(n);
-    }
-    out
-}
-fn buffered_pages(page: usize, count: usize, siblings: usize) -> Vec<PageItem> {
-    let adjacent = siblings.saturating_mul(2);
-    if count <= 5usize.saturating_add(adjacent) {
-        return (0..count).map(PageItem::Page).collect();
-    }
-    let current = page.min(count - 1);
-    let left = current.saturating_sub(siblings);
-    let right = current.saturating_add(siblings).min(count - 1);
-    let gap_left = left > 1;
-    let gap_right = right < count - 2;
-    let mut cells = Vec::new();
-    if gap_left {
-        cells.extend([PageItem::Page(0), PageItem::Ellipsis]);
-    }
-    let (start, end) = match (gap_left, gap_right) {
-        (false, true) => (0, 2usize.saturating_add(adjacent)),
-        (true, false) => (
-            count.saturating_sub(3usize.saturating_add(adjacent)),
-            count - 1,
-        ),
-        (true, true) => (left, right),
-        (false, false) => (0, count - 1),
-    };
-    cells.extend((start..=end).map(PageItem::Page));
-    if gap_right {
-        cells.extend([PageItem::Ellipsis, PageItem::Page(count - 1)]);
-    }
-    cells
-}
-
-/// Construction-time enumeration of the numbered page window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PaginationWindow {
-    #[default]
-    Adjacent,
-    Buffered,
 }

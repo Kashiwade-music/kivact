@@ -62,27 +62,30 @@ pub(crate) fn toggle_button(theme: &Theme, state: &Look<ToggleButtonState>) -> S
     }
 }
 
-/// The state of a [`toggle_button`](super::toggle) for its recipe.
+/// The state of a [`toggle_button`](crate::toggle_button) for its recipe.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToggleButtonState {
     /// The actual input state of the toggle.
     pub input: PartState,
     /// Whether it is pressed (on).
     pub pressed: bool,
-    /// The size the caller chose with `.size(..)` (default `Medium`).
+    /// The size the caller chose with `.size(..)` (by default the size
+    /// of the group around it).
     pub size: ControlSize,
-    /// Whether the toggle shows a leading icon ([`ToggleButton::icon`](super::ToggleButton::icon)).
-    pub leading_icon: bool,
+    /// Whether the toggle shows an icon ([`ToggleButton::icon`](super::ToggleButton::icon)).
+    pub has_icon: bool,
     /// Whether the label is hidden ([`ToggleButton::hide_label`](super::ToggleButton::hide_label),
-    /// or [`ToggleGroup::icon_only`](super::ToggleGroup::icon_only) for a group's item).
+    /// or [`ToggleGroup::icon_only`](crate::ToggleGroup::icon_only) for a group's item).
     pub label_hidden: bool,
+    /// Whether the caller marked the toggle (or its group) with `.invalid(..)`.
+    pub invalid: bool,
 }
 
 impl ToggleButtonState {
-    /// Whether only the leading icon shows: the toggle has one and its label
+    /// Whether only the icon shows: the toggle has one and its label
     /// is hidden. A look draws it as a square of the toggle's height.
     pub fn is_icon_only(&self) -> bool {
-        self.leading_icon && self.label_hidden
+        self.has_icon && self.label_hidden
     }
 }
 

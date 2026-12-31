@@ -6,15 +6,16 @@ use crate::recipe_parts::{button_style, chrome};
 use kivact::custom::PartState;
 use kivact::draw::{LineCap, LineJoin, Path, Stroke};
 use kivact::geometry::Point;
-use kivact::interaction::{ListItemState, MenuItemState, PopupState};
+use kivact::interaction::{ListItemState, PopupState};
 use kivact::style::Shadow;
 use kivact::style::color as core;
 use kivact::style::{
     Align, Color, FlexDirection, Justify, Position, Style, Theme, control, pct, style,
 };
 use kivact::ui::theme::{
-    CommandPaletteTheme, DialogState, DialogTheme, Look, MenuTheme, SelectTheme,
-    SelectTriggerState, TooltipTheme,
+    CommandPaletteTheme, CommandPanelState, DialogState, DialogTheme, Look, MenuPartState,
+    MenuRowState, MenuSurfaceState, MenuTheme, MenuTriggerState, SelectSurfaceState, SelectTheme,
+    SelectTriggerState, TooltipState, TooltipTheme,
 };
 use kivact::ui::{ButtonVariant, ControlSize, DialogKind};
 
@@ -85,7 +86,7 @@ fn select_option(_theme: &Theme, _: &Look<ListItemState>, _base: Style) -> Style
 }
 
 /// The list of a select: a bordered, shadowed panel of at most 250 px.
-fn select_surface(_theme: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
+fn select_surface(_theme: &Theme, _: &Look<SelectSurfaceState>, _base: Style) -> Style {
     style()
         .min_width(220)
         .padding(4)
@@ -122,9 +123,9 @@ fn select_indicator(_theme: &Theme, _: &Look<PopupState>, _base: Style) -> Style
     mark()
 }
 
-fn menu_trigger(_theme: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
+fn menu_trigger(_theme: &Theme, s: &Look<MenuTriggerState>, _base: Style) -> Style {
     let color = color::TEXT;
-    button_style(ButtonVariant::Secondary, None, ControlSize::Medium, false)
+    button_style(ButtonVariant::Secondary, None, s.size, false)
         .padding_right(40)
         .paint(move |d, size| {
             let x = size.width - 32.0;
@@ -143,7 +144,7 @@ fn menu_trigger(_theme: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
         })
 }
 
-fn menu_surface(_theme: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
+fn menu_surface(_theme: &Theme, _: &Look<MenuSurfaceState>, _base: Style) -> Style {
     chrome()
         .flex_direction(FlexDirection::Column)
         .min_width(192)
@@ -151,11 +152,11 @@ fn menu_surface(_theme: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
         .border_radius(8)
 }
 
-fn menu_separator(_theme: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+fn menu_separator(_theme: &Theme, _: &Look<MenuPartState>, _base: Style) -> Style {
     style().height(1).margin_y(4).background(core::BORDER)
 }
 
-fn menu_item(_theme: &Theme, _: &Look<MenuItemState>, _base: Style) -> Style {
+fn menu_item(_theme: &Theme, _: &Look<MenuRowState>, _base: Style) -> Style {
     style()
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
@@ -168,30 +169,33 @@ fn menu_item(_theme: &Theme, _: &Look<MenuItemState>, _base: Style) -> Style {
         .selected(style().background(core::SURFACE_ALT))
 }
 
-fn menu_shortcut(_theme: &Theme, _: &Look<MenuItemState>, _base: Style) -> Style {
+fn menu_shortcut(_theme: &Theme, _: &Look<MenuRowState>, _base: Style) -> Style {
     style().font_size(12).color(core::TEXT_MUTED)
 }
 
 /// The box of a check item's `check` icon.
-fn menu_check(_theme: &Theme, _: &Look<MenuItemState>, _base: Style) -> Style {
+fn menu_check(_theme: &Theme, _: &Look<MenuRowState>, _base: Style) -> Style {
     mark()
 }
 
 /// The box of a submenu's `chevron-right` icon.
-fn menu_submenu(_theme: &Theme, _: &Look<MenuItemState>, _base: Style) -> Style {
+fn menu_submenu(_theme: &Theme, _: &Look<MenuRowState>, _base: Style) -> Style {
     mark()
 }
 
 fn dialog_surface(_theme: &Theme, s: &Look<DialogState>, _base: Style) -> Style {
     // A modal and a drawer grow in from 96%.
-    let enter = |s: Style| {
-        s.enter(style().scale(0.96)).transition(
+    let enter = |base: Style| {
+        if s.drawer.swiping {
+            return base;
+        }
+        base.enter(style().scale(0.96)).transition(
             kivact::style::TransitionProp::All,
             kivact::motion::Transition::tween(200, kivact::motion::Easing::EaseOut),
         )
     };
     match s.kind {
-        DialogKind::Drawer(_) => enter(
+        DialogKind::Sheet(_) | DialogKind::Drawer(_) => enter(
             chrome()
                 .width(400)
                 .max_width(pct(100))
@@ -223,7 +227,7 @@ fn dialog_body(_theme: &Theme, _: &Look<DialogState>, _base: Style) -> Style {
 
 fn dialog_footer(_theme: &Theme, s: &Look<DialogState>, _base: Style) -> Style {
     let base = style().gap(8).justify_content(Justify::End);
-    if matches!(s.kind, DialogKind::Drawer(_)) {
+    if matches!(s.kind, DialogKind::Sheet(_) | DialogKind::Drawer(_)) {
         base.padding_top(16).border_top(1, core::BORDER)
     } else {
         base
@@ -254,7 +258,7 @@ fn dialog_close(_theme: &Theme, s: &Look<DialogState>, _base: Style) -> Style {
         .hover(style().background(core::SURFACE_ALT).color(color::TEXT))
 }
 
-fn tooltip(_theme: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
+fn tooltip(_theme: &Theme, _: &Look<TooltipState>, _base: Style) -> Style {
     style()
         .padding_x(10)
         .padding_y(6)
@@ -273,10 +277,12 @@ fn palette_scrim(_theme: &Theme, _: &Look<PartState>, _base: Style) -> Style {
         .background(color::OVERLAY_SCRIM)
 }
 
-fn palette_panel(_theme: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Column)
-        .width(560)
+fn palette_panel(_theme: &Theme, s: &Look<CommandPanelState>, _base: Style) -> Style {
+    let base = style().flex_direction(FlexDirection::Column);
+    if s.inline {
+        return base.width(pct(100)).color(color::TEXT).clip(true);
+    }
+    base.width(560)
         .max_width(pct(95))
         .background(color::SURFACE)
         .border(1, color::LINE)

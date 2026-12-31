@@ -71,6 +71,8 @@ pub(crate) struct Handlers {
     pub key_up: EventHandlers<KeyEvent>,
     /// Pointer handlers.
     pub pointer: EventHandlers<PointerEvent>,
+    /// Fallback for a pointer event that nothing in this subtree handled.
+    pub unhandled_pointer: Option<Handler<PointerEvent>>,
     /// Fallback for an unclaimed secondary button event in this subtree.
     pub secondary_context: Option<Handler<PointerEvent>>,
     /// Wheel handlers.
@@ -107,6 +109,7 @@ impl Handlers {
         macro_rules! replace_fields { ($($field:ident),*) => { $(if later.$field.is_some() { self.$field = later.$field.take(); })* }; }
         replace_fields!(
             activate,
+            unhandled_pointer,
             secondary_context,
             text,
             selection,
@@ -616,6 +619,23 @@ impl ViewNodes {
         let changed = self.engine().set(id, value);
         if let Some(h) = &self.devtools {
             h.prop_written(id, prop, writer, changed);
+        }
+        changed
+    }
+
+    /// Write the text of the editor `id`, as [`Self::update`], and tell the
+    /// readers of its shaped text, which changes without a layout report when
+    /// the new text fills the same box. The write comes from a render effect
+    /// or a handler, so the readers are queued, never run inline.
+    pub(crate) fn write_input_value(
+        &mut self,
+        id: NodeId,
+        value: std::rc::Rc<str>,
+        writer: Option<EffectId>,
+    ) -> bool {
+        let changed = self.update(id, PropValue::InputValue(value), writer);
+        if changed && let Some(observation) = self.get(id).and_then(CoreNode::observation) {
+            observation.editing_revision.notify_from_render();
         }
         changed
     }

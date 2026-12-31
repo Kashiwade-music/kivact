@@ -311,6 +311,7 @@ shown_only!(
     crate::text::TextDecorationStyle,
     crate::text::TextOverflow,
     crate::text::TextTransform,
+    crate::text::TextWrap,
     crate::text::PaintOrder,
     kivact_runtime::Transition
 );

@@ -105,7 +105,7 @@ fn statuses() -> impl Element {
 # fn main() {}
 ```
 
-正確なイニシャルには `kivact::ui::avatar(name).fallback_content(..)` を使います。`.variant(game::AvatarVariant { side: 32., color })` は論理ピクセル単位の寸法と色、`.status(Some(Tone::Success))` は四角い在席マーカーです。`avatar_group(children).max(3usize)` でまとめます。一部だけ読み込んでいる場合、`.total(8usize)` は渡したアバターを含む参加者の総数です。3 人を表示するとカットコーナーの `+5` タイルが表示されます。テーマの重なりは 6 論理ピクセルです。
+正確なイニシャルには `kivact::ui::avatar(name).initials(..)` を使います。`.variant(game::AvatarVariant { side: 32., color })` は論理ピクセル単位の寸法と色、`.status(Some(Tone::Success))` は四角い在席マーカーです。`avatar_group(children).max(3usize)` でまとめます。一部だけ読み込んでいる場合、`.total(8usize)` は渡したアバターを含む参加者の総数です。3 人を表示するとカットコーナーの `+5` タイルが表示されます。テーマの重なりは 6 論理ピクセルです。
 
 ## フィードバックを見せる
 

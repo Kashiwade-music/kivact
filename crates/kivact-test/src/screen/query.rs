@@ -21,12 +21,44 @@ use std::fmt::Write as _;
 use std::panic::Location;
 
 use kivact_engine::contract::NodeType;
-use kivact_types::NodeId;
+use kivact_engine::testing::{SemanticsNode, SemanticsTree};
+use kivact_types::{NodeId, SemanticsId};
 
 use super::model::{FIND_TIMEOUT, Locator, Query, Screen, Within};
 use kivact_core::view::Role;
 use kivact_runtime::TurnRecord;
 use kivact_style::draw::RegionId;
+
+/// The accessible name of a published node, as assistive technology computes
+/// it: its own name, else the names of the nodes it is labelled by, else, for
+/// a role named by its content (a button, a link), the texts and named images
+/// inside. The parts are one space apart, and the names of labelling nodes are
+/// not followed further, so a cycle stops after one step.
+pub(super) fn published_name(tree: &SemanticsTree, node: &SemanticsNode) -> String {
+    let own = |node: &SemanticsNode| node.semantics.name.clone().filter(|name| !name.is_empty());
+    if let Some(name) = own(node) {
+        return name;
+    }
+    let find = |id: SemanticsId| tree.nodes.iter().find(|node| node.id == id);
+    let labels = &node.semantics.labelled_by;
+    if !labels.is_empty() || !node.semantics.role.is_some_and(Role::is_named_by_content) {
+        let names = labels.iter().filter_map(|id| find(*id).and_then(own));
+        return names.collect::<Vec<_>>().join(" ");
+    }
+    let mut names = Vec::new();
+    let mut pending: Vec<SemanticsId> = node.children.iter().rev().copied().collect();
+    while let Some(id) = pending.pop() {
+        let Some(child) = find(id).filter(|child| !child.semantics.hidden) else {
+            continue;
+        };
+        match child.semantics.role {
+            Some(Role::Text | Role::Image) => names.extend(own(child)),
+            None | Some(Role::Generic) => pending.extend(child.children.iter().rev()),
+            Some(_) => {}
+        }
+    }
+    names.join(" ")
+}
 
 impl Screen {
     fn host_nodes(&self, scope: Option<NodeId>) -> Vec<NodeId> {
@@ -36,7 +68,7 @@ impl Screen {
         let mut stack: Vec<NodeId> = vec![start];
         while let Some(id) = stack.pop() {
             let Some(n) = tree.get(id) else { continue };
-            if tree.hidden(id) == Some(true) {
+            if tree.hides(id) {
                 continue;
             }
             out.push(id);
@@ -124,26 +156,7 @@ impl Screen {
             if n.semantics.role.unwrap_or(kivact_types::Role::Generic) != wire {
                 continue;
             }
-            // A node with no name of its own (a menu surface, say) takes the
-            // published names of the nodes it is labelled by, one space apart,
-            // as assistive technology computes it. Those names are not
-            // followed further, so a cycle stops after one step.
-            let mut effective = n.semantics.name.clone().unwrap_or_default();
-            if effective.is_empty() {
-                let mut parts = Vec::new();
-                for target in &n.semantics.labelled_by {
-                    let own = tree
-                        .nodes
-                        .iter()
-                        .find(|node| node.id == *target)
-                        .and_then(|node| node.semantics.name.clone());
-                    if let Some(own) = own.filter(|s| !s.is_empty()) {
-                        parts.push(own);
-                    }
-                }
-                effective = parts.join(" ");
-            }
-            if effective != name {
+            if published_name(&tree, n) != name {
                 continue;
             }
             if let Some((node, region)) = host.semantics_target(self.window, n.id.0)

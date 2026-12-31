@@ -372,8 +372,7 @@ impl<R: 'static, K: 'static> DataTable<R, K> {
 
     /// A last column, `width` logical pixels wide, of each row's actions
     /// (`actions` of the row), usually a row menu. Its header shows no title
-    /// and is named by the message `data_table.actions` ("Actions"). The
-    /// In cell focus mode, the actions occupy one grid cell. Enter or F2
+    /// and is named by the message `data_table.actions` ("Actions"). In cell focus mode, the actions occupy one grid cell. Enter or F2
     /// enters its controls and Escape returns to cell navigation. In table
     /// or row focus mode the controls keep their normal Tab stops.
     pub fn row_actions<V: IntoView>(
@@ -414,7 +413,7 @@ impl<R: 'static, K: 'static> DataTable<R, K> {
     /// state: the default is the selection summary and the pager.
     pub fn footer<V: IntoView>(
         mut self,
-        slot: impl Fn(DataTableContext<R, K>) -> V + 'static,
+        slot: impl FnOnce(DataTableContext<R, K>) -> V + 'static,
     ) -> Self {
         self.footer = Some(Box::new(move |context| slot(context).into_view()));
         self
@@ -500,12 +499,5 @@ impl<R: 'static, K: 'static> DataTable<R, K> {
 impl<R: kivact_core::state::PropValue, K: kivact_core::state::ItemKey> Element for DataTable<R, K> {
     fn node_mut(&mut self) -> &mut Node {
         &mut self.root
-    }
-}
-
-impl<R: kivact_core::state::PropValue, K: kivact_core::state::ItemKey> DataTable<R, K> {
-    /// Select the density used by themes that style data table cells.
-    pub fn density(self, density: super::types::DataTableDensity) -> Self {
-        self.variant(density)
     }
 }

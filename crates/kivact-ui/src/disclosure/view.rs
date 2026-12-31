@@ -1,306 +1,236 @@
-//! Role: The disclosure builder, its trigger and content rendering, and its motion.
+//! Role: The disclosure component, and the section it shares with the disclosure group.
 
-use crate::disclosure::look::DisclosureMotion;
-use crate::disclosure::look::DisclosureTheme;
+use crate::disclosure::look::{DisclosureGroupPosition, DisclosureRecipeState, DisclosureTheme};
+use crate::disclosure::motion::content_motion;
 use crate::layer::{with_base_recipe_style, with_recipe_style};
-use kivact_core::motion::{Easing, Transition};
-use kivact_core::state::{IntoText, IntoValue};
-use kivact_core::state::{Signal, Value};
-use kivact_core::style::{TransitionProp, style, use_theme};
-use kivact_core::view::Variants;
-use kivact_core::view::{Element, Node, icon, node, text};
-use kivact_core::view::{IntoView, Orientation, View, show};
-use kivact_interaction::use_disclosure;
-
-// xtask-allow(state): independent: always_open, keep_mounted and animation are caller setup choices with documented precedence, and heading_level and group are set by DisclosureGroup through the by-value heading and group_position
-/// A trigger and the content it opens, created by [`disclosure`].
-pub struct Disclosure {
-    root: Node,
-    title: Value<String>,
-    open: Signal<bool>,
-    content: kivact_core::view::ViewFn,
-    motion: DisclosureMotion,
-    inherited: Variants,
-    always_open: bool,
-    keep_mounted: bool,
-    heading_level: Option<u32>,
-    animation: Option<Value<bool>>,
-    group: Option<crate::theme::DisclosureGroupPosition>,
-}
+use kivact_core::custom::Caller;
+use kivact_core::state::{IntoValue, Signal, Value, binding};
+use kivact_core::style::{FlexDirection, style};
+use kivact_core::view::{
+    Element, IntoView, Node, Role, Variants, View, ViewFn, icon, node, show, text,
+};
+use kivact_interaction::{DisclosureApi, use_disclosure};
+use kivact_macros::component;
 
 /// A section titled `title` that `open` opens and closes, showing what
 /// `content` builds while it is open.
 ///
 /// The trigger is a button named and labelled by `title`, with the expanded
 /// state; click, Enter, Space and assistive technology's Expand, Collapse and
-/// Toggle write `open`. The content is built in a fresh owner each time the
-/// section opens and dropped when it closes (unless
-/// [`keep_mounted`](Disclosure::keep_mounted)). Engine presence retains its
-/// exit paint until the closing motion finishes. The look
-/// is the theme's [`DisclosureTheme`](crate::theme::DisclosureTheme). A caller's
-/// `.disabled(..)` on the disclosure disables the trigger.
+/// Toggle write `open`. The content is built again each time the section opens
+/// and dropped once the closing motion has finished. The look is the theme's
+/// [`DisclosureTheme`]. `.disabled(..)` disables the trigger.
 ///
-/// An accordion is a column of disclosures over one list of open keys; each
-/// section's `open` is a binding that reads and writes its key in the list:
+/// - `animated` moves the content's height when the section opens and closes (reduced
+///   motion skips it). Without it the theme decides.
+/// - `keep_mounted(true)` builds the content once and hides it while the
+///   section is closed, so what it holds (the text of an input, a scroll
+///   position) survives closing. It then opens and closes without motion.
+/// - `always_open(true)` keeps the section open whatever `open` says; its
+///   trigger is disabled.
+/// - `title_content` is shown in the title row in place of the text of
+///   `title`, for an icon or a badge beside it; `title` still names the section.
+///
+/// [`attach`](Disclosure::attach) uses a trigger of your own. Several sections
+/// over one selection are a [`disclosure_group`](crate::disclosure_group).
 ///
 /// ```no_run
 /// use kivact::prelude::*;
 /// use kivact::ui::disclosure;
 ///
-/// fn faq() -> impl IntoView {
-///     let open = signal(vec!["shipping"]);
-///     let section = move |key: &'static str, title: &'static str, body: &'static str| {
-///         let is_open = binding(
-///             move || open.with(|keys| keys.contains(&key)),
-///             move |on| {
-///                 open.update(|keys| {
-///                     keys.retain(|k| *k != key);
-///                     if on {
-///                         keys.push(key);
-///                     }
-///                 })
-///             },
-///         );
-///         disclosure(title, is_open).content(move || text(body))
-///     };
-///     column((
-///         section("shipping", "Shipping", "Ships in 2 days."),
-///         section("returns", "Returns", "30 day returns."),
-///     ))
+/// fn shipping() -> impl IntoView {
+///     let open = signal(false);
+///     disclosure("Shipping", open, || text("Ships in 2 days."))
 /// }
 /// ```
-#[track_caller]
-pub fn disclosure(title: impl IntoText, open: kivact_core::state::Signal<bool>) -> Disclosure {
-    Disclosure {
-        root: node(),
-        title: title.into_text_value(),
-        open,
-        content: kivact_core::view::ViewFn::from(|()| ()),
-        motion: use_theme()
-            .get()
-            .ext::<DisclosureTheme>()
-            .motion_value()
-            .clone(),
-        inherited: Variants::default(),
-        always_open: false,
-        keep_mounted: false,
-        heading_level: None,
-        animation: None,
+#[component]
+pub fn disclosure(
+    title: Value<String>,
+    open: Signal<bool>,
+    content: ViewFn,
+    title_content: Option<View>,
+    animated: Option<Value<bool>>,
+    #[prop(default = false)] keep_mounted: bool,
+    #[prop(default = false)] always_open: bool,
+    #[caller] caller: Caller,
+) -> impl Element {
+    Section {
+        title,
+        title_content,
+        open: section_open(open, always_open),
+        content,
+        animated,
+        keep_mounted,
+        disabled: section_disabled(caller.disabled(), always_open),
+        variants: caller.variants(),
         group: None,
     }
+    .titled()
 }
 
 impl Disclosure {
-    pub(crate) fn group_position(mut self, index: usize, count: usize) -> Self {
-        self.group = Some(crate::theme::DisclosureGroupPosition { index, count });
-        self
-    }
-    /// The looks of the group this section is in; the section's own
-    /// `.variant(..)` values win over them.
-    pub(crate) fn group_variants(mut self, variants: Variants) -> Self {
-        self.inherited = variants;
-        self
-    }
-
-    /// The group's looks with the section's own values over them.
-    fn looks(&self) -> Variants {
-        let mut looks = self.inherited.clone();
-        looks.merge(&self.root.authored().variants());
-        looks
-    }
-
-    pub(crate) fn heading(mut self, level: u32) -> Self {
-        self.heading_level = Some(level);
-        self
-    }
-
-    /// Keep the content expanded and prevent the trigger from collapsing it
-    /// while `always` is true. This structural choice is fixed before mounting.
-    pub fn always_open(mut self, always: bool) -> Self {
-        self.always_open = always;
-        self
-    }
-
-    /// Build the content once and keep it mounted, hidden while the section
-    /// is closed, so what it holds (the text of an input, a scroll position)
-    /// survives closing, while `keep` is true. The hidden content takes no
-    /// space, input or assistive technology; the open and close motion of
-    /// [`animated`](Self::animated) does not run. This structural choice is
-    /// fixed before mounting.
-    pub fn keep_mounted(mut self, keep: bool) -> Self {
-        self.keep_mounted = keep;
-        self
-    }
-
-    /// Attach disclosure behavior to a caller-owned trigger.
-    pub fn attach<T: Element + IntoView>(mut self, trigger: T) -> impl kivact_core::view::Element {
-        let variants = self.looks();
-        let open = if self.always_open {
-            kivact_core::state::binding(|| true, |_| ())
-        } else {
-            self.open
+    /// Opens and closes the section with `trigger`, a control of your own,
+    /// in place of the titled row.
+    ///
+    /// The trigger keeps its look, name and handlers and gets the expanded
+    /// state and the section's keys. The content is drawn as you build it,
+    /// without the theme's look, and `title` names it for assistive
+    /// technology.
+    ///
+    /// ```no_run
+    /// use kivact::prelude::*;
+    /// use kivact::ui::{button, disclosure};
+    ///
+    /// fn details() -> impl IntoView {
+    ///     let open = signal(false);
+    ///     disclosure("Order details", open, || text("Two items"))
+    ///         .attach(button("Show details"))
+    /// }
+    /// ```
+    pub fn attach<T: Element + IntoView>(self, trigger: T) -> impl Element {
+        let caller = self.__root.authored();
+        let section = Section {
+            title: IntoValue::into_value(self.title),
+            title_content: None,
+            open: section_open(self.open, self.always_open),
+            content: self.content,
+            animated: self.animated.map(IntoValue::into_value),
+            keep_mounted: self.keep_mounted,
+            disabled: section_disabled(caller.disabled(), self.always_open),
+            variants: caller.variants(),
+            group: None,
         };
-        let details = use_disclosure(open);
-        let always_open = self.always_open;
-        let disabled = match (self.root.accessible_disabled(), always_open) {
-            (Some(d), _) => Some((move || always_open || d.get()).into_value()),
-            (None, true) => Some(true.into_value()),
-            (None, false) => None,
-        };
+        let details = use_disclosure(section.open);
         let trigger = trigger.with_node(|root| {
-            let root = match disabled {
-                Some(d) => root.disabled(d),
+            let root = match section.disabled {
+                Some(disabled) => root.disabled(disabled),
                 None => root,
             };
             root.part(details.trigger())
         });
-        let content = self.content;
-        let motion = self.motion;
-        let animation = self.animation;
-        let group = self.group;
-        let region =
-            move || content_region(details, &content, &motion, animation, &variants, group);
-        let body = if self.keep_mounted {
-            region().into_view()
-        } else {
-            show(details.is_open(), region).into_view()
-        };
-        self.root
-            .style(style().flex_direction(kivact_core::style::FlexDirection::Column))
+        let title = section.title;
+        let body = section.body(details, move || {
+            node()
+                .part(details.content())
+                .role(Role::Group)
+                .name(title)
+                .style(style().flex_direction(FlexDirection::Column))
+        });
+        self.__root
+            .style(style().flex_direction(FlexDirection::Column))
             .child((trigger, body))
     }
+}
 
-    /// Build this section each time it opens (once, with
-    /// [`keep_mounted`](Self::keep_mounted)).
-    pub fn content<V: IntoView>(mut self, content: impl kivact_core::view::IntoViewFn<V>) -> Self {
-        self.content = content.into_view_fn();
-        self
-    }
-    /// Open and close by moving the content's height over 200 ms, a
-    /// decorative motion that reduced motion skips (default: the content
-    /// appears and disappears at once). A constant or reactive value.
-    #[track_caller]
-    pub fn animated(mut self, animated: impl kivact_core::state::IntoValue<bool>) -> Self {
-        self.animation = Some(animated.into_value());
-        self
+/// The open state the section edits: `open`, or a constant for an always open one.
+fn section_open(open: Signal<bool>, always_open: bool) -> Signal<bool> {
+    if always_open {
+        binding(|| true, |_| ())
+    } else {
+        open
     }
 }
 
-impl Element for Disclosure {
-    /// The column of the trigger over the content.
-    fn node_mut(&mut self) -> &mut Node {
-        &mut self.root
+/// The disabled state of the trigger; an always open section has nothing to toggle.
+fn section_disabled(disabled: Option<Value<bool>>, always_open: bool) -> Option<Value<bool>> {
+    if always_open {
+        Some(true.into_value())
+    } else {
+        disabled
     }
 }
 
-impl IntoView for Disclosure {
-    fn into_view(mut self) -> View {
-        let variants = self.looks();
-        let open = if self.always_open {
-            kivact_core::state::binding(|| true, |_| ())
-        } else {
-            self.open
-        };
-        let details = use_disclosure(open);
-        // `.disabled(..)` ignores input and assistive technology.
-        let always_open = self.always_open;
-        let disabled = match (self.root.accessible_disabled(), always_open) {
-            (Some(d), _) => Some((move || always_open || d.get()).into_value()),
-            (None, true) => Some(true.into_value()),
-            (None, false) => None,
-        };
-        let shown = details.is_open();
-        let motion = self.motion;
-        let animation = self.animation;
-        let group = self.group;
+/// Where a section stands in a disclosure group.
+#[derive(Clone, Copy)]
+pub(super) struct GroupPlace {
+    pub(super) position: DisclosureGroupPosition,
+    /// The heading level of the group's titles.
+    pub(super) heading_level: u32,
+}
+
+/// One titled section, alone or in a group.
+pub(super) struct Section {
+    pub(super) title: Value<String>,
+    /// What the title row shows in place of the title's text.
+    pub(super) title_content: Option<View>,
+    pub(super) open: Signal<bool>,
+    pub(super) content: ViewFn,
+    pub(super) animated: Option<Value<bool>>,
+    pub(super) keep_mounted: bool,
+    pub(super) disabled: Option<Value<bool>>,
+    pub(super) variants: Variants,
+    pub(super) group: Option<GroupPlace>,
+}
+
+impl Section {
+    /// The column of the titled trigger over the content.
+    pub(super) fn titled(mut self) -> Node {
+        let details = use_disclosure(self.open);
+        let position = self.group.map(|group| group.position);
         let part = details.trigger();
-        let state = part.state();
-        let title = self.title;
+        let trigger_state = part.state();
+        let state = move || DisclosureRecipeState::from_part(trigger_state.get(), position);
         let indicator = with_recipe_style(
             node().child(icon("chevron-down")),
             |r: &DisclosureTheme| r.indicator_recipe(),
-            &variants,
-            move || crate::disclosure::look::DisclosureRecipeState::from_part(state.get(), group),
+            &self.variants,
+            state,
         );
-        let root = match disabled {
-            Some(d) => node().disabled(d),
+        let shown_title = match self.title_content.take() {
+            Some(content) => node()
+                .child(content)
+                .style(style().flex_grow(1).min_width(0))
+                .into_view(),
+            None => text(self.title)
+                .style(crate::helpers::label_style().flex_grow(1))
+                .into_view(),
+        };
+        let root = match self.disabled {
+            Some(disabled) => node().disabled(disabled),
             None => node(),
         };
         let trigger = with_recipe_style(
-            root.part(part).name(title),
+            root.part(part).name(self.title),
             |r: &DisclosureTheme| r.trigger_recipe(),
-            &variants,
-            move || crate::disclosure::look::DisclosureRecipeState::from_part(state.get(), group),
+            &self.variants,
+            state,
         )
-        .child((
-            text(title).style(crate::helpers::label_style().flex_grow(1)),
-            indicator,
-        ));
-        let trigger = match self.heading_level {
-            Some(level) => node()
-                .role(kivact_core::view::Role::Heading)
-                .level(level)
-                .child(trigger)
-                .into_view(),
-            None => trigger.into_view(),
+        .child((shown_title, indicator));
+        let trigger = match self.group {
+            Some(group) => node()
+                .role(Role::Heading)
+                .level(group.heading_level)
+                .child(trigger),
+            None => trigger,
         };
-        let build = self.content;
-        let region = {
-            let variants = variants.clone();
-            move || content_region(details, &build, &motion, animation, &variants, group)
-        };
-        let body = if self.keep_mounted {
-            region().into_view()
-        } else {
-            show(shown, region).into_view()
-        };
-        with_base_recipe_style(
-            self.root,
+        let root = with_base_recipe_style(
+            node(),
             |r: &DisclosureTheme| r.root_recipe(),
-            &variants,
-            move || crate::disclosure::look::DisclosureRecipeState::from_part(state.get(), group),
-        )
-        .child(trigger)
-        .child(body)
-        .into_view()
+            &self.variants,
+            state,
+        );
+        let variants = self.variants.clone();
+        let body = self.body(details, move || {
+            let part = details.content();
+            let content_state = part.state();
+            with_recipe_style(
+                node().part(part),
+                |r: &DisclosureTheme| r.content_recipe(),
+                &variants,
+                move || DisclosureRecipeState::from_part(content_state.get(), position),
+            )
+        });
+        root.child((trigger, body))
     }
-}
 
-fn content_region(
-    details: kivact_interaction::DisclosureApi,
-    build: &kivact_core::view::ViewFn,
-    motion: &DisclosureMotion,
-    animation: Option<Value<bool>>,
-    variants: &Variants,
-    group: Option<crate::theme::DisclosureGroupPosition>,
-) -> Node {
-    let part = details.content();
-    let content_state = part.state();
-    let region = with_recipe_style(
-        node().part(part),
-        |r: &DisclosureTheme| r.content_recipe(),
-        variants,
-        move || {
-            crate::disclosure::look::DisclosureRecipeState::from_part(content_state.get(), group)
-        },
-    );
-    let duration = motion.duration;
-    let default_animate = motion.animate;
-    let transition = motion.transition.clone();
-    let region = region.style(move || {
-        if animation.map_or(default_animate, |value| value.get()) {
-            style()
-                .enter_size(Orientation::Vertical)
-                .exit_size(Orientation::Vertical)
-                .transition(
-                    TransitionProp::Size,
-                    transition.clone().unwrap_or_else(|| {
-                        Transition::tween(duration.as_secs_f64() * 1000.0, Easing::EaseOut)
-                    }),
-                )
+    /// The content in the box `region` builds: mounted while open, or once.
+    fn body(self, details: DisclosureApi, region: impl Fn() -> Node + 'static) -> View {
+        let (content, motion) = (self.content, content_motion(self.animated));
+        let build = move || region().style(motion.clone()).child(content.call(()));
+        if self.keep_mounted {
+            build().into_view()
         } else {
-            style()
+            show(details.is_open(), build).into_view()
         }
-    });
-    region.child(build.call(()))
+    }
 }

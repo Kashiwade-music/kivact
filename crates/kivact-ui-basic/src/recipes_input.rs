@@ -4,55 +4,66 @@
 //! area inside a group take their looks from the helpers here, which the
 //! button and field recipes call.
 
-use crate::color::{DESTRUCTIVE, INPUT, MUTED_FOREGROUND};
-use crate::recipe_parts::{disabled, field_fill, focus_ring};
-use crate::variants::InputGroupButtonSize;
+use crate::color::{BORDER, DESTRUCTIVE, INPUT, MUTED_FOREGROUND};
+use crate::recipe_parts::{animated_colors, disabled, field_fill, focus_ring, invalid_ring};
 use kivact::style::{
     Align, Color, FlexDirection, Justify, LineHeight, Position, Style, Theme, ThemeMode, pct, style,
 };
-use kivact::ui::theme::InputGroupMemberKind;
+use kivact::ui::ControlSize;
 use kivact::ui::theme::{
-    ButtonState, InputGroupMemberState, InputGroupState, InputGroupTheme, Look,
+    ButtonState, InputGroupMemberKind, InputGroupMemberState, InputGroupPolicy, InputGroupState,
+    InputGroupTheme, Look,
 };
 use kivact::view::ReadingDirection;
 
-/// The size of a canonical button inside a group: `h-6` and `h-8` text
-/// buttons, and the square icon buttons.
+/// The compact button of a group's adornment (input-group.tsx's `size="xs"`):
+/// `h-6 px-1.5`, narrower than an extra small button elsewhere. The other
+/// sizes keep their ordinary look.
 pub(crate) fn button(s: &Look<ButtonState>) -> Option<Style> {
-    s.variant::<InputGroupButtonSize>().map(|size| match size {
-        InputGroupButtonSize::Xs => style().height(24.0).padding_x(6.0).gap(4.0),
-        InputGroupButtonSize::Sm => style().height(32.0).padding_x(10.0).gap(4.0),
-        InputGroupButtonSize::IconXs => style().size(24.0, 24.0).padding(0.0),
-        InputGroupButtonSize::IconSm => style().size(28.0, 28.0).padding(0.0),
-    })
+    (in_group(s) && !s.is_icon_only()).then(|| style().padding_x(6.0))
 }
 
-/// The icon box of a canonical button inside a group: `size-3.5`, `size-4`.
+/// Whether a button is a compact one inside an input group.
+fn in_group(s: &Look<ButtonState>) -> bool {
+    s.size == ControlSize::ExtraSmall && kivact::ui::use_input_group_state().is_some()
+}
+
+/// The icon box of a compact button inside a group: `size-3.5` beside a label
+/// and `size-4` alone.
 pub(crate) fn button_icon(s: &Look<ButtonState>) -> Option<f64> {
-    s.variant::<InputGroupButtonSize>().map(|size| match size {
-        InputGroupButtonSize::Xs | InputGroupButtonSize::IconXs => 14.0,
-        _ => 16.0,
-    })
+    in_group(s).then_some(if s.is_icon_only() { 16.0 } else { 14.0 })
 }
 
-/// A text input or text area without its own box inside a group: it fills
+/// A text input or text area inside a group has no box of its own: it fills
 /// the group, and its height follows the block adornments above and below.
+/// Outside a group it keeps `base`.
 pub(crate) fn control(base: Style, multiline: bool) -> Style {
-    let group = kivact::ui::use_input_group_state().map(|state| state.get());
-    let (above, below) = group.map_or((false, false), |s| (s.has_block_start, s.has_block_end));
+    let Some(group) = kivact::ui::use_input_group_state().map(|state| state.get()) else {
+        return base;
+    };
+    let (above, below) = (group.has_block_start, group.has_block_end);
     let base = base
         .flex_grow(1.0)
         .min_width(0.0)
         .border(0.0, Color::TRANSPARENT)
         .outline_none()
         .background(Color::TRANSPARENT)
-        .disabled(style().opacity(1.0).background(Color::TRANSPARENT))
+        .disabled(style().background(Color::TRANSPARENT))
         .focus(style().border_color(Color::TRANSPARENT).outline_none())
         .focus_visible(style().border_color(Color::TRANSPARENT).outline_none());
     if multiline {
-        base.padding_y(8.0)
+        base
     } else {
-        let base = base.height(if above || below { 32.0 } else { 30.0 });
+        // `[&>input]:pl-1.5` and `pr-1.5` beside an inline adornment.
+        let (start, end) = if group.direction == ReadingDirection::Rtl {
+            (group.has_end, group.has_start)
+        } else {
+            (group.has_start, group.has_end)
+        };
+        let base = base
+            .height(if above || below { 31.0 } else { 30.0 })
+            .padding_left(if start { 6.0 } else { 10.0 })
+            .padding_right(if end { 6.0 } else { 10.0 });
         let base = if below { base.padding_top(12.0) } else { base };
         if above {
             base.padding_bottom(12.0)
@@ -67,12 +78,10 @@ pub(crate) fn control(base: Style, multiline: bool) -> Style {
 /// focused.
 fn root(t: &Theme, s: &Look<InputGroupState>, _base: Style) -> Style {
     let dark = t.mode() == ThemeMode::Dark;
-    let base = style()
+    let base = animated_colors(style())
         .flex_direction(FlexDirection::Column)
         .width(pct(100.0))
         .min_width(0.0)
-        .min_height(32.0)
-        .flex_shrink(0.0)
         .border_radius(0.0)
         .background(field_fill(dark))
         .border(1.0, INPUT);
@@ -84,7 +93,7 @@ fn root(t: &Theme, s: &Look<InputGroupState>, _base: Style) -> Style {
     };
     if s.invalid {
         base.border_color(DESTRUCTIVE)
-            .outline(1.0, DESTRUCTIVE.with_alpha(if dark { 0.4 } else { 0.2 }))
+            .outline(1.0, invalid_ring(dark))
     } else if s.focused {
         base.merge(&focus_ring(t))
     } else {
@@ -96,11 +105,9 @@ fn root(t: &Theme, s: &Look<InputGroupState>, _base: Style) -> Style {
 fn label(_: &Theme, _: &Look<InputGroupState>, _base: Style) -> Style {
     style()
         .position(Position::Absolute)
-        .size(1.0, 1.0)
         .font_size(1.0)
         .line_height(LineHeight::px(1.0))
-        .single_line()
-        .clip(true)
+        .text_wrap(false)
         .opacity(0.0)
 }
 
@@ -115,18 +122,24 @@ fn members(_: &Theme, s: &Look<InputGroupState>, _base: Style) -> Style {
         .align_items(Align::Center)
         .width(pct(100.0))
         .min_width(0.0)
+        .min_height(30.0)
 }
 
-/// A member: a control grows and overlaps the adornments' borders; an
-/// adornment is a muted run of text with 8 px of room on its outer side.
+/// `text-xs`: 12 px on a 16 px line, whatever line height the group's parent
+/// sets.
+fn adornment_text() -> Style {
+    style().font_size(12.0).line_height(16.0 / 12.0)
+}
+
+/// A member: a control grows; an adornment is a muted run of text with 8 px
+/// of room on its outer side, less beside a button or a key cap
+/// (`has-[>button]:ml-[-0.3rem] has-[>kbd]:ml-[-0.15rem]`).
 fn member(_: &Theme, s: &Look<InputGroupMemberState>, _base: Style) -> Style {
     if s.kind == InputGroupMemberKind::Control {
         style()
             .flex_direction(FlexDirection::Row)
             .flex_grow(1.0)
             .min_width(0.0)
-            .margin_left(if s.group.has_start { -4.0 } else { 0.0 })
-            .margin_right(if s.group.has_end { -4.0 } else { 0.0 })
     } else {
         let base = style()
             .flex_direction(FlexDirection::Row)
@@ -134,14 +147,21 @@ fn member(_: &Theme, s: &Look<InputGroupMemberState>, _base: Style) -> Style {
             .justify_content(Justify::Center)
             .gap(8.0)
             .flex_shrink(0.0)
-            .font_size(12.0)
+            .merge(&adornment_text())
             .font_weight(500)
             .color(MUTED_FOREGROUND);
+        let pull = if s.has_button {
+            -4.8
+        } else if s.has_kbd {
+            -2.4
+        } else {
+            0.0
+        };
         let start = s.kind == InputGroupMemberKind::Start;
         if start != (s.group.direction == ReadingDirection::Rtl) {
-            base.padding_left(8.0)
+            base.padding_left(8.0).margin_left(pull)
         } else {
-            base.padding_right(8.0)
+            base.padding_right(8.0).margin_right(pull)
         }
     }
 }
@@ -152,12 +172,14 @@ fn addon(_: &Theme, _: &Look<InputGroupState>, _base: Style) -> Style {
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
         .gap(8.0)
-        .font_size(12.0)
+        .merge(&adornment_text())
         .color(MUTED_FOREGROUND)
 }
 
-/// A block adornment across the top or the bottom of the group.
-fn block(top: bool) -> Style {
+/// A block adornment across the top or the bottom of the group: 8 px of room
+/// on its outer side, and 6 px towards the controls, or 8 px and a line with
+/// `dividers` (`border-b` in upstream).
+fn block(s: &Look<InputGroupState>, top: bool) -> Style {
     let base = style()
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
@@ -165,26 +187,35 @@ fn block(top: bool) -> Style {
         .gap(8.0)
         .width(pct(100.0))
         .padding_x(10.0)
-        .font_size(12.0)
+        .merge(&adornment_text())
         .font_weight(500)
         .color(MUTED_FOREGROUND);
-    if top {
-        base.padding_top(8.0).padding_bottom(6.0)
+    let inner = if s.dividers { 8.0 } else { 6.0 };
+    let base = if top {
+        base.padding_top(8.0).padding_bottom(inner)
     } else {
-        base.padding_top(6.0).padding_bottom(8.0)
+        base.padding_top(inner).padding_bottom(8.0)
+    };
+    match (s.dividers, top) {
+        (false, _) => base,
+        (true, true) => base.border_bottom(1.0, BORDER),
+        (true, false) => base.border_top(1.0, BORDER),
     }
 }
 
-fn block_start(_: &Theme, _: &Look<InputGroupState>, _base: Style) -> Style {
-    block(true)
+fn block_start(_: &Theme, s: &Look<InputGroupState>, _base: Style) -> Style {
+    block(s, true)
 }
 
-fn block_end(_: &Theme, _: &Look<InputGroupState>, _base: Style) -> Style {
-    block(false)
+fn block_end(_: &Theme, s: &Look<InputGroupState>, _base: Style) -> Style {
+    block(s, false)
 }
 
 /// Installs the input group's parts.
 pub(crate) fn install(theme: Theme) -> Theme {
+    let theme = theme.with(InputGroupPolicy {
+        adornment_size: Some(ControlSize::ExtraSmall),
+    });
     theme.with(
         InputGroupTheme::default()
             .root(root)

@@ -1,9 +1,13 @@
-//! Role: Expose the themed combobox family and its theme variables.
-mod data;
-mod handle;
+//! Role: The themed combobox and its theme variables.
+
+mod editor;
 mod labels;
+mod layout;
+mod list;
 pub(crate) mod look;
 mod notices;
-mod render;
-pub use data::{Combobox, ComboboxMode};
-pub use handle::combobox;
+mod setup;
+mod view;
+
+pub use layout::ComboboxLayout;
+pub use view::{Combobox, combobox};

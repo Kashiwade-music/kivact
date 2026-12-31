@@ -58,7 +58,7 @@ pub(super) fn animation_property(
             .style(style().width(pct(100)))
             .into_view()
     };
-    ui::property_row(label.to_owned(), field).leading({
+    ui::property_row(label.to_owned(), field).start({
         let label = label.to_owned();
         {
             ui::property_state_button(label, state)

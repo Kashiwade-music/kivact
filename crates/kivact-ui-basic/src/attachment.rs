@@ -1,65 +1,92 @@
-//! Role: The Lyra attachment: a file chip with media, text, state and actions.
+//! Role: The Lyra attachment: a file chip with media, text, a status and actions.
 
-use crate::recipe_parts::{pressable, sized_icon};
-use crate::variants::{AttachmentMediaVariant, AttachmentSize};
-use crate::{BORDER, CARD, CARD_FOREGROUND, DESTRUCTIVE, FOREGROUND, MUTED, MUTED_FOREGROUND};
+use crate::recipe_parts::{disabled, sized_icon, tween};
+use crate::scroll_fade::fade_x;
+use crate::shimmer::shimmer;
+use crate::variants::{AttachmentSize, AttachmentStatus};
+use crate::{
+    BORDER, CARD, CARD_FOREGROUND, DESTRUCTIVE, FOREGROUND, MUTED, MUTED_FOREGROUND, RING,
+};
 use kivact::component;
 use kivact::custom::Caller;
-use kivact::ui::spinner;
-
-use kivact::Prop;
-use kivact::state::{Value, memo};
+use kivact::state::{Callback, IntoValue, Value, memo};
 use kivact::style::{
-    Align, BorderStyle, Cursor, FlexDirection, Icon, Justify, Overflow, Position, Style, pct,
-    style, use_theme,
+    Align, BorderStyle, Cursor, FlexDirection, Justify, Overflow, Position, ScrollSnap,
+    ScrollbarWidth, Style, TransitionProp, pct, style, use_theme,
 };
+use kivact::ui::{ControlSize, provide_control_size, spinner};
 use kivact::view::{
-    Element, Node, Orientation, Role, ScrollAxes, View, column, node, row, scroll, show, text,
+    Children, Element, IntoView, Orientation, Role, ScrollAxes, View, dynamic, node, node_ref,
+    scroll, text,
 };
 
-/// The progress of an [`Attachment`] (attachment.tsx `state`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
-pub enum AttachmentState {
-    /// Added and complete.
-    #[default]
-    Done,
-    /// Waiting for a file: a dashed border.
-    Idle,
-    /// Being sent: a spinner replaces the media.
-    Uploading,
-    /// Failed: destructive colors.
-    Error,
+impl AttachmentSize {
+    /// The side of the media square of a horizontal attachment.
+    fn media(self) -> f64 {
+        match self {
+            Self::Default => 40.0,
+            Self::Sm => 32.0,
+            Self::Xs => 28.0,
+        }
+    }
+
+    /// The gap between the media, the text and the actions.
+    fn gap(self) -> f64 {
+        match self {
+            Self::Default => 8.0,
+            Self::Sm => 10.0,
+            Self::Xs => 6.0,
+        }
+    }
+
+    /// The horizontal and vertical padding of the frame.
+    fn padding(self, has_media: bool) -> (f64, f64) {
+        match (self, has_media) {
+            (Self::Default, true) => (6.0, 6.0),
+            (Self::Default, false) => (8.0, 6.0),
+            (Self::Sm | Self::Xs, true) => (4.0, 4.0),
+            (Self::Sm | Self::Xs, false) => (6.0, 4.0),
+        }
+    }
 }
 
-/// What the root style of an [`Attachment`] reads once it is turned into a view.
-#[derive(Clone, Copy)]
-struct Cfg {
-    size: Value<AttachmentSize>,
-    vertical: Value<bool>,
+impl AttachmentStatus {
+    fn is_busy(self) -> bool {
+        matches!(self, Self::Uploading | Self::Processing)
+    }
+}
+
+/// What the styles of an [`Attachment`] read.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    size: AttachmentSize,
+    vertical: bool,
+    status: AttachmentStatus,
     has_media: bool,
-    actionable: bool,
-    state: Value<AttachmentState>,
+    has_text: bool,
 }
 
-/// A file chip (attachment.tsx): a titled frame with optional media,
-/// description and actions.
+/// A file chip (attachment.tsx): a frame around an icon or a picture, a title
+/// with a description, and actions.
 ///
-/// An attachment titled `title`. Choose the size with `.variant(..)` on
-/// [`AttachmentSize`] values, the layout with `.orientation(..)`, the progress
-/// with `.state(..)`, and show `.media(..)`, `.description(..)` and
-/// `.actions(..)`. Give it a press handler with `.on_press(..)` to make it a
-/// button.
+/// `title` names the file. `icon` shows a glyph on a muted square and `image` a
+/// picture that fills it. `.description(..)` adds the second line. `actions` are
+/// buttons, extra small by default; they stay apart from `on_press`, which makes
+/// the rest of the attachment one button, or with `link` one link. With `hide_label` only the media
+/// shows, and the title is its accessible name. In a row, an attachment takes the
+/// width its style gives; a vertical one is 120 px wide (96 px without text).
 ///
 /// ```no_run
-/// use kivact::view::{icon};
 /// use kivact::prelude::*;
+/// use kivact::ui::icon_button;
 /// use kivact_ui_basic as basic;
 ///
 /// fn file() -> impl IntoView {
 ///     basic::attachment("report.pdf")
-///         .media(icon("file-text"))
-///         .description("2.4 MB")
-///         .actions(basic::attachment_action("x", "Remove"))
+///         .icon(icon("file-text"))
+///         .description("PDF · 2.4 MB")
+///         .actions(icon_button("x", "Remove report.pdf"))
+///         .on_press(|| println!("open"))
 /// }
 /// ```
 #[component]
@@ -67,211 +94,239 @@ pub fn attachment(
     title: Value<String>,
     #[prop(default = AttachmentSize::Default)] size: Value<AttachmentSize>,
     #[prop(default = Orientation::Horizontal)] orientation: Value<Orientation>,
-    #[prop(default = AttachmentState::Done)] state: Value<AttachmentState>,
-    media: Option<View>,
-    #[prop(default = AttachmentMediaVariant::Icon)] media_variant: AttachmentMediaVariant,
-    actions: Option<View>,
+    #[prop(default = AttachmentStatus::Done)] status: Value<AttachmentStatus>,
+    #[prop(default = false)] hide_label: bool,
+    icon: Option<View>,
+    image: Option<View>,
+    actions: Option<Children>,
+    on_press: Option<Callback<()>>,
+    #[prop(default = false)] link: bool,
     #[caller] caller: Caller,
 ) -> impl Element {
-    let vertical = memo(move || orientation.get() == Orientation::Vertical);
-    let has_media = media.is_some();
-    let actionable = caller.has_press();
-    let description = caller.description();
-    let root = node().name(title);
-    let (root, _) = pressable(root, Role::Button, None);
-    let root = if actionable {
-        root.with_node(|root| root.role(Role::Button))
-            .focusable(true)
-    } else {
-        root
-    };
-    let cfg = Cfg {
-        size,
-        vertical,
+    let (has_media, has_text) = (icon.is_some() || image.is_some(), !hide_label);
+    let look = memo(move || Look {
+        size: size.get(),
+        vertical: orientation.get() == Orientation::Vertical,
+        status: status.get(),
         has_media,
-        actionable,
-        state,
-    };
-    let root = root.base_style(move || root_style(cfg));
-    let media = media.map(|media| render_media(media, media_variant, cfg));
-    let content = column((
-        text(title).style(style().font_weight(500).single_line()),
-        description.map(|description| {
-            text(description).style(move || {
-                style().margin_top(2).single_line().color(
-                    if state.get() == AttachmentState::Error {
-                        DESTRUCTIVE.with_alpha(0.8)
-                    } else {
-                        MUTED_FOREGROUND
-                    },
-                )
-            })
-        }),
-    ))
-    .style(move || {
-        style()
-            .flex_grow(1.0)
-            .min_width(0)
-            .line_height(1.25)
-            .padding_x(if vertical.get() { 4 } else { 0 })
+        has_text,
     });
-    let actions = actions.map(|actions| {
-        row(actions).style(move || {
-            let s = style().align_items(Align::Center).flex_shrink(0.0);
-            if vertical.get() {
-                s.position(Position::Absolute).top(12).right(12).gap(4)
+    let is_disabled = caller.disabled().unwrap_or_else(|| false.into_value());
+    let frame = node_ref();
+    let focused = frame.focus_within();
+    let content = has_text.then(|| content(title, caller.description(), look));
+    let trigger = on_press.map(|press| {
+        node()
+            .role(if link { Role::Link } else { Role::Button })
+            .name(title)
+            .disabled(is_disabled)
+            .focusable(true)
+            .on_press(press)
+            .style(
+                style()
+                    .position(Position::Absolute)
+                    .inset(0.0)
+                    .z_index(10)
+                    .cursor(Cursor::Pointer),
+            )
+    });
+    let pressable = trigger.is_some();
+    node()
+        .node_ref(frame)
+        .role(Role::Group)
+        .name(title)
+        .base_style(move || {
+            let s = frame_style(look.get());
+            let s = if pressable {
+                s.hover(style().background(MUTED.with_alpha(0.5)))
+            } else {
+                s
+            };
+            let s = if focused.get() {
+                s.outline(1.0, RING.with_alpha(0.5))
+            } else {
+                s
+            };
+            if is_disabled.get() {
+                s.merge(&disabled(&use_theme().get()))
             } else {
                 s
             }
         })
-    });
-    root.child(media).child(content).child(actions)
+        .child(icon.map(|icon| icon_media(icon, look)))
+        .child(image.map(|image| {
+            node()
+                .style(move || media_style(look.get(), true))
+                .child(image)
+        }))
+        .child(content)
+        .child(actions.map(|actions| action_row(actions, look)))
+        .child(trigger)
 }
 
-fn media_side(size: AttachmentSize) -> f64 {
-    match size {
-        AttachmentSize::Default => 40.0,
-        AttachmentSize::Sm => 32.0,
-        AttachmentSize::Xs => 28.0,
-    }
-}
-
-/// The root style: the frame, its state colors and the focus ring.
-fn root_style(cfg: Cfg) -> Style {
-    let theme = use_theme().get();
-    let (vertical, size) = (cfg.vertical.get(), cfg.size.get());
-    let current = cfg.state.get();
-    let line = match current {
-        AttachmentState::Error => DESTRUCTIVE.with_alpha(0.3),
-        _ => BORDER,
-    };
-    let pad = match (cfg.has_media, size) {
-        (true, AttachmentSize::Default) => (6.0, 6.0),
-        (true, _) => (4.0, 4.0),
-        (false, AttachmentSize::Default) => (8.0, 6.0),
-        (false, _) => (6.0, 4.0),
-    };
-    let gap = match size {
-        AttachmentSize::Default => 8.0,
-        AttachmentSize::Sm => 10.0,
-        AttachmentSize::Xs => 6.0,
-    };
-    let s = style()
-        .flex_direction(if vertical {
-            FlexDirection::Column
-        } else {
-            FlexDirection::Row
+/// The title and the description.
+fn content(
+    title: Value<String>,
+    description: Option<Value<String>>,
+    look: Value<Look>,
+) -> impl Element {
+    let description = description.map(|description| {
+        text(description).style(move || {
+            // `text-xs` brings its own line height of 16 px.
+            style()
+                .margin_top(2.0)
+                .line_height(16.0 / 12.0)
+                .single_line()
+                .color(if look.get().status == AttachmentStatus::Error {
+                    DESTRUCTIVE.with_alpha(0.8)
+                } else {
+                    MUTED_FOREGROUND
+                })
         })
-        .align_items(if vertical {
-            Align::Stretch
-        } else {
-            Align::Center
-        })
-        .align_self(Align::Start)
-        .position(Position::Relative)
-        .gap(gap)
-        .padding_x(pad.0)
-        .padding_y(pad.1)
-        .max_width(pct(100))
-        .border(1, line)
-        .border_radius(0.0)
-        .background(CARD)
-        .color(CARD_FOREGROUND)
-        .font_size(12);
-    let s = if vertical {
-        s.width(if cfg.has_media { 120 } else { 96 }).min_width(0)
-    } else {
-        s.min_width(160)
-    };
-    let s = if current == AttachmentState::Idle {
-        s.border_style(BorderStyle::Dashed)
-    } else {
-        s
-    };
-    // A pressable attachment is a focus stop: the theme's focus ring shows
-    // while the focus is visible.
-    if cfg.actionable {
-        s.cursor(Cursor::Pointer)
-            .hover(style().background(CARD.mix(MUTED, 0.5, &theme)))
-    } else {
-        s
-    }
-}
-
-/// An icon-only ghost button for the actions of an [`attachment`] (24 px).
-///
-/// `icon` is what `kivact::view::icon` draws: a Lucide name of the
-/// kit's icon set (`"x"`), an `Icon` or a reactive one.
-#[component]
-pub fn attachment_action(icon: Value<Icon>, label: Value<String>) -> impl Element {
-    kivact::ui::button(label)
-        .variant(kivact::ui::ButtonVariant::Ghost)
-        .size(kivact::ui::ControlSize::Small)
-        .hide_label(true)
-        .icon(kivact::view::icon(icon))
-        .style(style().size(24, 24).padding(0))
-}
-
-/// Attachments in a row that scrolls sideways, 12 px apart.
-#[component]
-pub fn attachment_group(children: View) -> impl Element {
-    scroll(row(children).style(style().gap(12).align_items(Align::Start)))
-        .axes(ScrollAxes::Horizontal)
-        .style(style().min_width(0).padding_y(4))
-}
-
-fn render_media(media: View, media_variant: AttachmentMediaVariant, cfg: Cfg) -> Node {
-    let Cfg {
-        size,
-        vertical,
-        state,
-        ..
-    } = cfg;
-    let uploading = move || state.get() == AttachmentState::Uploading;
-    let side = move || media_side(size.get());
-    let glyph = memo(move || {
-        if vertical.get() {
-            24.0
-        } else if size.get() == AttachmentSize::Xs {
-            14.0
-        } else {
-            16.0
-        }
     });
-
-    let picture = match media_variant {
-        AttachmentMediaVariant::Icon => sized_icon(media, glyph),
-        AttachmentMediaVariant::Image => node().child(media),
-    };
     node()
         .style(move || {
-            let current = state.get();
-            let failed = current == AttachmentState::Error;
+            style()
+                .flex_direction(FlexDirection::Column)
+                .flex_grow(1.0)
+                .flex_shrink(1.0)
+                .min_width(0.0)
+                .line_height(1.25)
+                .padding_x(if look.get().vertical { 4.0 } else { 0.0 })
+        })
+        .child(
+            shimmer(title)
+                .active(move || look.get().status.is_busy())
+                .style(style().font_weight(500)),
+        )
+        .child(description)
+}
+
+/// The buttons: after the text, or over the corner of a vertical attachment.
+fn action_row(actions: Children, look: Value<Look>) -> impl Element {
+    node()
+        .style(move || {
             let s = style()
                 .flex_direction(FlexDirection::Row)
                 .align_items(Align::Center)
-                .justify_content(Justify::Center)
                 .flex_shrink(0.0)
-                .overflow(Overflow::Hidden)
-                .background(if failed {
-                    DESTRUCTIVE.with_alpha(0.1)
-                } else {
-                    MUTED
-                })
-                .color(if failed { DESTRUCTIVE } else { FOREGROUND });
-            let s = if vertical.get() {
-                s.width(pct(100)).aspect_ratio(1.0)
+                .z_index(20);
+            if look.get().vertical {
+                s.position(Position::Absolute)
+                    .top(12.0)
+                    .right(12.0)
+                    .gap(4.0)
             } else {
-                s.size(side(), side())
-            };
-            if media_variant == AttachmentMediaVariant::Image
-                && matches!(current, AttachmentState::Uploading | AttachmentState::Error)
-            {
-                s.opacity(0.6)
-            } else {
-                s
+                s.position(Position::Relative)
             }
         })
-        .child(show(uploading, move || sized_icon(spinner(), glyph)))
-        .child(picture.hidden(uploading))
+        .child(provide_control_size(ControlSize::ExtraSmall, move || {
+            actions.into_views()
+        }))
+}
+
+/// `flex w-fit max-w-full border bg-card`: the frame in its state's border.
+fn frame_style(look: Look) -> Style {
+    let (pad_x, pad_y) = look.size.padding(look.has_media);
+    let s = style()
+        .position(Position::Relative)
+        .flex_shrink(0.0)
+        .max_width(pct(100.0))
+        .gap(look.size.gap())
+        .padding_x(pad_x)
+        .padding_y(pad_y)
+        .border(
+            1.0,
+            if look.status == AttachmentStatus::Error {
+                DESTRUCTIVE.with_alpha(0.3)
+            } else {
+                BORDER
+            },
+        )
+        .border_style(if look.status == AttachmentStatus::Idle {
+            BorderStyle::Dashed
+        } else {
+            BorderStyle::Solid
+        })
+        .border_radius(0.0)
+        .background(CARD)
+        .color(CARD_FOREGROUND)
+        .font_size(12.0)
+        .transition(TransitionProp::Background, tween());
+    if look.vertical {
+        s.flex_direction(FlexDirection::Column)
+            .width(if look.has_text { 120.0 } else { 96.0 })
+    } else {
+        s.flex_direction(FlexDirection::Row)
+            .align_items(Align::Center)
+            .min_width(160.0)
+    }
+}
+
+/// `aspect-square bg-muted`: the square of the icon or the picture.
+fn media_style(look: Look, is_image: bool) -> Style {
+    let failed = look.status == AttachmentStatus::Error;
+    let s = style()
+        .flex_direction(FlexDirection::Row)
+        .align_items(Align::Center)
+        .justify_content(Justify::Center)
+        .flex_shrink(0.0)
+        .overflow(Overflow::Hidden)
+        .background(if failed {
+            DESTRUCTIVE.with_alpha(0.1)
+        } else {
+            MUTED
+        })
+        .color(if failed { DESTRUCTIVE } else { FOREGROUND });
+    let s = if look.vertical {
+        s.width(pct(100.0)).aspect_ratio(1.0)
+    } else {
+        s.size(look.size.media(), look.size.media())
+    };
+    if is_image && (failed || look.status.is_busy()) {
+        s.opacity(0.6)
+    } else {
+        s
+    }
+}
+
+/// The icon on its square; a spinner stands in for it while the file is sent.
+fn icon_media(icon: View, look: Value<Look>) -> impl Element {
+    let glyph = memo(move || match look.get() {
+        Look { vertical: true, .. } => 24.0,
+        Look {
+            size: AttachmentSize::Xs,
+            ..
+        } => 14.0,
+        _ => 16.0,
+    });
+    let uploading = memo(move || look.get().status == AttachmentStatus::Uploading);
+    node()
+        .style(move || media_style(look.get(), false))
+        .child(sized_icon(icon, glyph).hidden(uploading))
+        .child(dynamic(
+            move || uploading.get(),
+            move |uploading| uploading.then(|| sized_icon(spinner(), glyph)).into_view(),
+        ))
+}
+
+/// Attachments in one row that scrolls sideways (`AttachmentGroup`), 12 px
+/// apart. The row rests at the start of an attachment, and its edges fade while
+/// more attachments are hidden past them.
+#[component]
+pub fn attachment_group(children: View) -> impl Element {
+    let scroller = node_ref();
+    let fade = fade_x(scroller);
+    scroll(children)
+        .axes(ScrollAxes::Horizontal)
+        .node_ref(scroller)
+        .style(move || {
+            fade()
+                .flex_direction(FlexDirection::Row)
+                .gap(12.0)
+                .min_width(0.0)
+                .padding_y(4.0)
+                .scroll_snap(ScrollSnap::Start)
+                .scrollbar_width(ScrollbarWidth::None)
+        })
 }

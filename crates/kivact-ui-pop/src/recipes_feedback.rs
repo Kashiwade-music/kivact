@@ -27,8 +27,9 @@ pub(crate) fn install(theme: Theme) -> Theme {
             ToastTheme::default()
                 .region(toast_region)
                 .toast(toast_card)
+                .content(toast_content)
                 .title(toast_title)
-                .body(toast_body)
+                .description(toast_description)
                 .icon(toast_icon)
                 .close(toast_close),
         )
@@ -74,22 +75,24 @@ fn toast_region(_theme: &Theme, _: &Look<PartState>, _base: Style) -> Style {
 /// A card in the hue's color, which its icon takes.
 fn toast_card(_theme: &Theme, s: &Look<ToastState>, _base: Style) -> Style {
     chrome()
-        .flex_direction(FlexDirection::Row)
         .width(356)
         .max_width(pct(100))
         .padding_left(16)
         .padding_right(12)
         .padding_y(14)
-        .align_items(Align::Start)
-        .gap(10)
         .color(tone_hue(s.tone).colors().1)
+}
+
+/// The icon, the texts and the buttons of a toast in a row.
+fn toast_content(_: &Theme, _: &Look<ToastState>, base: Style) -> Style {
+    base.gap(10)
 }
 
 fn toast_title(_theme: &Theme, _: &Look<ToastState>, _base: Style) -> Style {
     style().font_weight(500).color(color::TEXT)
 }
 
-fn toast_body(_theme: &Theme, _: &Look<ToastState>, _base: Style) -> Style {
+fn toast_description(_theme: &Theme, _: &Look<ToastState>, _base: Style) -> Style {
     style().font_size(13).color(core::TEXT_MUTED)
 }
 

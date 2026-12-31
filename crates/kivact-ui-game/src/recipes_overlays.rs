@@ -5,7 +5,7 @@ use crate::size::CONTROL_HEIGHT;
 
 use kivact::custom::PartState;
 use kivact::geometry::Edge;
-use kivact::interaction::{ListItemState, MenuItemState, PopupState};
+use kivact::interaction::{ListItemState, PopupState};
 use kivact::motion::{Easing, Transition};
 use kivact::style::Shadow;
 use kivact::style::color::{
@@ -16,8 +16,9 @@ use kivact::style::{
     Align, FlexDirection, Justify, Position, Style, Theme, TransitionProp, control, pct, style,
 };
 use kivact::ui::theme::{
-    CommandPaletteTheme, DialogState, DialogTheme, Look, MenuTheme, SelectTheme,
-    SelectTriggerState, TooltipTheme,
+    CommandPaletteTheme, CommandPanelState, DialogState, DialogTheme, Look, MenuPartState,
+    MenuRowState, MenuSurfaceState, MenuTheme, MenuTriggerState, SelectSurfaceState, SelectTheme,
+    SelectTriggerState, TooltipState, TooltipTheme,
 };
 use kivact::ui::{ControlSize, DialogKind};
 
@@ -69,11 +70,18 @@ pub(crate) fn install(theme: Theme) -> Theme {
         )
 }
 
-/// The trigger of a select or a menu: a row beside the console's control.
-fn trigger() -> Style {
+/// The trigger of a select or a menu: a row beside the console's control, as
+/// high as the buttons of the same size.
+fn trigger(size: ControlSize) -> Style {
+    let height = match size {
+        ControlSize::ExtraSmall => CONTROL_HEIGHT - 12.,
+        ControlSize::Small => CONTROL_HEIGHT - 6.,
+        ControlSize::Medium => CONTROL_HEIGHT,
+        ControlSize::Large => CONTROL_HEIGHT + 8.,
+    };
     style()
         .flex_direction(FlexDirection::Row)
-        .height(CONTROL_HEIGHT)
+        .height(height)
         .padding_x(12)
         .gap(8)
         .align_items(Align::Center)
@@ -83,20 +91,14 @@ fn trigger() -> Style {
 }
 
 pub(crate) fn select_trigger(_: &Theme, s: &Look<SelectTriggerState>, _base: Style) -> Style {
-    // The heights of the buttons of the same size.
-    trigger().height(match s.size {
-        ControlSize::ExtraSmall => CONTROL_HEIGHT - 12.,
-        ControlSize::Small => CONTROL_HEIGHT - 6.,
-        ControlSize::Medium => CONTROL_HEIGHT,
-        ControlSize::Large => CONTROL_HEIGHT + 8.,
-    })
+    trigger(s.size)
 }
 
-pub(crate) fn menu_trigger(_: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
-    trigger()
+pub(crate) fn menu_trigger(_: &Theme, s: &Look<MenuTriggerState>, _base: Style) -> Style {
+    trigger(s.size)
 }
 
-pub(crate) fn select_surface(_: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
+pub(crate) fn select_surface(_: &Theme, _: &Look<SelectSurfaceState>, _base: Style) -> Style {
     style()
         .padding_y(4)
         .min_width(220)
@@ -137,7 +139,7 @@ pub(crate) fn select_indicator(_: &Theme, state: &Look<PopupState>, _base: Style
     if state.open { s.rotate(180.) } else { s }
 }
 
-pub(crate) fn menu_surface(_: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
+pub(crate) fn menu_surface(_: &Theme, _: &Look<MenuSurfaceState>, _base: Style) -> Style {
     style()
         .flex_direction(FlexDirection::Column)
         .min_width(220)
@@ -147,7 +149,7 @@ pub(crate) fn menu_surface(_: &Theme, _: &Look<PopupState>, _base: Style) -> Sty
         .shadow(Shadow::new(0, 14, 36, SHADOW))
 }
 
-pub(crate) fn menu_item(_: &Theme, _: &Look<MenuItemState>, _base: Style) -> Style {
+pub(crate) fn menu_item(_: &Theme, _: &Look<MenuRowState>, _base: Style) -> Style {
     let hot = style().background(ACCENT).color(ACCENT_TEXT);
     style()
         .flex_direction(FlexDirection::Row)
@@ -160,7 +162,7 @@ pub(crate) fn menu_item(_: &Theme, _: &Look<MenuItemState>, _base: Style) -> Sty
         .focus(hot)
 }
 
-pub(crate) fn menu_shortcut(t: &Theme, _: &Look<MenuItemState>, _base: Style) -> Style {
+pub(crate) fn menu_shortcut(t: &Theme, _: &Look<MenuRowState>, _base: Style) -> Style {
     style()
         .font_family(t.get(&MONO_FAMILY_VAR).as_str().unwrap_or_default())
         .font_size(10.5)
@@ -168,32 +170,37 @@ pub(crate) fn menu_shortcut(t: &Theme, _: &Look<MenuItemState>, _base: Style) ->
         .color(TEXT_MUTED)
 }
 
-pub(crate) fn menu_separator(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+pub(crate) fn menu_separator(_: &Theme, _: &Look<MenuPartState>, _base: Style) -> Style {
     style().height(1).margin_y(4).background(BORDER)
+}
+
+/// A sheet or a drawer, which slides in from its edge. It has no transition
+/// while a swipe moves it.
+fn edge_surface(side: Edge, swiping: bool) -> Style {
+    let (x, y) = match side {
+        Edge::Left => (-40., 0.),
+        Edge::Right => (40., 0.),
+        Edge::Top => (0., -40.),
+        Edge::Bottom => (0., 40.),
+    };
+    let base = style()
+        .width(420)
+        .max_width(pct(100))
+        .background(SURFACE)
+        .border_left(1, crate::color::LINE_STRONG)
+        .enter(style().opacity(0.).translate(x, y));
+    if swiping {
+        return base;
+    }
+    let ease = Easing::CubicBezier(0.2, 0.8, 0.2, 1.);
+    base.transition(TransitionProp::All, Transition::tween(240, ease))
 }
 
 pub(crate) fn dialog_surface(_: &Theme, s: &Look<DialogState>, _base: Style) -> Style {
     let ease = Easing::CubicBezier(0.2, 0.8, 0.2, 1.);
     match s.kind {
         // A drawer slides in from its edge.
-        DialogKind::Drawer(side) => style()
-            .width(420)
-            .max_width(pct(100))
-            .background(SURFACE)
-            .border_left(1, crate::color::LINE_STRONG)
-            .enter(style().opacity(0.).translate(
-                match side {
-                    Edge::Left => -40.,
-                    Edge::Right => 40.,
-                    _ => 0.,
-                },
-                match side {
-                    Edge::Top => -40.,
-                    Edge::Bottom => 40.,
-                    _ => 0.,
-                },
-            ))
-            .transition(TransitionProp::All, Transition::tween(240, ease)),
+        DialogKind::Sheet(side) | DialogKind::Drawer(side) => edge_surface(side, s.drawer.swiping),
         DialogKind::Popover => style()
             .width(280)
             .padding(14)
@@ -291,7 +298,7 @@ pub(crate) fn dialog_close(_: &Theme, _: &Look<DialogState>, _base: Style) -> St
         )
 }
 
-pub(crate) fn tooltip_surface(_: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
+pub(crate) fn tooltip_surface(_: &Theme, _: &Look<TooltipState>, _base: Style) -> Style {
     style()
         .padding_x(9)
         .padding_y(5)
@@ -310,15 +317,16 @@ fn palette_scrim(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
         .backdrop_blur(2)
 }
 
-fn palette_panel(_: &Theme, _: &Look<PopupState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Column)
-        .width(600)
+fn palette_panel(_: &Theme, s: &Look<CommandPanelState>, _base: Style) -> Style {
+    let base = style().flex_direction(FlexDirection::Column).clip(true);
+    if s.inline {
+        return base.width(pct(100));
+    }
+    base.width(600)
         .max_width(pct(100) - 32)
         .background(SURFACE)
         .border(1, crate::color::LINE_STRONG)
         .shadow(Shadow::new(0, 14, 36, SHADOW))
-        .clip(true)
 }
 
 fn palette_search(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {

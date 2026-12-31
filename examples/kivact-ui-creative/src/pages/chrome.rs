@@ -53,7 +53,7 @@ pub(super) fn application_menus(status: Signal<String>) -> Vec<kivact::view::Vie
                 ],
             )
             .on_activate(move |key: &'static str| status.set(format!("{label} · {key}")))
-            .offset(0.0)
+            .placement(kivact::view::Placement::Below)
             .attach(
                 kivact::ui::button(label)
                     .variant(kivact::ui::ButtonVariant::Ghost)

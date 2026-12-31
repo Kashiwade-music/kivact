@@ -650,6 +650,7 @@ impl VarTable {
                 VarSlot::Color(v) => !ends(theme, v),
                 VarSlot::Number(v) => !ends(theme, v),
                 VarSlot::Weight(v) => !ends(theme, v),
+                VarSlot::Flag(v) => !ends(theme, v),
                 VarSlot::LineHeight(v) => !ends(theme, v),
                 VarSlot::Family(v) => !ends(theme, v),
             })

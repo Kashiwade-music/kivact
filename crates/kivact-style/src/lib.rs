@@ -59,7 +59,7 @@ pub use sheet::{
 };
 pub use text::{
     FontFeature, FontKerning, LineHeight, TextDecorationLine, TextDecorationStyle, TextOverflow,
-    TextTransform,
+    TextTransform, TextWrap,
 };
 pub use theme::value::{Theme, ThemeExtension, ThemeMode, ThemeRef, use_theme};
 pub use theme::{FontFamily, ThemeValue};

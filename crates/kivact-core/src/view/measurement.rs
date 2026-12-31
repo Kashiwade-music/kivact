@@ -179,7 +179,7 @@ pub(crate) fn constraints<'a>(
     }
 }
 
-/// **Experimental.** What [`Primitive::measure`](super::Primitive::measure)'s function returns: the
+/// **Experimental.** What `Primitive::measure`'s function returns: the
 /// primitive's size and, optionally, where its first baseline lies. A
 /// plain [`Size`] converts to a measurement without a baseline.
 ///

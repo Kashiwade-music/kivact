@@ -8,7 +8,7 @@ None of these components keeps the current location. You hold it in a signal (`p
 
 ## Build an app shell with a sidebar
 
-`kivact::ui::sidebar_provider(open, sidebar, page)` puts a sidebar beside the page area and shares the `open` signal with them. A menu button marks the current page with `.active(..)` and changes it in `.on_press(..)`:
+`kivact::ui::sidebar_provider(open, sidebar, page)` puts a sidebar beside the page area and shares the `open` signal with them. The sidebar is a closure, because a narrow window shows it in a sheet instead. A menu button marks the current page with `.active(..)` and changes it in `.on_press(..)`:
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -24,18 +24,18 @@ fn shell() -> impl Element {
             .active(move || page.get() == key)
             .on_press(move || page.set(key))
     };
-    let sidebar = kivact::ui::sidebar()
-        .rail(true)
-        .header(basic::large("Acme Inc"))
-        .content({
-            kivact::ui::sidebar_group("Application").content({
-                kivact::ui::sidebar_menu(vec![
-                    entry("home", "Home", "house").into_view(),
-                    entry("inbox", "Inbox", "inbox").into_view(),
-                    entry("settings", "Settings", "settings").into_view(),
-                ])
-            })
-        });
+    let sidebar = move || {
+        kivact::ui::sidebar()
+            .rail(true)
+            .header(basic::large("Acme Inc"))
+            .content(
+                kivact::ui::sidebar_group("Application").content(kivact::ui::sidebar_menu((
+                    entry("home", "Home", "house"),
+                    entry("inbox", "Inbox", "inbox"),
+                    entry("settings", "Settings", "settings"),
+                ))),
+            )
+    };
     let content = column((
         row((
             kivact::ui::sidebar_trigger(),
@@ -45,8 +45,7 @@ fn shell() -> impl Element {
             kivact::ui::breadcrumb(move || vec![
                 kivact::interaction::ListItem::new("root", "Acme"),
                 kivact::interaction::ListItem::new("current", page.get().to_string()),
-            ])
-            .separator(|| icon("chevron-right").style(style().size(14, 14))),
+            ]),
         ))
         .style(style().height(48).padding_x(12).gap(8).align_items(Align::Center)),
         kivact::ui::heading(move || page.get().to_string(), 4).style(style().padding(12)),
@@ -67,10 +66,13 @@ fn shell() -> impl Element {
 
 - The provider fills its parent. In a bounded frame, give the parent a width and a height.
 - `.collapsible(..)` on the provider decides what closing does: `Offcanvas` (default) slides the sidebar out of view, `Icon` shrinks it to a 48 px column of icons whose labels become tooltips, and `None` cannot be closed. `.rail(true)` adds a thin strip at the edge that toggles it.
-- `kivact::ui::sidebar_trigger()`, the rail and Ctrl+B (Cmd+B on macOS) all write `open`. To make the shortcut work anywhere in the window, make the provider the root view of the app.
-- `.side(kivact::ui::SidebarSide::Right)` moves the sidebar to the right, and `.frame(kivact::ui::SidebarFrame::Floating)` or `Inset` change how it is framed.
-- `.header(..)`, `.content(..)` and `.footer(..)` take views. Groups are `kivact::ui::sidebar_group(label)` with `.content(..)` and an optional `.action(..)`; separate them with `kivact::ui::sidebar_separator()`.
-- Put a search field in the sidebar with `kivact::ui::sidebar_input(signal)`; its `.name(..)` is the label.
+- `kivact::ui::sidebar_trigger()`, the rail and Ctrl+B (Cmd+B on macOS) all write `open`. In a window narrower than 768 px they open and close the sheet instead; `.sheet_below(..)` on the provider changes that width, and 0 turns the sheet off. To make the shortcut work anywhere in the window, make the provider the root view of the app.
+- `.side(kivact::ui::SidebarSide::Right)` moves the sidebar to the right, and `.variant(kivact::ui::SidebarVariant::Floating)` or `Inset` change how it is framed. `.width(..)` sets the width of the open sidebar, and `.header(..)` on the provider puts a bar over both the sidebar and the page.
+- `.header(..)`, `.content(..)` and `.footer(..)` take views. Groups are `kivact::ui::sidebar_group(label)` with `.content(..)` and an optional `.action(..)`; `.open(signal)` lets the label open and close the group. Separate groups with `kivact::ui::sidebar_separator()`.
+- A row takes `.badge(..)`, a `.menu(..)` it opens, and an `.action(..)` made by `kivact::ui::sidebar_action(label)`. `.sub(..)` puts a list of `kivact::ui::sidebar_menu_sub_button(label)` under it, and `.open(signal)` lets a press open and close that list.
+- Put a search field in the sidebar with `kivact::ui::sidebar_input(signal)`; `.label(..)` names it.
+- `kivact::ui::use_sidebar()` gives a view inside the provider the sidebar's `show()`, `hide()` and `toggle()`, and `is_open()`, `is_icon_only()` and `is_sheet()` to read.
+- The catalog's Blocks pages show whole pages around a sidebar.
 
 ## Switch views with tabs
 
@@ -102,7 +104,39 @@ fn account() -> impl Element {
 
 - The boxed look is the default. `.variant(basic::TabsVariant::Line)` gives the underlined look.
 - `.orientation(Orientation::Vertical)` stacks the tabs in a column beside their panel.
+- `.end(view)` puts a view, such as a button or a menu, at the end of the row of tabs, and `.stretch(true)` shares the whole width between the tabs.
 - The first argument is the accessible name of the tab list. Arrow keys move between tabs.
+
+## Put a link on the page or in a sentence
+
+`kivact::ui::link(label)` is text that opens something. `kivact::ui::link_text(parts)` is a paragraph with links in it: it joins strings, `span(..)`s and `link_span(label, on_press)`s, and the links wrap with the words around them. A link does not navigate by itself; its press handler does:
+
+```rust,no_run
+use kivact::prelude::*;
+use kivact::ui::{LinkUnderline, link, link_span, link_text};
+
+#[component]
+fn sign_up_notes() -> impl Element {
+    let page = signal("sign-up");
+    column((
+        link("Forgot your password?")
+            .underline(LinkUnderline::Hover)
+            .on_press(move || page.set("reset")),
+        link_text((
+            "By continuing you agree to our ",
+            link_span("Terms of Service", move || page.set("terms")),
+            " and ",
+            link_span("Privacy Policy", move || page.set("privacy")),
+            ".",
+        )),
+    ))
+    .style(style().gap(12).max_width(320))
+}
+```
+
+- A link takes the font and the color around it. `.underline(..)` is `Always`, `Hover` or `Never`; without it the theme decides (here always).
+- `.external(true)` marks a link that leaves the app with an icon, and adds "(opens outside the app)" to its name for assistive technology.
+- Tab reaches every link, also those in a paragraph, and Enter activates it. For an action that is not a place to go to, use a `button`, which can look like a link with `.variant(ButtonVariant::Link)`.
 
 ## Show where the user is
 
@@ -110,7 +144,6 @@ Pass keyed `ListItem`s to `kivact::ui::breadcrumb(items)`. The last item is the 
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact_ui_basic as basic;
 
 #[component]
 fn trail() -> impl Element {
@@ -121,41 +154,44 @@ fn trail() -> impl Element {
         kivact::interaction::ListItem::new("current", at.get()),
     ])
     .on_activate(move |key| at.set(if key == "home" { "Home" } else { "Components" }.into()))
-    .separator(|| icon("chevron-right").style(style().size(14, 14)))
 }
 ```
 
-Use `.item(..)` to draw an ellipsis for a disabled entry representing hidden levels. `.separator(..)` supplies decorative chevrons; choose `chevron-left` inside a right-to-left boundary.
+A disabled item is not a link: use `.item(..)` to draw `basic::breadcrumb_ellipsis()` or a menu in place of its label for the levels you leave out. The theme draws a chevron between the items, which follows the reading direction; `.separator(|| view)` replaces it.
 
 ## Add a menu bar
 
-`basic::menubar(menus).on_activate(choose)` takes a list of `(title, entries)` pairs and shows the titles in a row. Each opens a standard menu. `choose` gets the key of the entry that was picked:
+`kivact::ui::menubar(menus)` takes a list of standard menus and shows their labels in a row. Each menu keeps its own `.on_activate(..)`, `.placement(..)` and `.width(..)`:
 
 ```rust,no_run
 use kivact::prelude::*;
+use kivact::ui::menubar;
 use kivact_ui_basic as basic;
 
 #[component]
 fn bar() -> impl Element {
     let last = signal(String::from("Nothing chosen yet."));
+    let choose = move |key: &'static str| last.set(format!("Chosen: {key}"));
     column((
-        basic::menubar(vec![
-                (
-                    "File".to_string(),
-                    vec![
-                        MenuEntry::item("new", "New tab").with_shortcut("Ctrl+T"),
-                        MenuEntry::separator(),
-                        MenuEntry::item("print", "Print...").with_shortcut("Ctrl+P"),
-                    ],
-                ),
-                (
-                    "Edit".to_string(),
-                    vec![
-                        MenuEntry::item("undo", "Undo").with_shortcut("Ctrl+Z"),
-                        MenuEntry::item("redo", "Redo").with_shortcut("Ctrl+Y"),
-                    ],
-                ),
-            ]).on_activate(move |key: &'static str| last.set(format!("Chosen: {key}")))
+        menubar([
+            menu(
+                "File",
+                [
+                    MenuEntry::item("new", "New tab").with_shortcut("Ctrl+T"),
+                    MenuEntry::separator(),
+                    MenuEntry::item("print", "Print...").with_shortcut("Ctrl+P"),
+                ],
+            )
+            .on_activate(choose),
+            menu(
+                "Edit",
+                [
+                    MenuEntry::item("undo", "Undo").with_shortcut("Ctrl+Z"),
+                    MenuEntry::item("redo", "Redo").with_shortcut("Ctrl+Y"),
+                ],
+            )
+            .on_activate(choose),
+        ])
         .style(style().width(240)),
         basic::muted(last),
     ))
@@ -163,14 +199,15 @@ fn bar() -> impl Element {
 }
 ```
 
-The entries are the same `MenuEntry` values as for any menu (items, check and radio items, headings, submenus; see [Overlays](overlays.md#open-a-menu-from-a-button-or-a-right-click)). Pass a closure instead of a `Vec` to make the menus follow your signals. The bar does not take over the system menu: it is an ordinary row inside your window.
+The entries are the same `MenuEntry` values as for any menu (items, check and radio items, headings, submenus; see [Overlays](overlays.md#open-a-menu-from-a-button-or-a-right-click)). Pass a closure as the entries of a menu to make them follow your signals. The bar does not take over the system menu: it is an ordinary row inside your window.
 
 ## Link to sections from the top of a page
 
-`kivact::ui::navigation_menu(label)` is a row of navigation entries. A `navigation_menu(...).action(key, label, action)` runs `action` when pressed. A `navigation_menu(...).link(key, label, content)` opens a panel under the item, and `content` builds that panel's view each time. Use `kivact::ui::navigation_menu_link(title)` for the rows inside a panel:
+`navigation_menu(label, items)` is a row of navigation entries. `NavigationItem::link(label, action)` runs `action` when pressed. `NavigationItem::panel(label, content)` opens a panel under the item, and `content` builds that panel's view each time. Use `navigation_menu_link(title)` for the rows inside a panel:
 
 ```rust,no_run
 use kivact::prelude::*;
+use kivact::ui::{NavigationItem, navigation_menu, navigation_menu_link};
 use kivact_ui_basic as basic;
 
 #[component]
@@ -178,24 +215,57 @@ fn top_nav() -> impl Element {
     let clicks = signal(0usize);
     let getting_started = move || {
         column((
-            kivact::ui::navigation_menu_link("Introduction")
+            navigation_menu_link("Introduction")
                 .description("How the pieces fit together."),
-            kivact::ui::navigation_menu_link("Installation")
+            navigation_menu_link("Installation")
                 .description("Add the crates to your project.")
                 .icon(icon("download")),
         ))
         .style(style().width(320))
     };
     column((
-        kivact::ui::navigation_menu("Navigation")
-            .link("getting-started", "Getting started", getting_started)
-            .action("docs", "Docs", move || clicks.update(|n| *n += 1))
-            .close_delay(std::time::Duration::ZERO),
+        navigation_menu(
+            "Navigation",
+            [
+                NavigationItem::panel("Getting started", getting_started),
+                NavigationItem::link("Docs", move || clicks.update(|n| *n += 1)).current(true),
+                NavigationItem::link("Community", || ()).disabled(true),
+            ],
+        )
+        .indicator(true),
         basic::muted(move || format!("Docs pressed: {}", clicks.get())),
     ))
     .style(style().gap(12))
 }
 ```
+
+`.current(..)` marks the page the user is on; it works on both kinds of entry and on `navigation_menu_link`. `.disabled(..)` turns one entry off, or the whole row when it is set on the menu. `.indicator(true)` draws a mark under the trigger of the open panel. When the pointer moves from one entry to the next, the new panel slides in from the side it lies on.
+
+## Let the user resize the panes
+
+`kivact::ui::split(sizes, panes)` puts a handle between neighbouring panes. `sizes` is your signal of one share per pane; while it is empty the panes have their default sizes:
+
+```rust,no_run
+use kivact::prelude::*;
+use kivact::ui::{split, split_pane};
+
+#[component]
+fn workspace() -> impl Element {
+    let sizes = signal(Vec::new());
+    let files = split_pane(text("Files"))
+        .default_size(0.25)
+        .min_size(0.15)
+        .max_size(0.4)
+        .collapsible(true);
+    split(sizes, (files, text("Editor")))
+        .grip(true)
+        .style(style().height(240))
+}
+```
+
+- A pane without limits is the view itself. `split_pane(view)` adds `.min_size(..)`, `.max_size(..)` and `.default_size(..)`, all as shares from 0 to 1. A double click on the handle gives the default sizes back.
+- A `.collapsible(true)` pane closes when it is dragged far below its minimum, and Enter on the handle closes and opens it. It closes to `.collapsed_size(..)`, 0 when you leave it out.
+- For one pane with a size in pixels beside a flexible one, use `kivact::ui::splitter`. It takes the same `collapsible`, `collapsed_size` and `default_size`, in pixels.
 
 ## Page through a long list
 
@@ -217,8 +287,9 @@ fn pager() -> impl Element {
 ```
 
 - `.label_format(|number| format!("p.{number}"))` changes how a page number reads.
+- `.arrows(false)` leaves out the previous and next buttons, `.mode(PaginationMode::Arrows)` shows nothing else, and `.has_more(true)` is for a total that is not known yet.
 - Use `.item(|cell| ..)` to customize visible cell contents; the page binding still owns selection and navigation.
-- The words "Previous", "Next" and the accessible labels come from messages under `basic.pagination.*` that you can replace; see [Theme and tokens](theme-and-tokens.md#choose-the-fonts).
+- The words "Previous", "Next" and the accessible labels come from messages under `pagination.*` that you can replace; see [Theme and tokens](theme-and-tokens.md#choose-the-fonts).
 - To page through table rows, `data_table(..).page(page, size)` has pagination built in; see [Data display](data-display.md).
 
 ## See also
@@ -226,5 +297,3 @@ fn pager() -> impl Element {
 - [Overlays](overlays.md): menus, popovers and dialogs.
 - [Data display](data-display.md): tables with sorting and paging.
 - Rustdoc: `cargo doc -p kivact-ui --open` for the sidebar parts and the navigation components.
-
-`basic::MenuVariant::Bar` is the public compact appearance of the standard menu used by the Basic menubar. Pass it through `.variant(..)` when composing the same appearance directly.

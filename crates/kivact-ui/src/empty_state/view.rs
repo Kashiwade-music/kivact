@@ -9,8 +9,13 @@ use kivact_core::view::{LiveRegion, Role, View, node, text};
 use kivact_interaction::use_announcer;
 use kivact_macros::component;
 
-/// A message for a region without content: its title, the caller's
-/// description and an optional icon and actions.
+/// A message for a region without content: its title and `description`, with
+/// what the user can do next in `actions`.
+///
+/// `icon` draws an icon above the title, in the theme's box for icons;
+/// `media` puts any other view there as it is, such as avatars or a picture.
+/// `description_content` shows a view, such as rich text, in place of the
+/// text of `description`, which assistive technology still reads.
 ///
 /// `announce(true)` announces the message politely once after mounting.
 /// `announce_changes(true)` announces normalized message changes and late
@@ -20,6 +25,8 @@ use kivact_macros::component;
 pub fn empty_state(
     title: Value<String>,
     icon: Option<View>,
+    media: Option<View>,
+    description_content: Option<View>,
     actions: Option<View>,
     #[prop(default = 3u8)] heading_level: Value<u8>,
     #[prop(default = false)] announce: Value<bool>,
@@ -52,6 +59,14 @@ pub fn empty_state(
             state,
         )
     });
+    let media = media.map(|view| {
+        with_recipe_style(
+            node().child(view),
+            |r: &EmptyStateTheme| r.media_recipe(),
+            &variants,
+            state,
+        )
+    });
     let title_view = with_recipe_style(
         text(title)
             .role(Role::Heading)
@@ -60,9 +75,10 @@ pub fn empty_state(
         &variants,
         state,
     );
-    let description_view = description.map(|value| {
+    let shown = description_content.or_else(|| description.map(|value| text(value).into_view()));
+    let description_view = shown.map(|view| {
         with_recipe_style(
-            text(value),
+            node().child(view),
             |r: &EmptyStateTheme| r.description_recipe(),
             &variants,
             state,
@@ -82,7 +98,7 @@ pub fn empty_state(
         &variants,
         state,
     )
-    .child((icon, title_view, description_view, actions, outlet));
+    .child((icon, media, title_view, description_view, actions, outlet));
     if changes {
         changes::observe(title, description, result)
     } else {

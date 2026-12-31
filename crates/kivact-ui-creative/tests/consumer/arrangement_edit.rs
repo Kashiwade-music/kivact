@@ -169,3 +169,30 @@ fn arrow_keys_move_selected_clips_by_the_step_and_shift_by_ten_steps() {
     assert_eq!(start(), 4.5, "an invalid step falls back to one beat");
     assert!(s.errors().is_empty(), "{:?}", s.errors());
 }
+
+/// Delete acts on what was selected last: an automation point or the clips.
+#[test]
+fn clips_and_an_automation_point_are_never_selected_together() {
+    let (s, m) = fixture();
+    let points = || m.tracks.get_untracked()[0].automation.len();
+    let point = s.get_by_role(Role::Slider, "Vox automation point 100");
+    let root = s.get_by_role(Role::Canvas, "Arrange");
+
+    point.click();
+    assert!(m.selected.get_untracked().is_empty(), "the point took over");
+    root.press_key_with(
+        Key::Char('a'),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        },
+    );
+    root.press_key(Key::Delete);
+    assert_eq!(points(), 2, "the clips were selected last");
+    assert!(m.clips.get_untracked().is_empty());
+
+    point.click();
+    root.press_key(Key::Delete);
+    assert_eq!(points(), 1);
+    assert!(s.errors().is_empty(), "{:?}", s.errors());
+}

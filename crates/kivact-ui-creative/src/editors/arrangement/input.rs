@@ -41,7 +41,7 @@ pub(crate) fn pointer(state: State, e: PointerEvent) -> Handled {
                     Some(Target::Item(id)) => (id, None),
                     Some(Target::Trim(id, right)) => (id, Some(right)),
                     Some(Target::Automation(track, id)) => {
-                        state.active_auto.set(Some((track, id)));
+                        state.select_point(track, id);
                         start(state, Drag::Auto(track, id), &e, None);
                         return Handled::No;
                     }
@@ -60,7 +60,6 @@ pub(crate) fn pointer(state: State, e: PointerEvent) -> Handled {
                     selection::Press::Pending(id) => pending = Some(id),
                     selection::Press::Select(gesture) => state.select(id, gesture),
                 }
-                state.active_auto.set(None);
                 start(
                     state,
                     if let Some(right) = trim {
@@ -81,7 +80,6 @@ pub(crate) fn pointer(state: State, e: PointerEvent) -> Handled {
                     {
                         // The press adds the point: see `drag`.
                         start(state, Drag::AddPoint(row.id), &e, None);
-                        state.active_auto.set(None);
                         return Handled::No;
                     }
                 }
@@ -278,12 +276,13 @@ pub(crate) fn key(state: State, e: KeyEvent) -> Handled {
         Key::Char('5') => state.tool_binding.set(TimelineTool::Erase),
         Key::Char('7') => state.tool_binding.set(TimelineTool::Mute),
         Key::Delete | Key::Backspace => {
-            if let Some((i, id)) = state.active_auto.get_untracked() {
+            if let Some((i, id)) = state.point.get_untracked() {
                 if let Some(snapshot) = state.auto_snapshot(i, id) {
                     state.edit.once(snapshot, || {
                         state.request(ArrangementRequest::DeletePoint { track: i, id });
                     });
                 }
+                state.point.set(None);
             } else if !state.selection.get_untracked().is_empty() {
                 let ids = state.selection.get_untracked();
                 state.edit.once(state.snapshot(&ids), || {

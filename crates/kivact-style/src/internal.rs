@@ -51,6 +51,15 @@ fn span_drops(d: &Decl) -> bool {
     )
 }
 
+/// The declarations of `style` a span can carry: its text properties and its
+/// background, without its state styles.
+pub fn span_style(mut style: crate::sheet::Style) -> crate::sheet::Style {
+    style.decls.retain(|d| {
+        (d.group() == PropGroup::Text || matches!(d, Decl::Background(_))) && !span_drops(d)
+    });
+    style
+}
+
 /// A span's or an editing range's style compiled against `theme`: its text
 /// properties, its background, and how many of its values the host cannot
 /// take (a declaration that is neither text nor `background`, and the values

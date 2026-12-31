@@ -12,8 +12,8 @@ use kivact::style::{
     style,
 };
 use kivact::ui::theme::{
-    ButtonGroupMemberState, ButtonGroupState, ButtonGroupTheme, Look, ToggleButtonTheme,
-    ToggleGroupItemState, ToggleGroupState, ToggleGroupTheme, ToolbarState, ToolbarTheme,
+    ButtonGroupState, ButtonGroupTheme, Look, ToggleButtonTheme, ToggleGroupItemState,
+    ToggleGroupState, ToggleGroupTheme, ToolbarState, ToolbarTheme,
 };
 use kivact::ui::{ControlSize, ToolbarEdge};
 use kivact::view::Orientation;
@@ -40,23 +40,6 @@ fn button_root(theme: &Theme, look: &Look<ButtonGroupState>, _base: Style) -> St
         elevation,
         theme.mode() == ThemeMode::Dark,
     )
-}
-
-/// A joined button: only the outer corners of the group are rounded.
-fn button_member(theme: &Theme, look: &Look<ButtonGroupMemberState>, _base: Style) -> Style {
-    let radius = theme.get(&r::RADIUS_ELEMENT_VAR);
-    let first = if look.first { radius } else { 0.0 };
-    let last = if look.last { radius } else { 0.0 };
-    let corners = if look.layout.orientation == Orientation::Vertical {
-        (first, first, last, last)
-    } else if look.layout.rtl {
-        (last, first, first, last)
-    } else {
-        (first, last, last, first)
-    };
-    style()
-        .border_radius_corners(corners.0, corners.1, corners.2, corners.3)
-        .clip(true)
 }
 
 /// The divider between joined buttons: a hairline across the group.
@@ -86,14 +69,11 @@ fn button_text(_: &Theme, _: &Look<ButtonGroupState>, _base: Style) -> Style {
         .single_line()
 }
 
-/// The row of a toggle group: its items with a gap that follows the group's spacing.
+/// The row of a toggle group: its items with the group's gap between them.
 fn toggle_root(theme: &Theme, look: &Look<ToggleGroupState>, _base: Style) -> Style {
     style()
         .flex_direction(direction(look.orientation, look.rtl))
-        .gap(
-            look.spacing
-                .map_or_else(|| theme.get(&s::SPACE_S1_VAR), |gap| gap * 4.0),
-        )
+        .gap(look.gap.unwrap_or_else(|| theme.get(&s::SPACE_S1_VAR)))
         .align_items(if look.orientation == Orientation::Vertical {
             Align::Stretch
         } else {
@@ -160,7 +140,6 @@ pub(crate) fn install(theme: Theme) -> Theme {
     let theme = theme.with(
         ButtonGroupTheme::default()
             .root(button_root)
-            .member(button_member)
             .separator(button_separator)
             .text(button_text),
     );

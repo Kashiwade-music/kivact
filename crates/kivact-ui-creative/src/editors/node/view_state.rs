@@ -1,15 +1,13 @@
 //! Role: Application-owned bindings for this component view state.
-use crate::editors::node::model::NodeLink;
+use crate::editors::node::model::NodeSelection;
 use kivact::interaction::ZoomPan;
 use kivact::state::Signal;
 use kivact::state::signal;
 /// The view state of a [`node_editor`](crate::editors::node).
 #[derive(Clone, Copy)]
 pub struct NodeState {
-    /// The selected node IDs.
-    pub selection: Signal<Vec<u64>>,
-    /// The selected link, if any.
-    pub link: Signal<Option<NodeLink>>,
+    /// The selected nodes or the selected link.
+    pub selection: Signal<NodeSelection>,
     /// The canvas's pan and zoom.
     pub transform: Signal<ZoomPan>,
 }
@@ -19,8 +17,7 @@ impl NodeState {
     #[track_caller]
     pub fn new() -> Self {
         Self {
-            selection: signal(Vec::new()),
-            link: signal(None),
+            selection: signal(NodeSelection::default()),
             transform: signal(ZoomPan::default()),
         }
     }

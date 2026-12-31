@@ -33,6 +33,12 @@ pub(crate) fn empty_icon(_: &Theme, _: &Look<EmptyStateState>) -> Style {
         .justify_content(Justify::Center)
 }
 
+pub(crate) fn empty_media(_: &Theme, _: &Look<EmptyStateState>) -> Style {
+    style()
+        .align_items(Align::Center)
+        .justify_content(Justify::Center)
+}
+
 pub(crate) fn empty_actions(t: &Theme, _: &Look<EmptyStateState>) -> Style {
     style()
         .flex_direction(FlexDirection::Row)
@@ -54,6 +60,7 @@ recipe_table! {
         title(title_recipe): EmptyStateState = empty_title,
         description(description_recipe): EmptyStateState = empty_description,
         icon(icon_recipe): EmptyStateState = empty_icon,
+        media(media_recipe): EmptyStateState = empty_media,
         actions(actions_recipe): EmptyStateState = empty_actions,
     }
 }

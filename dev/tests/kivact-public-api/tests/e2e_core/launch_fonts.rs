@@ -42,14 +42,14 @@ fn asset_errors(s: &Screen) -> Vec<UiError> {
 }
 
 fn tuffy_text() -> impl IntoView {
-    column((text("WWWWWWWW").test_id("t"),))
+    column(text("WWWWWWWW").test_id("t"))
         .style(style().font_family("Tuffy").align_items(Align::Start))
 }
 
 #[test]
 fn theme_fonts_register_before_the_first_layout() {
     let root = || {
-        column((text("WWWWWWWW").test_id("t"),))
+        column(text("WWWWWWWW").test_id("t"))
             .style(style().font_family("Tuffy").align_items(Align::Start))
     };
     let with = screen(vec![Asset::from(TUFFY)], root);
@@ -98,7 +98,7 @@ fn a_switched_theme_registers_its_fonts() {
 #[test]
 fn theme_fonts_from_owned_bytes_and_a_path_register() {
     let root = || {
-        column((text("WWWWWWWW").test_id("t"),))
+        column(text("WWWWWWWW").test_id("t"))
             .style(style().font_family("Tuffy").align_items(Align::Start))
     };
     let owned = screen(

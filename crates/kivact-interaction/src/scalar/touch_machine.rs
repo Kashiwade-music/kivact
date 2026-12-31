@@ -1,6 +1,6 @@
 //! Role: Decide touch press, slop tracking, release coast and edit effects atomically.
 use super::touch_data::{Coast, Contact, TouchSliderGesture, Travel};
-use super::track_data::{Geometry, Grip, Target, nearest};
+use super::track_data::{Geometry, Grip, Target, ThumbValues, nearest};
 use crate::{DragAxis, project_release};
 use kivact_core::geometry::Point;
 use kivact_core::state::{Machine as MachineTrait, Step};
@@ -33,11 +33,11 @@ pub(super) enum Event {
     },
 }
 pub(super) enum Effect {
-    Begin([f64; 2]),
+    Begin(ThumbValues),
     Write(Target, f64),
     Commit,
     Cancel,
-    Tap(usize, f64, [f64; 2]),
+    Tap(usize, f64, ThumbValues),
     Release {
         index: usize,
         now: u64,
@@ -50,7 +50,7 @@ pub(super) struct Machine {
     pub(super) config: TouchSliderGesture,
     pub(super) geometry: Option<Geometry>,
     pub(super) thumbs: Vec<Target>,
-    pub(super) snapshot: [f64; 2],
+    pub(super) snapshot: ThumbValues,
 }
 impl MachineTrait for Machine {
     type State = State;
@@ -173,7 +173,7 @@ impl Machine {
                 && let Some(delta) = axis.past_slop(delta, slop)
             {
                 anchor = Some(geometry.along(contact.origin) + delta.signum() * slop);
-                effects.push(Effect::Begin(self.snapshot));
+                effects.push(Effect::Begin(self.snapshot.clone()));
             }
             if let Some(anchor) = anchor {
                 let value = contact.initial + (along - anchor) * units * sign;
@@ -234,7 +234,7 @@ impl Machine {
                     &self.thumbs,
                     geometry.fraction_at(along, first.length(geometry)),
                 );
-                effects.push(Effect::Tap(index, along, self.snapshot));
+                effects.push(Effect::Tap(index, along, self.snapshot.clone()));
             }
             if anchor.is_some() {
                 effects.push(Effect::Commit);

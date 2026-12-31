@@ -22,8 +22,7 @@ pub struct Page {
     pub(crate) examples: Vec<Example>,
 }
 
-/// The vertical place of a demo in its preview box (shadcn's
-/// `ComponentPreview align`). A demo that grows when it is used (an
+/// The place of a demo in its preview box (shadcn's `ComponentPreview align`). A demo that grows when it is used (an
 /// accordion, a collapsible, a command list) starts at the top, so its first
 /// row stays put while the rest opens below it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +33,14 @@ pub enum PreviewAlign {
     Start,
     /// At the bottom.
     End,
+    /// In a column of the example's width, from its top left (or its top, with
+    /// [`Example::centered`]), 24 px between the parts
+    /// ([`demo`](crate::demo)): shadcn's own example pages.
+    Fill,
 }
+
+/// The height of the box of a [`Example::bleed`] demo.
+pub const BLEED_HEIGHT: f64 = 800.0;
 
 /// One demo of a page: a title, an English explanation and the view to show.
 pub struct Example {
@@ -44,6 +50,12 @@ pub struct Example {
     pub(crate) title: &'static str,
     /// An English explanation under the title.
     pub(crate) description: &'static str,
+    /// Whether the demo takes the width of the page.
+    pub(crate) wide: bool,
+    /// Whether a [`PreviewAlign::Fill`] demo stands in the middle of its width.
+    pub(crate) centered: bool,
+    /// Whether the demo fills its box, without the padding of [`demo`](crate::demo).
+    pub(crate) bleed: bool,
     /// Build the demo.
     view: Box<dyn Fn() -> View>,
 }
@@ -67,6 +79,16 @@ impl Page {
             align: PreviewAlign::Center,
             examples: Vec::new(),
         }
+    }
+
+    /// The page's slug.
+    pub fn slug(&self) -> &'static str {
+        self.slug
+    }
+
+    /// The page's examples in page order.
+    pub fn examples(&self) -> &[Example] {
+        &self.examples
     }
 
     /// The page with `text` under its title.
@@ -140,8 +162,41 @@ impl Example {
             id,
             title,
             description,
+            wide: false,
+            centered: false,
+            bleed: false,
             view: Box::new(move || view().into_view()),
         }
+    }
+
+    /// The example with a [`PreviewAlign::Fill`] demo as wide as the page
+    /// instead of a 448 px column.
+    #[must_use]
+    pub fn wide(mut self) -> Example {
+        self.wide = true;
+        self
+    }
+
+    /// The example with a [`PreviewAlign::Fill`] demo in the middle of its
+    /// width instead of at the left, so that its code has nothing to say about
+    /// the place it is shown in.
+    #[must_use]
+    pub fn centered(mut self) -> Example {
+        self.centered = true;
+        self
+    }
+
+    /// The example as a whole page of an application: its demo fills a box as
+    /// wide as the page and [`BLEED_HEIGHT`] high, without padding.
+    #[must_use]
+    pub fn bleed(mut self) -> Example {
+        self.bleed = true;
+        self
+    }
+
+    /// Whether the demo is a whole page ([`bleed`](Self::bleed)).
+    pub fn is_bleed(&self) -> bool {
+        self.bleed
     }
 
     /// Build the demo.

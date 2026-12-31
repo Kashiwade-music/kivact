@@ -17,8 +17,7 @@ use kivact::view::Element;
 use kivact::view::HandlerResult;
 use kivact::view::IntoView;
 use kivact::view::Node;
-use kivact::view::OverlayAlign;
-use kivact::view::Placement;
+use kivact::view::SurfacePlacement;
 use kivact::view::View;
 use kivact::view::icon;
 
@@ -71,14 +70,8 @@ impl<K: ItemKey> MoreMenu<K> {
     }
 
     /// Place the menu on the chosen side of its trigger.
-    pub fn placement(mut self, placement: Placement) -> Self {
+    pub fn placement(mut self, placement: impl Into<SurfacePlacement>) -> Self {
         self.menu = self.menu.placement(placement);
-        self
-    }
-
-    /// Align the menu with the start, center or end of its trigger.
-    pub fn align(mut self, align: OverlayAlign) -> Self {
-        self.menu = self.menu.align(align);
         self
     }
 }

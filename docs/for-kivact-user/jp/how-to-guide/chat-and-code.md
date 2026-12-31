@@ -10,16 +10,16 @@
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact::ui::{chat_composer, chat_message, chat_thread, ChatMessageStatus, ChatSender};
+use kivact::ui::{chat_bubble, chat_composer, chat_message, chat_thread, ChatMessageStatus, ChatSender};
 
 #[component]
 fn conversation() -> impl Element {
     let draft = signal(String::new());
     let messages = signal(vec!["Welcome!".to_owned()]);
     let history = for_index(messages, |_, message| {
-        chat_message("Ada")
+        chat_message(chat_bubble(text(message)))
+            .author("Ada")
             .sender(ChatSender::Assistant)
-            .content(text(message))
             .time("10:42")
             .status(ChatMessageStatus::Read)
     });
@@ -34,17 +34,30 @@ fn conversation() -> impl Element {
 
 `chat_thread` は `Role::Log` です。高さに上限を設けてください。読者が上に
 スクロールするまでは追加内容に追従し、「Jump to latest」で追従を再開します。
-`.viewport_ref(reference)` で実際のスクロール領域を参照できます。
+`.start_button(true)` は最初のメッセージへ戻るボタンを加えます。
+`.button_variant(..)` と `.button_size(..)` は 2 つのボタンの見た目を決めます。
 過去の履歴を先頭に追加するときは `.history_revision(version)` を渡します。
 これは履歴データの版で、先頭への追加と同じ更新で変更します。読者を末尾へ
 移動させず、見ている内容の位置を保ちます。
 
-`chat_message(author)` は参加者の名前を表示し、`.sender(..)` はその名前と
-独立した役割です。`.content`、`.avatar`、`.header`、`.media`、`.icon`、
-`.actions`、`.footer`、`.metadata`、`.reactions` は View のスロットです。
-`.time` と `.status` は補足情報を追加します。`.align`、`.group`、
-`.reactions_side` は配置やまとまり方を決め、`.on_press` は本文をキーボードでも
-操作できるボタンにします。
+アプリからログを動かすには、`interaction::use_chat_thread()` でハンドルを作り、
+`.api(thread)` で渡します。ログの中の部品は `ui::use_chat_thread_context()` で
+受け取れます。`thread.scroll_to_start()`、`scroll_to_end()`、`scroll_to_item(id)` で
+移動します。項目は `chat_thread_item(id, content)` で作ります。
+`can_scroll_to_start()`、`can_scroll_to_end()`、`visible_items()` は View で読める値、
+`viewport_ref()` はスクロール領域の参照です。`.scroll_anchor(true)` を付けた項目
+（普通は利用者が送ったもの）は、ログに加わると表示の先頭に来て、応答はその下に伸びます。
+
+`chat_message(content)` は 1 つのメッセージを並べます。横に `.avatar(..)`、上に
+`.author(..)` と `.header(..)`、下に `.time(..)`、`.status(..)`、`.footer(..)` を置きます。
+内容は普通 1 つ以上の `chat_bubble(..)` ですが、どんな View でも使えます。
+`.sender(..)` は参加者の役割で、会話のどちら側に置くかも決めます。
+`.align(..)` を指定すると、そちらが優先されます。
+
+`chat_bubble(content)` は文字列か View を受け取ります。`.reactions(..)` と `.actions(..)` は
+吹き出しの縁に重なります（位置は `.reactions_side(..)` と `.reactions_align(..)`）。
+`.group(..)` は、続いた吹き出しがひとまとまりであることをテーマに伝えます。
+`.on_press(..)` を渡すと、吹き出しはキーボードでも操作できるボタンになります。
 
 応答を待つ間は `typing_indicator()` を表示します。
 `chat_thread.streaming(..)` でも履歴の後に同じ表示を置けます。
@@ -100,14 +113,21 @@ fn snippet() -> impl Element {
 
 `highlighter(content, f)` は `.highlight(..)` に `TextEditing::line_styles` と同じ契約を与えます。
 純粋な関数に content、改行を含まない一行、前の行の解析状態を渡し、装飾する
-バイト範囲と次の状態を返します。最初の状態は `Default` です。content にキットの
-構文パレットを含めることもできます。言語の解析関数と構文パレットはキットに残り、
+バイト範囲と次の状態を返します。最初の状態は `Default` です。Rust のコードには、
+テーマの構文の色で描く `.highlight(syntax_highlighter(rust_tokens))` をそのまま使えます。
+ほかの言語では、独自のトークン関数かキットの関数を渡します。
 `.language(..)` は表示用のラベルです。
 
-`.line_numbers(..)`、`.wrap(..)`、`.highlight_lines(..)`、`.diff(..)`、
-`.copy_button(..)` はリアクティブな値を受け取ります。`.collapsible(true)`、
-`.collapsible_threshold(..)`、`.expanded(binding)` で開閉を設定し、
-`.end_content(..)` と `.footer(..)` でヘッダー末尾とフッターに内容を置けます。
+`.line_numbers(..)`、`.start_line(..)`、`.wrap(..)`、`.highlight_lines(..)`、
+`.added_lines(..)`、`.removed_lines(..)`、`.copy_button(..)` はリアクティブな値を受け取ります。
+unified diff の文章には `diff_lines(text)` を使います。記号を除いたコードと、
+追加・削除された行の番号を返します。
+
+`.collapsible(true)` は、`.collapsible_threshold(..)` 行より長いブロックを折りたたみます。
+`.open(binding)` を渡すと、アプリから開閉できます。`.collapsed_height(..)` を指定すると、
+最初の数行を残し、その下に「Show more」のボタンを出します。`.icon(..)`、`.title(..)`、
+`.actions(..)` はヘッダーに、`.footer(..)` はコードの下の行に入ります。タイトルも言語もない
+ブロックにはヘッダーがなく、ボタンはコードの上に重なります。
 
 ## 見た目を変える
 

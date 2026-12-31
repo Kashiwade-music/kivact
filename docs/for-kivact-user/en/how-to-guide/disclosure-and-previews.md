@@ -3,25 +3,33 @@
 [日本語](../../jp/how-to-guide/disclosure-and-previews.md)
 
 Use `disclosure_group` with `signal(None::<K>)` for one expanded panel or
-`signal(Vec::<K>::new())` for independently expanded panels. Each `.panel`
-receives its key, title, and a factory rebuilt whenever the panel opens.
+`signal(Vec::<K>::new())` for independently expanded panels. Each `DisclosureItem`
+has its key, title, and a factory rebuilt whenever the panel opens.
 The selection binding is the only source of expanded state. Headers support
 Enter, Space, and normal forward and backward Tab navigation, following the
 [APG Accordion pattern](https://www.w3.org/WAI/ARIA/apg/patterns/accordion/).
 
 ```rust,no_run
 use kivact::prelude::*;
+use kivact::ui::{DisclosureItem, disclosure_group};
 
 #[component]
 fn sections() -> impl Element {
-    kivact::ui::disclosure_group(signal(Some("overview")))
-        .panel("overview", "Overview", || text("Project overview"))
-        .panel("details", "Details", || text("Project details"))
+    disclosure_group(
+        [
+            DisclosureItem::new("overview", "Overview", || text("Project overview")),
+            DisclosureItem::new("details", "Details", || text("Project details")),
+        ],
+        signal(Some("overview")),
+    )
 }
 ```
 
-`disclosure(title, open).always_open()` keeps its body expanded structurally.
-Use `.content(factory).attach(trigger)` to supply your own trigger.
+`disclosure(title, open, content)` is one panel on its own; `.always_open(true)`
+keeps its body expanded structurally, and `.attach(trigger)` puts your own
+trigger in place of the header. `.title_content(view)`, on a panel or on a
+`DisclosureItem`, shows an icon or a badge in the header in place of the title's
+text; the title still names the panel.
 
 `hover_card(factory).attach(trigger)` previews content after the theme's
 pointer entry delay; focus opens it immediately. Moving towards the preview
@@ -34,8 +42,9 @@ An explicit `open` binding is the visibility authority: pointer and focus reques
 writes, rejected writes are respected, and an external close suppresses reopening
 until the current engagement ends. Read the open state from the signal you give `.open(signal)`.
 
-A `dialog(title, open).mode(DialogKind::Drawer(edge))` includes a drag handle.
-Pull it towards its edge to dismiss after the theme's distance or flick
+A `dialog(title, open).kind(DialogKind::Drawer(edge))` is swiped with a finger or a
+pen anywhere, and `.drag_handle(true)` adds a handle that a mouse can drag. Pull it
+towards its edge to dismiss after the theme's distance or flick
 threshold. Cancellation restores its position. `InteractionPolicy.drawer`
 sets gesture thresholds; `hover_card` sets preview timing.
 

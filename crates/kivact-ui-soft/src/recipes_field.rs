@@ -5,11 +5,11 @@ use crate::metrics as m;
 use crate::recipe_parts::{editor, flat, frame, text};
 use crate::space as s;
 use crate::type_scale as t;
-use kivact::custom::PartState;
 use kivact::style::{Align, FlexDirection, Style, Theme, pct, style};
 use kivact::ui::ControlSize;
 use kivact::ui::theme::{
-    FieldState, FieldTheme, Look, NumberInputTheme, TextAreaTheme, TextInputState, TextInputTheme,
+    FieldState, FieldTheme, Look, NumberInputState, NumberInputTheme, TextAreaTheme,
+    TextInputState, TextInputTheme,
 };
 
 /// The height of a text field at `size`.
@@ -67,18 +67,18 @@ fn field_error(_theme: &Theme, _look: &Look<FieldState>, _base: Style) -> Style 
 }
 
 /// The box of the number input: its frame, with the input between two side buttons.
-fn number_root(theme: &Theme, look: &Look<PartState>, _base: Style) -> Style {
+fn number_root(theme: &Theme, look: &Look<NumberInputState>, _base: Style) -> Style {
     // The standard spinbutton retains its two side buttons.
-    frame(theme, look, false)
+    frame(theme, &look.input, false)
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
-        .height(m::CONTROL_MD)
+        .height(height(look.size))
         .clip(true)
 }
 
-fn number_input(theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
+fn number_input(theme: &Theme, look: &Look<NumberInputState>, _base: Style) -> Style {
     flat(theme)
-        .height(m::CONTROL_MD - 2.0 * m::BORDER_WIDTH)
+        .height(height(look.size) - 2.0 * m::BORDER_WIDTH)
         .padding_x(s::SPACE_S2)
         .flex_grow(1)
 }

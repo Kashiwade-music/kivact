@@ -1010,3 +1010,33 @@ fn frame_loop_pauses_under_reduced_motion() {
     );
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
+
+#[test]
+fn a_looping_motion_starts_again_after_a_rest_and_after_reduced_motion() {
+    let (screen, (active, value)) = mount_with(fast_display(), || {
+        let active = signal(false);
+        let round = Transition::tween(1000, Easing::Linear);
+        let value = kivact::motion::looping(0.0, 10.0, round, active);
+        ((active, value), text(move || format!("{:.1}", value.get())))
+    });
+    let read = || -> f64 { value.get_untracked() };
+    screen.advance(ms(300));
+    assert_eq!(read(), 0.0, "it rests at its start");
+    active.set(true);
+    screen.advance(ms(500));
+    assert!((read() - 5.0).abs() <= 0.5, "{}", read());
+    screen.advance(ms(700));
+    assert!((read() - 2.0).abs() <= 0.5, "the second round: {}", read());
+    active.set(false);
+    screen.run_until_idle();
+    assert_eq!(read(), 0.0);
+    active.set(true);
+    screen.advance(ms(500));
+    screen.set_reduced_motion(true);
+    screen.run_until_idle();
+    assert_eq!(read(), 0.0, "it rests with reduced motion");
+    screen.set_reduced_motion(false);
+    screen.advance(ms(500));
+    assert!((read() - 5.0).abs() <= 0.5, "it runs again: {}", read());
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}

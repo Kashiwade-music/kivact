@@ -4,7 +4,7 @@ use crate::color;
 use crate::variants::{CalendarWeekdayHues, Hue};
 use kivact::custom::PartState;
 use kivact::i18n::Weekday;
-use kivact::interaction::{CalendarDayState, DaySelection};
+use kivact::interaction::DaySelection;
 use kivact::style::{Color, FlexDirection, Style, Theme, style};
 use kivact::ui::theme::{CalendarDayVisual, CalendarEventVisual, CalendarTheme, Look};
 
@@ -62,7 +62,7 @@ fn calendar_day(_theme: &Theme, s: &Look<CalendarDayVisual>, base: Style) -> Sty
     })
 }
 
-fn calendar_range(_theme: &Theme, _: &Look<CalendarDayState>, base: Style) -> Style {
+fn calendar_range(_theme: &Theme, _: &Look<CalendarDayVisual>, base: Style) -> Style {
     base.background(Hue::Blue.colors().0)
 }
 

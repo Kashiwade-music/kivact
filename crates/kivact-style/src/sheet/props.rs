@@ -17,7 +17,7 @@ use crate::grid::{GridAutoFlow, GridPlacement, Tracks};
 use crate::paint::{Background, BorderImage, Mask};
 use crate::text::{
     FontFeature, FontKerning, FontVariation, LineHeight, PaintOrder, TextDecorationLine,
-    TextDecorationStyle, TextOverflow, TextTransform,
+    TextDecorationStyle, TextOverflow, TextTransform, TextWrap,
 };
 use crate::transform::Transform;
 
@@ -312,7 +312,7 @@ style_props! {
         /// CSS `outline-width`: the outline drawn outside the border box, in px.
         outline_width(v: impl Into<f64>) => OutlineWidth(f64) = v.into(), Delta, Paint;
         /// CSS `outline-offset`: the gap in px between the border box and the
-        /// outline. A positive offset follows the border box even if the node has a clip path.
+        /// outline; a negative one draws it inside the box. A positive offset follows the border box even if the node has a clip path.
         outline_offset(v: impl Into<f64>) => OutlineOffset(f64) = v.into(), Delta, Paint;
         /// CSS `outline-color`.
         outline_color(v: impl Into<Color>) => OutlineColor(Color) = v.into(), Delta, Paint;
@@ -415,8 +415,9 @@ style_props! {
         /// else `Theme.text.line_height`. Not finite or not above zero is
         /// `normal`.
         line_height(v: impl Into<LineHeight>) => LineHeight(LineHeight) = v.into(), Rest, Text;
-        /// Whether the text wraps at the box's width.
-        text_wrap(v: bool) => TextWrap(bool) = v, Rest, Text;
+        /// CSS `text-wrap`: whether the text wraps at the box's width, or
+        /// how: `text_wrap(false)`, `text_wrap(TextWrap::Balance)`.
+        text_wrap(v: impl Into<TextWrap>) => TextWrap(TextWrap) = v.into(), Rest, Text;
         text_align(v: TextAlign) => TextAlign(TextAlign) = v, Rest, Text;
         /// Font family of the text in this node and below (CSS
         /// `font-family`): a family name (`"Inter"`, a font

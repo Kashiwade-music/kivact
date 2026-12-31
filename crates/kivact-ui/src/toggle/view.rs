@@ -1,13 +1,14 @@
 //! Role: The checkbox and switch components: boolean controls.
 
 use super::switch_track;
+use crate::control_scope::{control_disabled, in_choice_card};
 use crate::control_size::{ControlSize, default_control_size};
-use crate::helpers::{single_line_text, visible_label};
+use crate::helpers::{label_style, single_line_text};
 use crate::layer::with_base_recipe_style;
 use crate::toggle::look::{CheckControl, CheckableState, CheckboxTheme, SwitchTheme};
 use kivact_core::custom::{Caller, Part};
 use kivact_core::state::{Callback, IntoValue, Signal, Value, memo};
-use kivact_core::view::{CheckedState, EditPhase, node};
+use kivact_core::view::{CheckedState, EditPhase, node, show, text};
 use kivact_interaction::{ToggleState, use_checkbox, use_switch};
 use kivact_macros::component;
 
@@ -67,6 +68,14 @@ fn switch_control(
     }
 }
 
+/// Whether a control draws its own label: not while hidden, nor when the
+/// author named other nodes as its labels (a `field` does), which already
+/// show the text.
+fn own_label(caller: &Caller, hidden: Option<Value<bool>>) -> Value<bool> {
+    let labelled = !caller.labelled_by().is_empty();
+    memo(move || !labelled && !hidden.is_some_and(|hidden| hidden.get()))
+}
+
 /// A check box named and labelled `label` that edits `checked`.
 ///
 /// It has `Role::CheckBox` and the checked state; Space and click flip it
@@ -76,6 +85,9 @@ fn switch_control(
 /// [`CheckableState`](crate::theme::CheckableState). `indeterminate` shows
 /// and publishes the mixed (partially checked) state while true; pressing a
 /// mixed check box writes `true`.
+///
+/// `hide_label` leaves only the box; the name stays. A `field` around the
+/// check box shows the label itself, so the box then draws none.
 ///
 /// ```no_run
 /// use kivact::prelude::*;
@@ -105,11 +117,13 @@ pub fn checkbox(
         behavior = behavior.on_edit(move |phase| observer.call(phase));
     }
     // `.disabled(..)` ignores input while true.
-    if let Some(disabled) = caller.disabled() {
+    if let Some(disabled) = control_disabled(&caller) {
         behavior = behavior.disabled(move || disabled.get());
     }
-    let size = size.unwrap_or_else(|| default_control_size().into_value());
+    let size = size.unwrap_or_else(default_control_size);
     let invalid = caller.invalid();
+    let shows_label = own_label(&caller, hide_label);
+    let framed = in_choice_card();
     let part = behavior
         .control()
         .map_state(move |state: ToggleState| CheckableState {
@@ -117,6 +131,8 @@ pub fn checkbox(
             control: CheckControl::CheckBox(state.checked),
             size: size.get(),
             invalid: invalid.as_ref().is_some_and(|invalid| invalid.get()),
+            shows_label: shows_label.get(),
+            framed,
         });
     let check_state = part.state();
     let indicator = crate::toggle::parts::checkbox(&variants, check_state);
@@ -127,7 +143,10 @@ pub fn checkbox(
         move || check_state.get(),
     )
     .part(part)
-    .child(visible_label(label, hide_label))
+    .child(show(
+        move || shows_label.get(),
+        move || text(label).style(label_style()),
+    ))
     .child(indicator)
 }
 
@@ -136,7 +155,8 @@ pub fn checkbox(
 /// It has `Role::Switch` and the checked state; Space and click flip it
 /// (Enter does nothing), and so do the accessibility `Activate` and `Toggle`
 /// actions. The look is the theme's
-/// [`SwitchTheme::root`](crate::theme::SwitchTheme).
+/// [`SwitchTheme::root`](crate::theme::SwitchTheme). `hide_label` leaves
+/// only the track; in a `field` the field shows the label.
 ///
 /// ```no_run
 /// use kivact::prelude::*;
@@ -161,11 +181,13 @@ pub fn switch(
         behavior = behavior.on_edit(move |phase| observer.call(phase));
     }
     // `.disabled(..)` ignores input while true.
-    if let Some(disabled) = caller.disabled() {
+    if let Some(disabled) = control_disabled(&caller) {
         behavior = behavior.disabled(move || disabled.get());
     }
-    let size = size.unwrap_or_else(|| default_control_size().into_value());
+    let size = size.unwrap_or_else(default_control_size);
     let invalid = caller.invalid();
+    let shows_label = own_label(&caller, hide_label);
+    let framed = in_choice_card();
     let (control, drag) = switch_gesture(behavior.control(), on, size, on_edit);
     let kind = switch_control(on, drag);
     let part = control.map_state(move |state: ToggleState| CheckableState {
@@ -173,6 +195,8 @@ pub fn switch(
         control: kind(state.checked),
         size: size.get(),
         invalid: invalid.as_ref().is_some_and(|invalid| invalid.get()),
+        shows_label: shows_label.get(),
+        framed,
     });
     let check_state = part.state();
     let indicator = crate::toggle::parts::switch(&variants, check_state);
@@ -183,6 +207,9 @@ pub fn switch(
         move || check_state.get(),
     )
     .part(part)
-    .child(visible_label(label, hide_label))
+    .child(show(
+        move || shows_label.get(),
+        move || text(label).style(label_style()),
+    ))
     .child(indicator)
 }

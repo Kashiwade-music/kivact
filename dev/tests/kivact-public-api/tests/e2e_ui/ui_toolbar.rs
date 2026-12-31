@@ -15,7 +15,7 @@ fn toolbar_moves_focus_with_arrows_as_one_tab_stop() {
                 button("Before"),
                 toolbar("Edit")
                     .start((button("Cut"), button("Copy")))
-                    .end((button("Paste"),)),
+                    .end(button("Paste")),
                 button("After"),
             )),
         )
@@ -212,5 +212,47 @@ fn toggle_group_icon_only_keeps_iconless_items_out_of_the_square_look() {
         .rect()
         .expect("laid out");
     assert!((text.width - text.height).abs() > 0.5, "{text:?}");
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn every_kind_of_control_joins_the_button_group_around_it() {
+    use kivact::ui::theme::{ButtonGroupMemberKind, ButtonGroupTheme};
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<(ButtonGroupMemberKind, bool, bool)>>>;
+    let seen = Seen::default();
+    let recorded = seen.clone();
+    let theme = Theme::light().with(ButtonGroupTheme::default().control(move |_, look, base| {
+        recorded
+            .lock()
+            .expect("no recipe panicked")
+            .push((look.kind, look.first, look.last));
+        base
+    }));
+    let screen =
+        kivact::test::render_with(kivact::test::RenderOptions::default().theme(theme), || {
+            let team = kivact::ui::combobox(
+                vec![ListItem::new("a", "Alpha")],
+                signal(None::<&'static str>),
+            );
+            let due = kivact::ui::date_input(signal(None)).label("Due");
+            button_group(
+                "Actions",
+                (
+                    menu("Copy", [MenuEntry::item("cut", "Cut")]),
+                    team.label("Team"),
+                    due,
+                ),
+            )
+        });
+    let seen = seen.lock().expect("no recipe panicked");
+    use ButtonGroupMemberKind::{Field, Plain};
+    for part in [
+        // The menu's trigger, the combobox, and the editor and button of the date.
+        (Plain, true, false),
+        (Field, false, false),
+        (Plain, false, true),
+    ] {
+        assert!(seen.contains(&part), "{part:?} in {seen:?}");
+    }
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }

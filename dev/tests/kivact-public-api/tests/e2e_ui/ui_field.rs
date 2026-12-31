@@ -169,6 +169,71 @@ fn an_error_appears_and_disappears_with_its_relation_and_the_invalid_state() {
 }
 
 #[test]
+fn a_hint_given_as_a_view_describes_the_control_with_every_text_in_it() {
+    let (screen, long) = mount(|| {
+        let password = signal(String::new());
+        let long = signal(false);
+        (
+            long,
+            ui::field("Password", ui::text_input(password)).hint(column((
+                text("At least 8 characters."),
+                show(long, || text("A sentence is easy to remember.")),
+            ))),
+        )
+    });
+    let input = || screen.get_by_role(Role::TextBox, "Password");
+    assert_eq!(texts(input().described_by()), ["At least 8 characters."]);
+    long.set(true);
+    screen.run_until_idle();
+    assert_eq!(
+        texts(input().described_by()),
+        ["At least 8 characters.", "A sentence is easy to remember."]
+    );
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn several_errors_are_a_list_that_describes_the_control_with_each_message_once() {
+    let (screen, errors) = mount(|| {
+        let password = signal(String::new());
+        let errors = signal(Vec::<String>::new());
+        (
+            errors,
+            ui::field("Password", ui::text_input(password))
+                .hint("Pick a long one.")
+                .errors(errors),
+        )
+    });
+    let input = || screen.get_by_role(Role::TextBox, "Password");
+    let set = |messages: &[&str]| {
+        errors.set(messages.iter().map(|m| (*m).to_owned()).collect());
+        screen.run_until_idle();
+    };
+    assert!(!input().is_invalid());
+
+    set(&["Add a digit.", "Add a letter.", "Add a digit."]);
+    assert!(input().is_invalid());
+    screen.get_by_role(Role::Alert, "Add a digit. Add a letter.");
+    assert_eq!(
+        texts(input().described_by()),
+        ["Pick a long one.", "Add a digit.", "Add a letter."],
+        "each message once, after the hint, without its bullet"
+    );
+
+    set(&["Add a letter."]);
+    screen.get_by_role(Role::Alert, "Add a letter.");
+    assert_eq!(
+        texts(input().described_by()),
+        ["Pick a long one.", "Add a letter."]
+    );
+
+    set(&[]);
+    assert!(!input().is_invalid());
+    assert_eq!(texts(input().described_by()), ["Pick a long one."]);
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
 fn a_text_input_without_a_name_reports_an_error_and_a_field_names_it() {
     let (screen, ()) = mount(|| {
         let a = signal(String::new());
@@ -210,4 +275,43 @@ fn field_takes_a_standard_or_custom_control_without_annotations() {
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
     assert_eq!(screen.get_by_role(Role::TextBox, "Name").name(), "Name");
     assert_eq!(screen.get_by_role(Role::TextBox, "Code").name(), "Code");
+}
+
+#[test]
+fn a_field_names_and_marks_the_editor_of_a_date_a_time_and_an_input_group() {
+    let (screen, ()) = mount(|| {
+        let error = signal(Some("Not allowed".to_owned()));
+        let site = ui::text_input(signal(String::new()));
+        let view = column((
+            ui::field("Date", ui::date_input(signal(None)))
+                .hint("The first day")
+                .error(error),
+            ui::field("Time", ui::time_input(signal(None)))
+                .hint("The first hour")
+                .error(error),
+            ui::field(
+                "Site",
+                ui::input_group(site).start(ui::input_addon("https://")),
+            )
+            .hint("Without the path")
+            .error(error),
+        ));
+        ((), view)
+    });
+    for (name, hint) in [
+        ("Date", "The first day"),
+        ("Time", "The first hour"),
+        ("Site", "Without the path"),
+    ] {
+        let editor = screen.get_by_role(Role::TextBox, name);
+        assert!(editor.is_invalid(), "{name}");
+        let described = texts(editor.described_by());
+        for message in [hint, "Not allowed"] {
+            assert!(
+                described.iter().any(|text| text == message),
+                "{name}: {described:?}"
+            );
+        }
+    }
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }

@@ -37,7 +37,7 @@ pub(crate) enum LoopPart {
     Body,
     Create,
 }
-// xtask-allow(state): independent: selected, playhead, loop_range, cycling, transform and tool_binding are the caller's bindings, each written by its own gesture or command; active_auto is the automation point under a press, set on press and cleared on release
+// xtask-allow(state): independent: selected, playhead, loop_range, cycling, transform and tool_binding are the caller's bindings, each written by its own gesture or command; the selected automation point is `point`, and selecting clips or a point lets go of the other (collection_inputs, select_point)
 #[derive(Clone, Copy)]
 pub(crate) struct State {
     pub(crate) size: Value<Size>,
@@ -70,7 +70,8 @@ pub(crate) struct State {
     pub(crate) markers: Value<Vec<TimelineMarker>>,
     pub(crate) snap: Value<bool>,
     pub(crate) step: Value<f64>,
-    pub(crate) active_auto: kivact::state::Signal<Option<(u64, u64)>>,
+    /// The selected automation point (track, id); `None` while clips are selected.
+    pub(crate) point: kivact::state::Signal<Option<(u64, u64)>>,
     pub(crate) press: crate::editors::shared::gesture::CanvasGesture<
         crate::editors::arrangement::a11y::targets::Target,
         Option<Drag>,
@@ -114,6 +115,11 @@ impl State {
     }
     pub(crate) fn select(self, id: u64, gesture: ListGesture) {
         self.choose.select(id, gesture);
+    }
+    /// Select one automation point, which lets go of the selected clips.
+    pub(crate) fn select_point(self, track: u64, id: u64) {
+        self.choose.clear();
+        self.point.set(Some((track, id)));
     }
 }
 

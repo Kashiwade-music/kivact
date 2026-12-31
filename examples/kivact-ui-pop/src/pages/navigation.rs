@@ -48,9 +48,9 @@ fn navigation_demo() -> impl IntoView {
                 )),
                 text("Accordion").style(style().margin_top(4).font_size(15).font_weight(600)),
                 column((
-                    kivact::ui::disclosure("How do requests work?", signal(true)).content(|| muted("Check the details on the dashboard's Requests page, then pick the student in charge to accept.")),
-                    kivact::ui::disclosure("Activity point regeneration", signal(false)).content(|| muted("One point regenerates every 6 minutes. Points above the cap are kept in the inbox.")),
-                    kivact::ui::disclosure("Export data", signal(false)).content(|| muted("You can export at any time from CSV at the top right of the table.")),
+                    kivact::ui::disclosure("How do requests work?", signal(true), || muted("Check the details on the dashboard's Requests page, then pick the student in charge to accept.")),
+                    kivact::ui::disclosure("Activity point regeneration", signal(false), || muted("One point regenerates every 6 minutes. Points above the cap are kept in the inbox.")),
+                    kivact::ui::disclosure("Export data", signal(false), || muted("You can export at any time from CSV at the top right of the table.")),
                 )),
             )).style(style().gap(16))).style(style().grid_column(GridPlacement::span(7))),
             card("Activity", column((

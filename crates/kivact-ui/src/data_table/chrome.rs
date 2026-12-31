@@ -22,18 +22,8 @@ pub(super) fn toolbar<R: kivact_core::state::PropValue, K: kivact_core::state::I
     variants: &Variants,
 ) -> Option<View> {
     let query = context.filter?;
-    let page = match context.paging {
-        Paging::Off => None,
-        Paging::Local { page, .. } | Paging::Remote { page, .. } => Some(page),
-    };
-    let edited = binding(query, move |text: String| {
-        query.set(text);
-        if let Some(page) = page {
-            page.set(0);
-        }
-    });
     let label = message("data_table.filter", "Filter…");
-    let field = text_input(edited)
+    let field = text_input(query)
         .label(label)
         .placeholder(label)
         .style(style().max_width(384).width(pct(100)));

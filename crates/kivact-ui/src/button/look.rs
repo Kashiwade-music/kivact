@@ -156,37 +156,40 @@ pub struct ButtonState {
     /// trigger as such (shadcn's `aria-expanded:bg-muted`) and does not
     /// nudge a popup trigger while pressed.
     pub expanded: Option<bool>,
-    /// Whether the button shows a leading icon ([`Button::icon`](super::Button::icon)).
-    pub leading_icon: bool,
-    /// Whether the button shows a trailing icon
-    /// ([`Button::trailing`](super::Button::trailing)).
-    pub trailing_icon: bool,
+    /// Whether the button shows an icon ([`Button::icon`](super::Button::icon)).
+    pub has_icon: bool,
+    /// Whether the button shows a view after its label
+    /// ([`Button::end`](super::Button::end)).
+    pub has_end: bool,
     /// Whether the label is hidden ([`Button::hide_label`](super::Button::hide_label));
     /// it stays the accessible name.
     pub label_hidden: bool,
+    /// Whether the caller marked it with `.invalid(..)`.
+    pub invalid: bool,
 }
 
 impl ButtonState {
-    /// Whether only the leading icon shows: the button has one and its
+    /// Whether only the icon shows: the button has one and its
     /// label is hidden. A look draws it as a square of the button's height.
     pub fn is_icon_only(&self) -> bool {
-        self.leading_icon && self.label_hidden
+        self.has_icon && self.label_hidden
     }
 
     /// The state of a plain, idle button: for a component that draws one of
     /// its own parts as the theme's button (a kit's toggle, say) by calling
     /// the theme's [`ButtonTheme::root`](crate::theme::ButtonTheme) recipe with
-    /// [`Look::new`](super::Look::new) with the button's variant added by
-    /// [`Look::with_variant`](super::Look::with_variant).
+    /// [`Look::new`](crate::theme::Look::new) with the button's variant added by
+    /// [`Look::with_variant`](crate::theme::Look::with_variant).
     pub fn new(input: PartState, size: ControlSize) -> Self {
         ButtonState {
             input,
             size,
             busy: false,
             expanded: None,
-            leading_icon: false,
-            trailing_icon: false,
+            has_icon: false,
+            has_end: false,
             label_hidden: false,
+            invalid: false,
         }
     }
 }
@@ -194,10 +197,10 @@ impl ButtonState {
 /// What a button does, which its recipe draws (shadcn's `variant`).
 ///
 /// These are meanings every theme draws; a kit's own looks (a tone, a
-/// shape) are further [`Variant`](super::Variant) values:
-/// [`Button::variant`](super::Button::variant) takes this and a kit's type
+/// shape) are further [`Variant`](kivact_core::view::Variant) values:
+/// [`Button::variant`](kivact_core::view::Element::variant) takes this and a kit's type
 /// alike, and a recipe reads each with
-/// [`Look::variant`](super::Look::variant) (a button without a
+/// [`Look::variant`](crate::theme::Look::variant) (a button without a
 /// `ButtonVariant` is the default, `Primary`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Prop)]
 pub enum ButtonVariant {

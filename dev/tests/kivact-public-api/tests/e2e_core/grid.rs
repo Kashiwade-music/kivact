@@ -122,7 +122,7 @@ fn grid_items_justify_self_within_their_area() {
                     .grid_row(2),
             ),
             // A grid container placed as an item keeps its own placement.
-            grid((node().test_id("inner").style(style().height(10)),))
+            grid(node().test_id("inner").style(style().height(10)))
                 .test_id("nested")
                 .style(
                     style()

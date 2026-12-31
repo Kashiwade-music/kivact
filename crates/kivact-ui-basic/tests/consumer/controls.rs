@@ -24,8 +24,8 @@ fn page(child: impl IntoView) -> Node {
     )
 }
 
-/// The 23 px line of the default size.
-const LINE: f64 = 23.0;
+/// The line of the default size: 14 px text with `leading-relaxed`.
+const LINE: f64 = 14.0 * 1.625;
 
 #[test]
 fn code_block_reports_copy_requests_and_shows_copied_for_two_seconds() {
@@ -54,7 +54,7 @@ fn code_block_reports_copy_requests_and_shows_copied_for_two_seconds() {
     let numbers = screen.get_by_text("1\n2\n3").rect().expect("laid out");
     let code = screen.get_by_role(Role::TextBox, "main.rs");
     let rect = code.rect().expect("laid out");
-    assert_eq!(rect.height, 3.0 * LINE);
+    assert_eq!(rect.height, (3.0 * LINE).round(), "whole pixels");
     assert_eq!(numbers.y, rect.y);
     assert_eq!(numbers.height, rect.height);
     assert_eq!(code.value().as_deref(), Some("let a = 1;\n\nlet b = 2;"));
@@ -70,7 +70,7 @@ fn code_block_reports_copy_requests_and_shows_copied_for_two_seconds() {
         .press_key(Key::Enter);
     assert_eq!(copies.get_untracked(), 2);
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn pagination_pages_follows_its_binding_and_disables_the_ends() {
     assert_eq!(screen.all_by_text("…").len(), 2);
     assert!(screen.get_by_role(Role::Button, "6").is_selected());
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]
@@ -160,7 +160,6 @@ fn field_shows_label_description_and_error() {
     screen.get_by_role(Role::Alert, "Required");
     screen.assert_layout();
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
-    screen.assert_layout_clean();
 }
 
 #[test]
@@ -190,10 +189,8 @@ fn text_input_edits_its_binding_and_rings_on_focus() {
     let rect = |id: &str| screen.get_by_test_id(id).rect().expect("laid out");
     assert_eq!(rect("name").height, 32.0);
     assert_eq!(rect("code").height, 28.0);
-    // Three lines (the engine's least for a multiline input) of 16 px,
-    // `py-2` and the 1 px border: 2 px over shadcn's `min-h-16`, whose
-    // `field-sizing: content` starts at one line.
-    assert_eq!(rect("notes").height, 66.0);
+    // `min-h-16` over one line of text.
+    assert_eq!(rect("notes").height, 64.0);
 
     assert!(distance(pixel_in(&screen, "name", 0.0), 0xe5e5e5) <= 4);
     let field = screen.get_by_role(Role::TextBox, "Name");
@@ -210,7 +207,7 @@ fn text_input_edits_its_binding_and_rings_on_focus() {
     area.type_text("Line");
     assert_eq!(notes.get_untracked(), "Line");
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]
@@ -223,10 +220,14 @@ fn navigation_menu_shows_one_panel_at_a_time() {
             (
                 (),
                 page(
-                    kivact::ui::navigation_menu("Navigation")
-                        .link("alpha", "Alpha", || text("Alpha panel"))
-                        .link("beta", "Beta", || text("Beta panel"))
-                        .close_delay(std::time::Duration::ZERO),
+                    kivact::ui::navigation_menu(
+                        "Navigation",
+                        [
+                            kivact::ui::NavigationItem::panel("Alpha", || text("Alpha panel")),
+                            kivact::ui::NavigationItem::panel("Beta", || text("Beta panel")),
+                        ],
+                    )
+                    .close_delay(std::time::Duration::ZERO),
                 ),
             )
         },
@@ -277,7 +278,7 @@ fn navigation_menu_shows_one_panel_at_a_time() {
     assert!(!shown("Alpha panel") && !shown("Beta panel"));
     assert_eq!(alpha.is_expanded(), Some(false));
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]
@@ -346,7 +347,7 @@ fn line_tabs_select_move_and_mark_the_selected_tab_with_an_underline() {
     screen.press_key(Key::ArrowLeft);
     assert_eq!(current.get_untracked(), "analytics");
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]
@@ -367,7 +368,7 @@ fn sheet_attaches_to_each_side_and_closes_on_escape() {
                     page((
                         kivact::ui::button("Open").on_press(move || open.set(true)),
                         kivact::ui::dialog(name, open)
-                            .mode(DialogKind::Drawer(side))
+                            .kind(DialogKind::Sheet(side))
                             .description("Make changes here.")
                             .content(|| text("The body"))
                             .footer(|| kivact::ui::button("Save changes")),
@@ -402,7 +403,7 @@ fn sheet_attaches_to_each_side_and_closes_on_escape() {
         screen.get_by_role(Role::Button, "Save changes");
         screen.get_by_role(Role::Button, "Close");
         assert!(screen.errors().is_empty(), "{:?}", screen.errors());
-        screen.assert_layout_clean();
+        screen.assert_layout();
         screen.assert_layout_with(&layout_check());
         screen.press_key(Key::Escape);
         assert!(!open.get_untracked(), "{name}: Escape closes it");
@@ -427,4 +428,76 @@ fn layout_check() -> LayoutCheck {
         center_tolerance: Some(3.0),
         ..LayoutCheck::default()
     }
+}
+
+#[test]
+fn a_sidebar_closes_to_a_column_of_icons_with_tooltips() {
+    let (screen, open) = kivact::test::render_with_handle(
+        kivact::test::RenderOptions::with_theme(basic::theme(kivact::style::ThemeMode::Light))
+            .window_size(900.0, 500.0)
+            .reduced_motion(),
+        || {
+            let open = signal(true);
+            let sidebar = || {
+                kivact::ui::sidebar()
+                    .test_id("sidebar")
+                    .content(kivact::ui::sidebar_menu(
+                        kivact::ui::sidebar_menu_button("Inbox").icon(icon("inbox")),
+                    ))
+            };
+            (
+                open,
+                kivact::ui::sidebar_provider(open, sidebar, page(text("Page")))
+                    .collapsible(kivact::ui::SidebarCollapsible::Icon),
+            )
+        },
+    );
+    let width = || {
+        let sidebar = screen.get_by_test_id("sidebar").rect();
+        sidebar.expect("laid out").width
+    };
+    let row = screen.get_by_role(Role::Button, "Inbox");
+    assert_eq!(width(), 256.0);
+    row.hover();
+    screen.advance(Duration::from_secs(1));
+    assert!(screen.query_by_role(Role::Tooltip, "Inbox").is_none());
+    open.set(false);
+    screen.run_until_idle();
+    assert_eq!(width(), 48.0);
+    screen.get_by_text("Page").hover();
+    screen.advance(Duration::from_secs(1));
+    row.hover();
+    screen.advance(Duration::from_secs(1));
+    screen.get_by_role(Role::Tooltip, "Inbox");
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn the_media_of_an_alert_dialog_holds_a_24_px_icon_in_its_tone() {
+    let fill = |tone: basic::AlertDialogMediaVariant| {
+        let screen = kivact::test::render_with_handle(
+            kivact::test::RenderOptions::with_theme(basic::theme(kivact::style::ThemeMode::Light))
+                .reduced_motion(),
+            move || {
+                let alert = kivact::prelude::dialog("Delete chat?", signal(true))
+                    .kind(DialogKind::AlertModal)
+                    .variant(tone)
+                    .media(|| basic::alert_dialog_media("trash-2").test_id("glyph"))
+                    .description("This cannot be undone.");
+                ((), page(alert))
+            },
+        )
+        .0;
+        screen.run_until_idle();
+        let glyph = screen.get_by_test_id("glyph").rect().expect("laid out");
+        assert_eq!((glyph.width, glyph.height), (24.0, 24.0));
+        assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+        // The box reaches 8 px past the icon.
+        pixel(&screen, glyph.x - 4.0, glyph.y - 4.0)
+    };
+    let muted = fill(basic::AlertDialogMediaVariant::Default);
+    let red = fill(basic::AlertDialogMediaVariant::Destructive);
+    let green = |color: u32| (color >> 8) & 0xff;
+    assert_eq!(muted >> 16, green(muted), "a neutral gray");
+    assert!(red >> 16 > green(red) + 10, "a red tint: {red:06x}");
 }

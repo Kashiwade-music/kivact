@@ -2,7 +2,7 @@
 use crate::editors::node::gesture::Target;
 use crate::editors::node::gesture::{DragMode, DragSnapshot, LinkSource, State};
 use crate::editors::node::layout as geometry;
-use crate::editors::node::model::{NodeControlValue, NodeLink, NodeRequest};
+use crate::editors::node::model::{NodeControlValue, NodeLink, NodeRequest, NodeSelection};
 use crate::editors::shared::selection;
 use kivact::geometry::{Point, Rect};
 use kivact::interaction::{DragApi as Gesture, ListGesture};
@@ -216,7 +216,6 @@ pub(crate) fn key(state: State, event: KeyEvent) -> Handled {
         }
         state.cancel();
         state.choose.clear();
-        state.selected_link.set(None);
         return Handled::Yes;
     }
     if state.zoom.is_gesturing().get_untracked() {
@@ -332,7 +331,9 @@ fn pressed_target(
                     from: point,
                     to: point,
                 });
-                state.selected_link.set(None);
+                if state.selection.with_untracked(|s| s.link().is_some()) {
+                    state.choose.clear();
+                }
             }
         }
     }
@@ -365,9 +366,9 @@ fn pressed_item(state: State, event: &PointerEvent, id: u64) -> (Option<DragMode
 }
 
 fn delete_selected(state: State) {
-    if let Some(link) = state.selected_link.get_untracked() {
+    if let Some(link) = state.selection.with_untracked(NodeSelection::link) {
         state.links_edit(Some(link), None);
-        state.selected_link.set(None);
+        state.choose.clear();
     } else {
         let selected = state.selected.get_untracked();
         let removed = state

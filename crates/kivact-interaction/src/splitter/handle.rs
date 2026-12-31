@@ -1,6 +1,6 @@
 //! Role: Attach splitter input, edit ownership, and semantics to a handle.
 use super::machine;
-use super::options::SplitterOptions;
+use super::options::{SplitterOptions, SplitterSide};
 use crate::EditSession;
 use crate::axis::Axis;
 use crate::drag::{DragCoordinates, DragUpdate, use_drag};
@@ -224,6 +224,14 @@ impl SplitterApi {
         }
         self.settings
             .update(|options| options.collapse = Some(threshold));
+        self
+    }
+
+    /// Choose which pane Enter and [`collapsible`](Self::collapsible)
+    /// collapse. The default is the leading one. Setup only.
+    #[track_caller]
+    pub fn collapse_side(self, side: SplitterSide) -> Self {
+        self.settings.update(|options| options.side = side);
         self
     }
 

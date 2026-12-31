@@ -441,3 +441,15 @@ fn plain_rich_and_string_texts_are_text_role_and_named_by_content() {
     screen.get_by_role(Role::Text, "tagged");
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
+
+#[test]
+fn a_group_is_one_child_whether_it_is_alone_or_not() {
+    let (_screen, counts) = mount(|| {
+        let children = |rows: usize| {
+            let rows: Vec<_> = (0..rows).map(|_| (text("name"), text("value"))).collect();
+            rows.into_view().into_children().len()
+        };
+        ([children(0), children(1), children(2)], node())
+    });
+    assert_eq!(counts, [0, 1, 2]);
+}

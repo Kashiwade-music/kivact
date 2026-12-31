@@ -15,7 +15,6 @@ use kivact::state::Value;
 use kivact::state::binding;
 use kivact::state::machine;
 use kivact::style::Align;
-use kivact::style::Length;
 use kivact::style::style;
 use kivact::ui::ButtonVariant;
 use kivact::ui::DialogKind;
@@ -132,9 +131,8 @@ impl<K: ItemKey> IntoView for PowerSearch<K> {
             .name(label)
             .child(row((tokens_view, add)).style(style().flex_wrap(true).gap(4)));
         dialog(label, open)
-            .mode(DialogKind::Popover)
+            .kind(DialogKind::Popover)
             .hide_title(true)
-            .width(Length::Auto)
             .content(move || filter_form(items, field, operator, value, editor))
             .attach(trigger)
     }

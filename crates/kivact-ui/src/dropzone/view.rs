@@ -1,5 +1,6 @@
 //! Role: The dropzone component, file picking, validation and status rendering.
 
+use crate::control_scope::control_disabled;
 use crate::dropzone::look::DropzoneTheme;
 use kivact_core::custom::Caller;
 use kivact_core::platform::{FileDialog, pick_file, pick_files};
@@ -38,7 +39,7 @@ pub fn dropzone(
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
-    let disabled = caller.disabled();
+    let disabled = control_disabled(&caller);
     let disabled = kivact_core::state::memo(move || disabled.is_some_and(|d| d.get()));
     let validate = validate.unwrap_or_else(|| Rc::new(|_: &FileInfo| None));
     let mut api = use_dropzone()

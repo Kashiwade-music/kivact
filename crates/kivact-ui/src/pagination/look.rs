@@ -15,16 +15,6 @@ pub static PADDING_VAR: ThemeVar<f64> = ThemeVar::new("pagination.padding", 4.0)
 /// [`PADDING_VAR`] as a length for a style.
 pub const PADDING: Length = Length::var(&PADDING_VAR);
 
-/// The height of a pagination's controls, in logical px.
-pub static CONTROL_HEIGHT_VAR: ThemeVar<f64> = ThemeVar::new("pagination.control_height", 32.0);
-/// [`CONTROL_HEIGHT_VAR`] as a length for a style.
-pub const CONTROL_HEIGHT: Length = Length::var(&CONTROL_HEIGHT_VAR);
-
-/// The padding of a pagination's panel, in logical px.
-pub static PANEL_PADDING_VAR: ThemeVar<f64> = ThemeVar::new("pagination.panel_padding", 8.0);
-/// [`PANEL_PADDING_VAR`] as a length for a style.
-pub const PANEL_PADDING: Length = Length::var(&PANEL_PADDING_VAR);
-
 pub(crate) fn root<S>(t: &Theme, _: &Look<S>) -> Style {
     style()
         .flex_direction(FlexDirection::Row)
@@ -45,6 +35,10 @@ pub(crate) fn pagination_item(t: &Theme, s: &Look<PaginationItemState>) -> Style
         .font_weight(if s.current { 600 } else { 400 })
 }
 
+pub(crate) fn pagination_arrow(_: &Theme, _: &Look<PaginationItemState>) -> Style {
+    style().size(16, 16).flex_shrink(0)
+}
+
 pub(crate) fn pagination_wrapper(_: &Theme, _: &Look<PaginationSummary>) -> Style {
     style().display(kivact_core::style::Display::Contents)
 }
@@ -62,8 +56,11 @@ pub struct PaginationItemState {
 pub struct PaginationSummary {
     /// Zero-based actual page index.
     pub page: usize,
+    /// The number of pages.
     pub count: usize,
+    /// The number of items, when they are what is counted.
     pub total_items: Option<u64>,
+    /// The items on a page; 1 when the pages are counted.
     pub page_size: u32,
     pub has_more: bool,
 }
@@ -73,6 +70,8 @@ recipe_table! {
     PaginationTheme {
         root(root_recipe): () = root,
         item(item_recipe): PaginationItemState = pagination_item,
+        /// The icon of an arrow button, or of an ellipsis.
+        arrow(arrow_recipe): PaginationItemState = pagination_arrow,
         ellipsis(ellipsis_recipe): () = crate::look_common::part,
         dots(dots_recipe): () = crate::look_common::part,
         controls(controls_recipe): PaginationSummary = pagination_wrapper,
@@ -93,14 +92,18 @@ pub enum PageItem {
     Last,
 }
 
-/// Structural pagination presentations, including an editable page number.
+/// What a pagination shows between its previous and next buttons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PaginationMode {
+    /// The page numbers, with an ellipsis for the ones left out.
     #[default]
     Pages,
-    Count,
+    /// The page and the page count: "2 / 10".
     Compact,
+    /// A dot for each page.
     Dots,
+    /// A field to type the page number in.
     Input,
-    None,
+    /// Nothing: the buttons stand alone.
+    Arrows,
 }

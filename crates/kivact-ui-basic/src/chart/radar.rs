@@ -1,17 +1,18 @@
 //! Role: Paint and hit-test the radar chart.
 
-use super::model::{Frame, Hit, HitRow, series_color};
-use super::polar::{MARGIN, locate, polar};
-use super::scale::{Domain, text_width};
-use crate::color::{BORDER, MUTED_FOREGROUND, RING};
-use kivact::draw::{Draw, LineJoin, Path, Stroke, TextBaseline, TextFormat};
+use super::label::{Anchor, label};
+use super::model::{Frame, Hit, Target};
+use super::polar::{disc, locate, polar};
+use super::scale::Domain;
+use crate::color::BORDER;
+use kivact::draw::{Draw, Path, Stroke};
 use kivact::geometry::{Point, Size};
 use kivact::style::TextAlign;
 
 /// The gap between the outer ring and the category labels.
-const LABEL_GAP: f64 = 10.0;
-/// The height the labels above and below the web need.
-const LABEL_ROOM: f64 = 28.0;
+const LABEL_GAP: f64 = 8.0;
+/// The radius of the points of the chosen axis, and of every point with `dots`.
+const DOT: f64 = 4.0;
 
 /// The web: its middle, radius, value scale and the angle of each axis.
 struct Web {
@@ -23,31 +24,23 @@ struct Web {
 
 impl Web {
     fn new(size: Size, f: &Frame) -> Self {
-        let widest = f
-            .rows
-            .iter()
-            .map(|row| text_width(&row.label, 12.0))
-            .fold(0.0, f64::max);
-        let radius = if f.axis {
-            (size.height / 2.0 - LABEL_ROOM).min(size.width / 2.0 - widest - LABEL_GAP - MARGIN)
-        } else {
-            size.width.min(size.height) / 2.0 - MARGIN
-        };
-        let highest = (0..f.config.series.len())
+        let (center, radius) = disc(size, f);
+        let highest = (0..f.series.len())
             .flat_map(|series| (0..f.rows.len()).map(move |row| (row, series)))
             .map(|(row, series)| f.value(row, series))
             .fold(0.0, f64::max);
         Self {
-            center: Point::new(size.width / 2.0, size.height / 2.0),
-            radius: radius.max(16.0),
+            center,
+            radius,
             domain: Domain::nice(0.0, highest),
             axes: f.rows.len().max(1),
         }
     }
 
-    /// The angle of axis `index`: the first axis points up.
+    /// The angle of axis `index`: the first axis points up, the others follow
+    /// clockwise.
     fn angle(&self, index: usize) -> f64 {
-        -90.0 + 360.0 * index as f64 / self.axes as f64
+        90.0 - 360.0 * index as f64 / self.axes as f64
     }
 
     /// The point of axis `index` at `value`.
@@ -57,121 +50,96 @@ impl Web {
     }
 }
 
+fn polygon(points: &[Point]) -> Option<Path> {
+    let (first, rest) = points.split_first()?;
+    let path = rest
+        .iter()
+        .fold(Path::new().move_to(*first), |path, point| {
+            path.line_to(*point)
+        });
+    Some(path.close())
+}
+
 /// Paint the chart; `hit` is the axis under the pointer.
 pub(super) fn paint(d: &mut Draw, size: Size, f: &Frame, hit: Option<&Hit>) {
     let web = Web::new(size, f);
     if f.grid {
         paint_web(d, &web);
     }
-    if f.axis {
+    if f.category_axis {
         paint_labels(d, &web, f);
     }
-    if let Some(hit) = hit {
-        let spoke = Path::new().move_to(web.center).line_to(polar(
-            web.center,
-            web.radius,
-            web.angle(hit.index),
-        ));
-        d.stroke_path(&spoke, &Stroke::new(1.0), RING);
+    if let Some(hit) = hit.filter(|_| f.cursor) {
+        let tip = polar(web.center, web.radius, web.angle(hit.index));
+        d.line(web.center, tip, Stroke::new(1.0), BORDER);
     }
-    let stroke = Stroke::new(2.0).join(LineJoin::Round);
-    for series in 0..f.config.series.len() {
-        let color = series_color(f.config, series);
+    for series in 0..f.series.len() {
         let points: Vec<Point> = (0..f.rows.len())
-            .map(|row| web.point(row, f.value(row, series)))
+            .map(|row| web.point(row, f.value(row, series) * f.reveal))
             .collect();
-        let Some(first) = points.first() else {
-            continue;
-        };
-        let mut shape = Path::new().move_to(*first);
-        for point in &points[1..] {
-            shape = shape.line_to(*point);
+        if let Some(shape) = polygon(&points) {
+            d.fill_path(&shape, f.fill(series, 0.6));
         }
-        let shape = shape.close();
-        d.fill_path(&shape, color.with_alpha(0.6));
-        d.stroke_path(&shape, &stroke, color);
         for (row, point) in points.iter().enumerate() {
-            let hovered = hit.is_some_and(|hit| hit.index == row);
-            d.circle(*point, if hovered { 5.0 } else { 3.0 }, color);
+            if f.dots || hit.is_some_and(|hit| hit.index == row) {
+                d.circle(*point, DOT, f.color(series));
+            }
         }
     }
 }
 
 fn paint_web(d: &mut Draw, web: &Web) {
     let stroke = Stroke::new(1.0);
-    for tick in web.domain.ticks() {
-        if tick <= web.domain.lo {
-            continue;
+    for tick in web.domain.ticks().into_iter().filter(|tick| *tick > 0.0) {
+        let corners: Vec<Point> = (0..web.axes).map(|axis| web.point(axis, tick)).collect();
+        if let Some(ring) = polygon(&corners) {
+            d.stroke_path(&ring, &stroke, BORDER);
         }
-        let mut ring = Path::new().move_to(web.point(0, tick));
-        for axis in 1..web.axes {
-            ring = ring.line_to(web.point(axis, tick));
-        }
-        d.stroke_path(&ring.close(), &stroke, BORDER);
     }
     for axis in 0..web.axes {
-        let spoke = Path::new()
-            .move_to(web.center)
-            .line_to(web.point(axis, web.domain.hi));
-        d.stroke_path(&spoke, &stroke, BORDER);
+        let tip = web.point(axis, web.domain.hi);
+        d.line(web.center, tip, stroke.clone(), BORDER);
     }
 }
 
 fn paint_labels(d: &mut Draw, web: &Web, f: &Frame) {
-    for (axis, row) in f.rows.iter().enumerate() {
+    for (axis, text) in f.categories().iter().enumerate() {
         let degrees = web.angle(axis);
         let at = polar(web.center, web.radius + LABEL_GAP, degrees);
         let (cos, sin) = (degrees.to_radians().cos(), degrees.to_radians().sin());
-        let align = if cos > 0.3 {
-            TextAlign::Start
-        } else if cos < -0.3 {
-            TextAlign::End
+        // Labels lie outside the web: beside it, or over and under its tips.
+        let (align, anchor) = if cos > 0.01 {
+            (TextAlign::Start, Anchor::Middle)
+        } else if cos < -0.01 {
+            (TextAlign::End, Anchor::Middle)
+        } else if sin > 0.0 {
+            (TextAlign::Center, Anchor::Above)
         } else {
-            TextAlign::Center
+            (TextAlign::Center, Anchor::Below)
         };
-        let baseline = if sin < -0.7 {
-            TextBaseline::Bottom
-        } else if sin > 0.7 {
-            TextBaseline::Top
-        } else {
-            TextBaseline::Middle
-        };
-        let style = TextFormat {
-            size: 12.0,
-            color: MUTED_FOREGROUND,
-            align,
-            baseline,
-            ..TextFormat::default()
-        };
-        d.text(&row.label, at, style);
+        label(d, text, at, align, anchor);
     }
 }
 
 /// The axis nearest to `at` while the pointer is over the web.
-pub(super) fn hit(size: Size, f: &Frame, at: Point) -> Option<Hit> {
+pub(super) fn hit(size: Size, f: &Frame, at: Point) -> Option<Target> {
     let web = Web::new(size, f);
-    if f.rows.is_empty() {
-        return None;
-    }
     let (distance, angle) = locate(web.center, at);
-    if distance > web.radius + LABEL_GAP {
+    if f.rows.is_empty() || distance > web.radius {
         return None;
     }
     let step = 360.0 / web.axes as f64;
-    let index = ((angle + step / 2.0) / step) as usize % web.axes;
-    Some(Hit {
-        index,
-        title: Some(f.rows[index].label.clone()),
-        rows: f
-            .config
-            .series
-            .iter()
-            .enumerate()
-            .map(|(series, config)| HitRow {
-                series,
-                label: config.label.clone(),
-                value: f.value(index, series),
-            })
-            .collect(),
-    })
+    let turn = (90.0 - angle).rem_euclid(360.0);
+    let index = ((turn + step / 2.0) / step) as usize % web.axes;
+    Some((
+        f.row_hit(index),
+        polar(web.center, distance, web.angle(index)),
+    ))
+}
+
+/// Axis `index`; its tooltip stands halfway up the axis.
+pub(super) fn index(size: Size, f: &Frame, index: usize) -> Option<Target> {
+    let web = Web::new(size, f);
+    let at = polar(web.center, web.radius / 2.0, web.angle(index));
+    (index < f.rows.len()).then(|| (f.row_hit(index), at))
 }

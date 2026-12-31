@@ -21,9 +21,9 @@ pub struct SwipeDismissPolicy {
     /// The edge the surface leaves through.
     pub edge: Edge,
     pub inputs: SwipeInputs,
-    /// Logical pixels a contact moves before it is a swipe or not.
+    /// Logical pixels a contact on the control moves before it is a swipe or not.
     pub slop: f64,
-    /// The share of the surface's size along the edge's axis that dismisses.
+    /// The share of the surface shown along the edge's axis that dismisses.
     pub close_fraction: f64,
     /// The least travel that dismisses by distance.
     pub min_distance: f64,
@@ -69,12 +69,14 @@ pub enum SwipePhase {
     Rest,
     /// A contact is down and has not become a swipe yet.
     Pressed,
-    /// The surface follows the contact `offset` px toward its edge; `size` is its extent on that axis.
+    /// The surface follows the contact: it is `offset` px from the place it
+    /// rested in, toward its edge, or away from it (negative) when it also
+    /// rests further open. `size` is its extent on that axis.
     Dragging {
         offset: f64,
         size: f64,
     },
-    /// A release dismissed the surface `travel` px from its place.
+    /// A release dismissed the surface `travel` px from the place it rested in.
     Dismissed {
         travel: f64,
         size: f64,

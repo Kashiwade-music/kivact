@@ -39,7 +39,7 @@ fn sticky_columns_follow_both_edges_in_ltr_and_rtl() {
                             .collect(),
                     )
                     .sticky_columns(vec![0, 1], vec![3, 4])
-                    .density(DataTableDensity::Compact)
+                    .variant(DataTableDensity::Compact)
                     .style(style().width(400))
                 })
             },

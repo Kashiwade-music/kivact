@@ -1,5 +1,5 @@
 //! Role: Own the notification queue, visibility limit and independent hold identities.
-use super::data::{DismissHandler, FocusAttachment, QueuedToast, ToastId};
+use super::data::{DismissHandler, FocusAttachment, QueuedToast, Toast, ToastId};
 use kivact_core::custom::Generation;
 use kivact_core::custom::NodeToken;
 use kivact_core::state::{Machine as MachineTrait, Step};
@@ -16,7 +16,10 @@ impl HoldSet {
 }
 #[derive(Clone, PartialEq)]
 pub(super) struct State {
+    /// Every toast not yet gone, shown or waiting, oldest first.
     pub queue: Vec<QueuedToast>,
+    /// The removed toasts whose row is still mounted and draws them.
+    leaving: Vec<QueuedToast>,
     pub limit: usize,
     pub holds: HoldSet,
 }
@@ -24,13 +27,22 @@ impl Default for State {
     fn default() -> Self {
         Self {
             queue: Vec::new(),
+            leaving: Vec::new(),
             limit: 3,
             holds: HoldSet::default(),
         }
     }
 }
+impl State {
+    /// The toast `id`, waiting, shown or leaving.
+    pub(super) fn entry(&self, id: ToastId) -> Option<&QueuedToast> {
+        let mut known = self.queue.iter().chain(&self.leaving);
+        known.find(|toast| toast.id == id)
+    }
+}
 pub(super) enum Event {
     Push(QueuedToast),
+    Update(ToastId, Toast),
     Remove(ToastId, DismissReason, Option<NodeToken>),
     Limit(usize),
     Hold(HoldId, bool),
@@ -54,17 +66,28 @@ impl MachineTrait for Machine {
             Event::Focus(id, focus) => {
                 if let Some(toast) = state.queue.iter_mut().find(|toast| toast.id == id) {
                     toast.focus = focus;
+                } else if focus == FocusAttachment::Detached {
+                    state.leaving.retain(|toast| toast.id != id);
                 }
             }
             Event::Push(toast) => state.queue.push(toast),
+            Event::Update(id, content) => {
+                if let Some(toast) = state.queue.iter_mut().find(|toast| toast.id == id) {
+                    toast.toast = content;
+                    toast.updates += 1;
+                }
+            }
             Event::Remove(id, reason, previous) => {
                 let Some(index) = state.queue.iter().position(|toast| toast.id == id) else {
                     return Step::stay();
                 };
                 let toast = state.queue.remove(index);
                 let callback = (index < state.limit)
-                    .then_some(toast.options.on_dismiss)
+                    .then(|| toast.options.on_dismiss.clone())
                     .flatten();
+                if toast.focus != FocusAttachment::Detached {
+                    state.leaving.push(toast);
+                }
                 return Step::to(state).with(Effect::Dismiss {
                     previous,
                     callback,

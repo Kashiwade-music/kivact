@@ -80,6 +80,7 @@ macro_rules! value_from {
 }
 value_from!(f64: f64, f32, i32, u32);
 value_from!(u16: u16);
+value_from!(bool: bool);
 value_from!(crate::LineHeight: crate::LineHeight, f64);
 
 impl<T: 'static> PartialEq for ThemeVar<T> {

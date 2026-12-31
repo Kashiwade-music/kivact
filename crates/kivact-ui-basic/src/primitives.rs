@@ -1,11 +1,11 @@
 //! Role: Small Lyra primitives: label, separators, key groups, captions, crumb ellipsis.
 
-use crate::color::{BORDER, FOREGROUND, MUTED_FOREGROUND};
+use crate::color::BORDER;
 use crate::recipe_parts::disabled;
 
 use kivact::component;
 use kivact::state::{IntoValue, Value};
-use kivact::style::{Align, FlexDirection, Justify, TextAlign, pct, style, use_theme};
+use kivact::style::{Align, FlexDirection, Justify, pct, style, use_theme};
 use kivact::view::{Element, NodeRef, Orientation, Role, View, icon, node, row, text};
 
 /// A form label (label.tsx): 12 px text without leading, centered with its children.
@@ -38,7 +38,6 @@ pub fn label(text_value: Value<String>, target: Option<NodeRef>) -> impl Element
                 .gap(8)
                 .font_size(12)
                 .line_height(1.0)
-                .color(FOREGROUND)
                 .disabled(disabled(&use_theme().get()))
         })
         .child(text(text_value));
@@ -72,40 +71,11 @@ pub fn separator(orientation: Option<Value<Orientation>>) -> impl Element {
         })
 }
 
-/// A horizontal rule between the rows of a `kivact::ui::item_list`, with
-/// 8 px above and below.
-#[component]
-pub fn item_separator() -> impl Element {
-    node()
-        .role(Role::Separator)
-        .orientation(Orientation::Horizontal)
-        .style(
-            style()
-                .width(pct(100))
-                .height(1)
-                .flex_shrink(0.0)
-                .margin_y(8)
-                .background(BORDER),
-        )
-}
-
 /// Key caps of `kivact::ui::kbd` shown together, such as a shortcut
 /// (kbd.tsx `KbdGroup`).
 #[component]
 pub fn kbd_group(children: View) -> impl Element {
     row(children).style(style().align_items(Align::Center).gap(4))
-}
-
-/// A caption under a `kivact::ui::table`, muted and centered, with 16 px
-/// above it. Put it after the table: it is drawn where it is placed.
-#[component]
-pub fn table_caption(text_value: Value<String>) -> impl Element {
-    text(text_value).style(
-        style()
-            .margin_top(16)
-            .color(MUTED_FOREGROUND)
-            .text_align(TextAlign::Center),
-    )
 }
 
 /// The "…" that stands for hidden crumbs in the `item` slot of a

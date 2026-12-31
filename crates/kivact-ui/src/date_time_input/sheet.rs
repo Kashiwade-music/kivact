@@ -1,4 +1,7 @@
 //! Role: Route touch date and time fields through one picker controller.
+use crate::control_semantics::ControlSemantics;
+use crate::control_size::ControlSize;
+use crate::helpers::open_while_enabled;
 use kivact_core::i18n::{
     CalendarDate, DateStyle, DateTime, TimeStyle, Weekday, message, use_locale,
 };
@@ -15,28 +18,41 @@ pub(crate) struct Inputs {
     pub max: Value<Option<DateTime>>,
     pub week_start: Option<Value<Weekday>>,
     pub seconds: Value<bool>,
+    pub size: Value<ControlSize>,
+    pub semantics: ControlSemantics,
     pub variants: kivact_core::view::Variants,
 }
 pub(crate) fn render(i: Inputs) -> Node {
     let button_ref = node_ref();
     let picker = use_date_picker();
-    let open = picker.open(DatePanel::Date, button_ref);
+    let open = open_while_enabled(
+        picker.open(DatePanel::Date, button_ref),
+        i.semantics.disabled,
+    );
     let restore = picker.return_focus(button_ref);
     let fields = crate::date_time_input::model::field_bindings(i.value, i.min, i.max);
     let date = fields.date;
     let time = fields.time;
-    let editors = editors(date, time, i.format, i.seconds, open, picker);
+    let editors = editors(
+        (date, time),
+        (i.format, i.seconds),
+        (&i.semantics, i.size),
+        open,
+        picker,
+    );
     let trigger = crate::button(
         i.picker_label
             .unwrap_or_else(|| message("date_time.open", "Choose date and time")),
     )
+    .size(i.size)
+    .disabled(i.semantics.is_disabled())
     .node_ref(button_ref);
     let content = picker_content(i.min, i.max, i.week_start, i.seconds, date, time, picker);
     i.root.child(row((
         editors,
-        crate::dialog(i.label, open)
+        crate::DatePresentation::BottomSheet
+            .surface(crate::dialog(i.label, open))
             .with_variants(&i.variants)
-            .mode(crate::DatePresentation::BottomSheet.mode())
             .return_focus(restore)
             .content(move || content.call(()))
             .attach(trigger),
@@ -90,10 +106,12 @@ fn picker_content(
 }
 
 fn editors(
-    date: Signal<Option<CalendarDate>>,
-    time: Signal<Option<kivact_core::i18n::TimeOfDay>>,
-    format: Value<DateStyle>,
-    seconds: Value<bool>,
+    (date, time): (
+        Signal<Option<CalendarDate>>,
+        Signal<Option<kivact_core::i18n::TimeOfDay>>,
+    ),
+    (format, seconds): (Value<DateStyle>, Value<bool>),
+    (semantics, size): (&ControlSemantics, Value<ControlSize>),
     open: Signal<bool>,
     picker: DatePickerApi,
 ) -> Node {
@@ -112,8 +130,10 @@ fn editors(
             }
         },
     );
-    let field = crate::text_input(draft)
-        .label(message("date_time.date", "Date"))
+    let field = semantics
+        .of_part(message("date_time.date", "Date"))
+        .give_to(crate::text_input(draft))
+        .size(size)
         .node_ref(date_ref)
         .with_node(|n| n.expanded(open))
         .forward_keys(vec![Key::ArrowDown])
@@ -146,8 +166,10 @@ fn editors(
             }
         },
     );
-    let time_label = crate::text_input(time_draft)
-        .label(message("date_time.time", "Time"))
+    let time_label = semantics
+        .of_part(message("date_time.time", "Time"))
+        .give_to(crate::text_input(time_draft))
+        .size(size)
         .node_ref(time_ref)
         .with_node(|n| n.expanded(open))
         .forward_keys(vec![Key::ArrowDown])

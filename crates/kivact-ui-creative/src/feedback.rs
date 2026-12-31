@@ -33,8 +33,7 @@ pub fn popup_button(label: Value<String>, content: ViewFn) -> impl IntoView {
     let open = signal(false);
     let close = message("dialog.close", "Close");
     kivact::ui::dialog(label, open)
-        .closable(false)
-        .mode(kivact::ui::DialogKind::Popover)
+        .kind(kivact::ui::DialogKind::Popover)
         .content(content)
         .footer(move || {
             kivact::ui::button(close)
@@ -77,7 +76,7 @@ pub fn split_button<K: kivact::state::ItemKey>(
                     choose.try_call(key)
                 }
             })
-            .offset(0.)
+            .placement(kivact::view::Placement::Below.offset(0.0))
             .attach(
                 kivact::ui::button(message("creative.split_button.options", "Command options"))
                     .with_node(move |node| node.disabled(disabled))
@@ -287,7 +286,7 @@ pub fn tool_window(
         || message("creative.window.untitled", "Window"),
         IntoValue::into_value,
     );
-    column((window_layer(anchor, open, options, title, content),))
+    column(window_layer(anchor, open, options, title, content))
 }
 
 /// The window of `open`: a popup surface at the centre of the window for a

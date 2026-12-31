@@ -118,14 +118,14 @@ fn validated_fields(search: NodeRef) -> impl kivact::view::Element {
             kivact::ui::field(
                 "Search",
                 kivact::ui::input_group(
-                    "",
-                    (kivact::ui::text_input(kivact::state::signal(String::new()))
+                    kivact::ui::text_input(kivact::state::signal(String::new()))
                         .label("Search")
                         .with_node(|node| node.node_ref(search))
                         .test_id("game-search-input")
                         .placeholder("ID, title or owner")
-                        .style(style().width(pct(100)).padding_left(34).padding_right(52)),),
+                        .style(style().width(pct(100)).padding_left(34).padding_right(52)),
                 )
+                .label("")
                 .variant(g::InputGroupVariant::Adorned)
                 .start(kivact::view::icon("search"))
                 .end(g::mono("/")),
@@ -133,11 +133,11 @@ fn validated_fields(search: NodeRef) -> impl kivact::view::Element {
             kivact::ui::field(
                 "Webhook URL",
                 kivact::ui::input_group(
-                    "",
-                    (kivact::ui::text_input(kivact::state::signal(String::new()))
+                    kivact::ui::text_input(kivact::state::signal(String::new()))
                         .label("Webhook URL")
-                        .placeholder("hooks.example.com/ops"),),
+                        .placeholder("hooks.example.com/ops"),
                 )
+                .label("")
                 .variant(g::InputGroupVariant::Inline)
                 .start(g::mono("https://"))
                 .end(g::mono("POST")),
@@ -145,11 +145,11 @@ fn validated_fields(search: NodeRef) -> impl kivact::view::Element {
             kivact::ui::field(
                 "Monthly budget",
                 kivact::ui::input_group(
-                    "",
-                    (kivact::ui::text_input(signal("1,200,000".to_owned()))
+                    kivact::ui::text_input(signal("1,200,000".to_owned()))
                         .label("Monthly budget")
-                        .style(style().width(pct(100)).padding_left(34).padding_right(52)),),
+                        .style(style().width(pct(100)).padding_left(34).padding_right(52)),
                 )
+                .label("")
                 .variant(g::InputGroupVariant::Adorned)
                 .start(kivact::view::icon("database"))
                 .end(g::mono("JPY")),

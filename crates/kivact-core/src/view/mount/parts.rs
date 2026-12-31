@@ -90,6 +90,10 @@ impl Common {
             .wheel
             .absorb_part(std::mem::take(&mut part.handlers.wheel), region_events);
         replace(
+            &mut self.handlers.unhandled_pointer,
+            part.handlers.unhandled_pointer.take(),
+        );
+        replace(
             &mut self.handlers.secondary_context,
             part.handlers.secondary_context.take(),
         );

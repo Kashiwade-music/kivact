@@ -71,9 +71,9 @@ pub(crate) fn foundations(mode: Value<kivact::style::ThemeMode>) -> Node {
                 let label = format!("{value} = #{:06X}", color());
                 spawn(async move {
                     if platform::copy_text(value.clone()).await.is_ok() {
-                        use_toaster().push(Toast::new("Copied").body(label).tone(Tone::Success).duration(Some(Duration::from_millis(2400))));
+                        use_toaster().push(Toast::new("Copied").description(label).tone(Tone::Success).duration(Some(Duration::from_millis(2400))));
                     } else {
-                        use_toaster().push(Toast::new("Copy failed").body(value).tone(Tone::Warning).duration(Some(Duration::from_millis(3000))));
+                        use_toaster().push(Toast::new("Copy failed").description(value).tone(Tone::Warning).duration(Some(Duration::from_millis(3000))));
                     }
                 });
             })

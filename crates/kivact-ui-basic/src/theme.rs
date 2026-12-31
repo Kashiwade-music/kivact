@@ -24,9 +24,15 @@ fn build(mode: ThemeMode) -> Theme {
     let theme = set_core(theme, mode);
     let theme = theme.with_icons(crate::icons::set());
     let theme = crate::recipes_controls::install(theme);
+    let theme = crate::recipes_disclosure::install(theme);
     let theme = crate::recipes_overlays::install(theme);
     let theme = crate::recipes_collections::install(theme);
+    let theme = crate::recipes_data_table::install(theme);
+    let theme = crate::recipes_item::install(theme);
+    let theme = crate::recipes_card::install(theme);
     let theme = crate::recipes_navigation::install(theme);
+    let theme = crate::recipes_link::install(theme);
+    let theme = crate::recipes_file_input::install(theme);
     let theme = crate::recipes_feedback::install(theme);
     let theme = crate::recipes_metrics::install(theme);
     let theme = crate::recipes_chat::install(theme);
@@ -89,6 +95,9 @@ fn set_core(theme: Theme, mode: ThemeMode) -> Theme {
         .set(&font::WEIGHT_VAR, 400u16)
         .set(&font::WEIGHT_STRONG_VAR, 500u16)
         .set(&font::LINE_HEIGHT_VAR, LineHeight::Scale(16.0 / 12.0))
+        // The web page's Inter has no optical size axis: headings keep the
+        // shapes of body text.
+        .set(&font::OPTICAL_SIZING_VAR, false)
         .set(&control::HEIGHT_VAR, 32.0)
         .with_focus_ring(1.0);
     let theme = set_plot_syntax_sidebar(theme, dark);
@@ -100,8 +109,11 @@ fn set_core(theme: Theme, mode: ThemeMode) -> Theme {
 fn set_plot_syntax_sidebar(theme: Theme, dark: bool) -> Theme {
     use kivact::ui::theme::{sidebar, syntax};
     let pick = |light: u32, dark_value: u32| rgb(if dark { dark_value } else { light });
-    let number = pick(0x0550ae, 0x79c0ff);
-    let lifetime = pick(0x116329, 0x7ee787);
+    // The palettes of Shiki's `github-light` and `github-dark`.
+    let text = pick(0x24292e, 0xe1e4e8);
+    let keyword = pick(0xd73a49, 0xf97583);
+    let constant = pick(0x005cc5, 0x79b8ff);
+    let function = pick(0x6f42c1, 0xb392f0);
     theme
         .set(
             &kivact_plot::color::SERIES_1_VAR,
@@ -128,21 +140,21 @@ fn set_plot_syntax_sidebar(theme: Theme, dark: bool) -> Theme {
             &kivact_plot::color::AXIS_VAR,
             &crate::color::MUTED_FOREGROUND_VAR,
         )
-        .set(&syntax::KEYWORD_VAR, pick(0xcf222e, 0xff7b72))
-        .set(&syntax::STRING_VAR, pick(0x0a3069, 0xa5d6ff))
-        .set(&syntax::NUMBER_VAR, number)
-        .set(&syntax::COMMENT_VAR, pick(0x6e7781, 0x8b949e))
-        .set(&syntax::FUNCTION_VAR, pick(0x8250df, 0xd2a8ff))
-        .set(&syntax::TYPE_VAR, pick(0x953800, 0xffa657))
-        .set(&syntax::MACRO_VAR, number)
-        .set(&syntax::LIFETIME_VAR, lifetime)
-        .set(&syntax::ATTRIBUTE_VAR, pick(0x6639ba, 0xbc8cff))
-        .set(&syntax::OPERATOR_VAR, &crate::color::FOREGROUND_VAR)
-        .set(&syntax::PUNCTUATION_VAR, &crate::color::FOREGROUND_VAR)
-        .set(&syntax::VARIABLE_VAR, &crate::color::FOREGROUND_VAR)
-        .set(&syntax::PROPERTY_VAR, &crate::color::FOREGROUND_VAR)
-        .set(&syntax::CONSTANT_VAR, number)
-        .set(&syntax::TAG_VAR, lifetime)
+        .set(&syntax::KEYWORD_VAR, keyword)
+        .set(&syntax::OPERATOR_VAR, keyword)
+        .set(&syntax::STRING_VAR, pick(0x032f62, 0x9ecbff))
+        .set(&syntax::NUMBER_VAR, constant)
+        .set(&syntax::CONSTANT_VAR, constant)
+        .set(&syntax::COMMENT_VAR, pick(0x6a737d, 0x6a737d))
+        .set(&syntax::FUNCTION_VAR, function)
+        .set(&syntax::TYPE_VAR, function)
+        .set(&syntax::ATTRIBUTE_VAR, function)
+        .set(&syntax::MACRO_VAR, function)
+        .set(&syntax::LIFETIME_VAR, keyword)
+        .set(&syntax::VARIABLE_VAR, pick(0xe36209, 0xffab70))
+        .set(&syntax::TAG_VAR, pick(0x22863a, 0x85e89d))
+        .set(&syntax::PUNCTUATION_VAR, text)
+        .set(&syntax::PROPERTY_VAR, text)
         .set(&sidebar::BACKGROUND_VAR, &crate::color::SIDEBAR_VAR)
         .set(
             &sidebar::FOREGROUND_VAR,
@@ -163,20 +175,19 @@ fn set_plot_syntax_sidebar(theme: Theme, dark: bool) -> Theme {
         .set(&sidebar::PAGE_VAR, &crate::color::BACKGROUND_VAR)
 }
 
-/// The standard components' variables the kit sets (U 変数表).
+/// The variables of the standard components the kit sets; its recipes and the
+/// core read them.
 fn set_components(theme: Theme) -> Theme {
     use kivact::ui::theme::{calendar, chat_thread, code_block, combobox};
     theme
         .set(&chat_thread::FOLLOW_SLACK_VAR, 1.5)
         .set(&code_block::FONT_SIZE_VAR, 14.0)
-        .set(&code_block::LINE_HEIGHT_VAR, 23.0)
+        .set(&code_block::LINE_HEIGHT_VAR, 14.0 * 1.625)
         .set(&code_block::COPY_FEEDBACK_MS_VAR, 2000.0)
         .set(&calendar::CELL_SIZE_VAR, 28.0)
         .set(&calendar::MONTH_GAP_VAR, 16.0)
         .set(&calendar::WEEK_GAP_VAR, 8.0)
         .set(&combobox::LIST_HEIGHT_VAR, 252.0)
-        .set(&combobox::POPUP_OFFSET_VAR, 4.0)
         .set(&combobox::FIELD_RADIUS_VAR, 0.0)
         .set(&combobox::CHIP_RADIUS_VAR, 0.0)
-        .set(&combobox::OPTION_RADIUS_VAR, 0.0)
 }
