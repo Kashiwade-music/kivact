@@ -78,7 +78,7 @@ fn representative() -> impl IntoView {
                     .background(rgb(0x222222))
                     .opacity(0.5),
             ),
-            column((text("clipped overflow text that runs past its box"),)).style(
+            column(text("clipped overflow text that runs past its box")).style(
                 style()
                     .width(90.0)
                     .height(20.0)

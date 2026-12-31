@@ -8,49 +8,44 @@
 
 ## 小さな静的な表を出す
 
-`kivact::ui::table` は、手で組んだ内容のための部品です。見出し、本体、必要なら末尾と見出しの文（caption）から組み立てます。
+`kivact::ui::table` は、手で組んだ内容のための部品です。見出し、本体、必要なら末尾から組み立てます。
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact_ui_basic as basic;
+use kivact::ui::{
+    table, table_body, table_cell, table_footer, table_head, table_header, table_row,
+};
 
 #[component]
 fn invoices() -> impl Element {
-    kivact::ui::table((
-        kivact::ui::table_header((kivact::ui::table_row((
-            kivact::ui::table_head("Invoice").width(110.0),
-            kivact::ui::table_head("Status"),
-            kivact::ui::table_head("Amount").align(kivact::style::TextAlign::End),
-        )),)),
-        kivact::ui::table_body((
-            kivact::ui::table_row((
-                kivact::ui::table_cell("INV001").width(110.0),
-                kivact::ui::table_cell("Paid"),
-                kivact::ui::table_cell("$250.00").align(kivact::style::TextAlign::End),
-            )),
-            kivact::ui::table_row((
-                kivact::ui::table_cell("INV002").width(110.0),
-                kivact::ui::table_cell("Pending"),
-                kivact::ui::table_cell("$150.00").align(kivact::style::TextAlign::End),
-            )),
+    let invoice = |id: &'static str, status: &'static str, amount: &'static str| {
+        table_row((
+            table_cell(id),
+            table_cell(status),
+            table_cell(amount).align(TextAlign::End),
+        ))
+    };
+    table((
+        table_header(table_row((
+            table_head("Invoice").width(110.0),
+            table_head("Status"),
+            table_head("Amount").align(TextAlign::End),
+        ))),
+        table_body((
+            invoice("INV001", "Paid", "$250.00"),
+            invoice("INV002", "Pending", "$150.00"),
         )),
-        kivact::ui::table_footer((kivact::ui::table_row((
-            kivact::ui::table_cell("Total").width(110.0),
-            kivact::ui::table_cell(""),
-            kivact::ui::table_cell("$400.00").align(kivact::style::TextAlign::End),
-        )),)),
-        text("A list of recent invoices.").style(
-            style()
-                .margin_top(16)
-                .color(basic::MUTED_FOREGROUND)
-                .text_align(kivact::style::TextAlign::Center),
-        ),
+        table_footer(table_row((
+            table_cell("Total").col_span(2usize),
+            table_cell("$400.00").align(TextAlign::End),
+        ))),
     ))
+    .caption("A list of recent invoices.")
     .style(style().width(460))
 }
 ```
 
-固定の幅にしたい列は、見出しとセルに同じ `.width(..)` を与えます。ほかの列は残りを分け合います。行は選択できます。`kivact::ui::table_row(..).selected(move || chosen.get() == index).on_press(move || chosen.set(index))` のように書きます。
+列はすべての行で共通です。各列は一番広いセルの幅になり、全体で表の幅を満たします。1 つのセル（ふつうは見出し）に `.width(..)` を与えると、その列の幅が固定されます。置き場所より広い表は横にスクロールします。`.caption(..)` は表の下の文で、表の名前にもなります。行は選択できます。`kivact::ui::table_row(..).selected(move || chosen.get() == index).on_press(move || chosen.set(index))` のように書きます。
 
 ## 並べ替え・絞り込み・選択・ページ送りのある多数の行を出す
 
@@ -120,7 +115,7 @@ fn payments() -> impl Element {
 
 ## グラフを描く
 
-`basic::chart(config, rows)` は、棒、積み上げ棒、折れ線、面、円、ドーナツ、レーダー、放射のグラフを描きます。`ChartConfig` は系列の名前を持ち、各 `ChartRow` は見出しと、系列ごとに 1 つの値を持ちます。
+`basic::chart(series, rows)` は、棒、折れ線、面、円、レーダー、放射のグラフを描きます。`ChartSeries` は系列の名前を持ち、各 `ChartRow` は見出しと、系列ごとに 1 つの値を持ちます。
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -128,40 +123,32 @@ use kivact_ui_basic as basic;
 
 #[component]
 fn visitors() -> impl Element {
-    let config = basic::ChartConfig::new([
-        basic::ChartSeries::new("desktop", "Desktop"),
-        basic::ChartSeries::new("mobile", "Mobile"),
-    ]);
+    let series = vec![
+        basic::ChartSeries::new("Desktop"),
+        basic::ChartSeries::new("Mobile"),
+    ];
     let data = vec![
         basic::ChartRow::new("Jan", [186.0, 80.0]),
         basic::ChartRow::new("Feb", [305.0, 200.0]),
         basic::ChartRow::new("Mar", [237.0, 120.0]),
     ];
     kivact::ui::card(
-        basic::chart(config, data)
+        basic::chart(series, data)
             .kind(basic::ChartKind::Line)
-            .height(220.0),
+            .legend(basic::ChartLegend::Bottom)
+            .style(style().width(pct(100)).height(220)),
     )
-    .header(
-        column((
-            text("Bar chart").style(style().font_size(14).line_height(20.0 / 14.0).font_weight(500)),
-            text("January - March").style(
-                style()
-                    .line_height(1.625)
-                    .color(basic::MUTED_FOREGROUND),
-            ),
-        ))
-        .style(style().gap(4).flex_grow(1).min_width(0)),
-    )
+    .header(basic::card_header("Visitors").description("January - March"))
     .style(style().width(560))
 }
 ```
 
-- `.kind(..)` は `Bar`（既定）、`StackedBar`、`Line`、`Area`、`Pie`、`Donut`、`Radar`、`Radial` のどれかです。円、ドーナツ、放射のグラフでは、各系列は全行の値の合計で大きさが決まる扇形や輪になります。レーダーのグラフは、行ごとに 1 本の軸を持ちます。
-- 系列は、テーマの 5 つのグラフの色を順に使うので、テーマを切り替えると色も変わります。1 つを固定するには `ChartSeries::new(..).color(rgb(0x2563eb))` を指定します。
-- `.orientation(kivact::view::Orientation::Horizontal)` は棒を横に並べます。`.value_format(|v| format!("{v:.0}k"))` は、軸と吹き出しで値の読み方を変えます。既定では、値はアプリのロケールに従い、桁区切りと最大 3 桁の小数で表示されます（en-US なら `1,234.5`、de-DE なら `1.234,5`）。`.legend(false)`、`.grid(false)`、`.axis(false)`、`.tooltip(false)` は部品を消し、`.height(..)` は高さを決めます。
+- `.kind(..)` は `Bar`（既定）、`Line`、`Area`、`Pie`、`Radar`、`Radial` のどれかです。円と放射のグラフでは、各系列は全行の値の合計で大きさが決まる扇形や輪になります。`.inner_radius(..)` は円を輪にし、`.center(view)` はその中央に内容を置きます。たとえば `basic::chart_total(1125.0).label("Visitors")` を置けます。レーダーのグラフは、行ごとに 1 本の軸を持ちます。`.stacked(true)` は棒や面を積み上げます。
+- 系列は、テーマの 5 つのグラフの色を順に使うので、テーマを切り替えると色も変わります。1 つを固定するには `ChartSeries::new(..).color(rgb(0x2563eb))` を、テーマごとに色を変えるには自分の色の変数で `.color(Color::var(&MY_COLOR_VAR))` を指定します。`.icon("app-window")` を付けると、凡例と吹き出しで、色の印の代わりにそのアイコンが出ます。
+- `.orientation(kivact::view::Orientation::Horizontal)` は棒を横に並べます。`.curve(..)` は線と面の形を決め、`.dots(true)` は点を描きます。`.value_format(|v| format!("{v:.0}k"))` は、軸と吹き出しで値の読み方を変えます。既定では、値はアプリのロケールに従い、桁区切りと最大 3 桁の小数で表示されます（en-US なら `1,234.5`、de-DE なら `1.234,5`）。
+- 目盛り線、項目のラベル、吹き出しは最初から出ています。`.grid(false)`、`.category_axis(false)`、`.tooltip(false)` で消せます。`.value_axis(true)` と `.legend(basic::ChartLegend::Bottom)`（または `Top`）は残りの部品を足します。グラフの下のラベルは、重なりそうなものを最後のラベルから順に間引きます。`.label_gap(32)` で間隔を広げられます。系列に `.fade_to(0.1)` を付けると、面が軸に向かって薄くなります。グラフの幅は指定したとおりになり、`.style(..)` で高さを決めない限り、形は 16:9 です。
 - 行のシグナル（`signal(Vec<ChartRow>)`）を `data` に渡すと、グラフがその場で更新されます。
-- ホバーすると、値を示す吹き出しが出ます。グラフにはアクセシブルな要約もあり、その文言は `basic.chart.*` のメッセージから来ます。
+- ホバーすると、値を示す吹き出しが出ます。グラフにフォーカスがあるときは、矢印キーでも出せます。`.indicator(..)` は印を選び、`.tooltip_title_format(|label| ..)` は 1 行目の文を作り、`.tooltip_row(|series, value| view.into_view())` は系列の行を自分で組み立てます。グラフにはアクセシブルな要約もあり、その文言は `basic.chart.*` のメッセージから来ます。
 
 ## バッジで状態を、アバターで人を示す
 
@@ -180,28 +167,29 @@ fn people() -> impl Element {
             kivact::ui::badge("Failed").variant(basic::BadgeVariant::Destructive),
             kivact::ui::badge("Verified")
                 .variant(basic::BadgeVariant::Outline)
-                .icon(icon("badge-check").style(style().size(12, 12))),
+                .icon(icon("badge-check")),
         ))
         .style(style().gap(8).align_items(Align::Center)),
         kivact::ui::avatar_group((
-            kivact::ui::avatar("AL").fallback_content(|| text("AL")),
-            kivact::ui::avatar("GH").fallback_content(|| text("GH")),
-            kivact::ui::avatar("AT")
-                .fallback_content(|| text("AT"))
-                .size(kivact::ui::ControlSize::Large),
-        )).max(3usize).total(6usize),
+            kivact::ui::avatar("AL").initials("AL"),
+            kivact::ui::avatar("GH").initials("GH"),
+            kivact::ui::avatar("AT").initials("AT"),
+        ))
+        .size(ControlSize::Large)
+        .max(3usize)
+        .total(6usize),
     ))
     .style(style().gap(12))
 }
 ```
 
-- バッジの variant は `Default`、`Secondary`、`Destructive`、`Outline`、`Ghost`、`Link` です。`.on_press(..)` を渡すと、バッジはボタンになります。
-- `kivact::ui::avatar(name).src(Some(asset))` は、リアクティブな画像を読みます。代わりの文字を正確に指定するには `.fallback_content(|| text("CN"))` を使います。指定がなければ、部品が名前からイニシャルを作ります。サイズは `ControlSize::Small`、`Medium`、`Large` です。`.status(Some(Tone::Success))` は意味を表す角の点を描き、`.status_content(view)` は独自の角のビューを受け取ります。`.name_tooltip(true)` は、名前を吹き出しで表示します。Basic のテーマは、頼まれない限りこれを出しません。
-- `kivact::ui::avatar_group(children)` は、アバターを重ねて並べます。`.max(limit)` は表示する子の数を制限し、`.total(count)` は、まだ読み込まれていない参加者を含めます。はみ出しの円は、実際の残りの数を示します。
+- バッジの variant は `Default`、`Secondary`、`Destructive`、`Outline`、`Ghost`、`Link` です。`.icon(..)` はラベルの前、`.end(..)` は後ろに、バッジのアイコンの大きさで置かれます。`.on_press(..)` を渡すと、バッジはボタンになります。
+- `kivact::ui::avatar(name).src(Some(asset))` は、リアクティブな画像を読みます。画像がなければ、名前から作ったイニシャルを出します。`.initials("CN")` で別の文字にできます。サイズは `ControlSize::Small`、`Medium`、`Large` です。`.status(Some(Tone::Success))` は意味を表す角の点を描き、`.status_icon(icon(..))` はその中にアイコンを置き、`.status_content(view)` は独自の角のビューを受け取ります。`.name_tooltip(true)` は、名前を吹き出しで表示します。Basic のテーマは、頼まれない限りこれを出しません。
+- `kivact::ui::avatar_group(children)` は、アバターを重ねて並べます。`.size(..)` は全員の大きさです。`.max(limit)` は表示する子の数を制限し、`.total(count)` は、まだ読み込まれていない参加者を含めます。はみ出しの円は、実際の残りの数を示します。
 
 ## コピーのボタン付きのコードを出す
 
-`kivact::ui::code_block(source)` が、選択、スクロール、クリップボードのフィードバックを持ちます。Rust のトークンは `kivact::ui::rust_tokens(source)` で一度だけ作り、`basic::rust_lines` と組み合わせて `kivact::ui::highlighter(tokens, ..)` に渡します。ただのコードなら、ハイライターは要りません。`.on_copy(..)` は、中核がクリップボードに書いたあとのコピーを観察します。
+`kivact::ui::code_block(source)` が、選択、スクロール、クリップボードのフィードバックを持ちます。色は `.highlight(..)` で付けます。Rust には `syntax_highlighter(rust_tokens)` をそのまま使えます。ただのコードなら、ハイライターは要りません。`.on_copy(..)` は、中核がクリップボードに書いたあとのコピーを観察します。
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -210,25 +198,22 @@ use kivact_ui_basic as basic;
 #[component]
 fn snippet() -> impl Element {
     let source = "fn main() {\n    println!(\"Hello, Kivact!\");\n}";
-    let tokens = kivact::ui::rust_tokens(source);
-    kivact::ui::code_block(source.to_string())
-        .highlight(kivact::ui::highlighter(tokens, |tokens, text, index: &usize| {
-            basic::rust_lines(tokens, text, index)
-        }))
+    kivact::ui::code_block(source)
+        .highlight(kivact::ui::syntax_highlighter(kivact::ui::rust_tokens))
         .title("main.rs")
         .line_numbers(true)
         .style(style().width(pct(100)))
 }
 ```
 
-- `.max_height(..)` は長いブロックをスクロールさせます。`.variant(basic::CodeBlockSize::Sm)` は小さいサイズ、`.footer(..)` はブロックの下に 1 行を足します。
-- ほかの言語では、`basic::CodeLine` と `basic::CodeSpan` で行を手で組みます。span の `kind` は `kivact::ui::SyntaxKind` か、普通の文字なら `None` です。色はテーマの構文の変数（`kivact::ui::theme::syntax`）です。
+- `.max_height(..)` は長いブロックをスクロールさせます。`.highlight_lines(vec![2])`、`.added_lines(..)`、`.removed_lines(..)` は行に印を付けます。`.variant(basic::CodeBlockSize::Sm)` は小さいサイズ、`.footer(..)` はブロックの下に 1 行を足します。
+- ほかの言語では、独自の関数を `syntax_highlighter` に渡します。関数は、トークンのバイト範囲と `kivact::ui::SyntaxKind` を返します。色はテーマの構文の変数（`kivact::ui::theme::syntax`）です。
 - コードのフォントは `Geist Mono` です。[テーマと変数](theme-and-tokens.md#フォントを選ぶ)の説明に従って登録してください。登録しないときは、システムの等幅フォントが使われます。
 - コピーに成功すると、ボタンは少しのあいだ「Copied」と表示します。その語は `code_block.*` のメッセージから来ます。
 
 ## 会話を出す
 
-項目ごとに `kivact::ui::chat_message(author)` を 1 つずつ使い、必要に応じて `.content(..)`、`.avatar(..)`、`.footer(..)`、`.align(ChatAlign::End)` を付けます。`basic::ChatBubbleVariant` は Basic の色の扱いを選びます。単独の吹き出しは `.variant(basic::ChatLayout::Bubble)` と空の著者を使い、普通の行は既定の Message のレイアウトを使います。リアクションは標準の `.reactions(..)` と `.reactions_side(..)` のスロットを使います。
+項目ごとに `kivact::ui::chat_message(content)` を 1 つずつ使い、必要に応じて `.author(..)`、`.avatar(..)`、`.footer(..)` を付けます。`.sender(ChatSender::User)` は、メッセージを末尾の側に置きます。内容は普通 `chat_bubble(..)` で、その色は `basic::ChatBubbleVariant` で選びます。吹き出しだけでも使えます。`.reactions(..)` と `.reactions_side(..)` は、吹き出しの縁に小さな行を重ねます。同じ人の続くメッセージは `basic::message_group(..)` に、1 つのメッセージの複数の吹き出しは `basic::bubble_group(..)` に入れると、近くに並びます。
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -237,31 +222,142 @@ use kivact_ui_basic as basic;
 #[component]
 fn conversation() -> impl Element {
     kivact::ui::chat_thread(column((
-        kivact::ui::chat_message("Ada")
-            .content("Lunch at noon?")
-            .variant(basic::ChatBubbleVariant::Secondary),
-        kivact::ui::chat_message("You")
-            .content("Sounds good.")
-            .align(kivact::ui::ChatAlign::End),
+        kivact::ui::chat_message(
+            kivact::ui::chat_bubble("Lunch at noon?")
+                .variant(basic::ChatBubbleVariant::Secondary),
+        )
+        .author("Ada"),
+        kivact::ui::chat_message(kivact::ui::chat_bubble("Sounds good."))
+            .sender(kivact::ui::ChatSender::User),
     )).style(style().gap(6)))
     .style(style().height(240).width(360))
 }
 ```
 
-`chat_thread` は、意味を持つログ、スクロール、最新へ移動する操作を提供します。高さに上限を与えてください。中核は、読者がスクロールして離れるまで新しい内容に追従し、読者が末尾に着くか移動の操作を使うと追従を再開します。
+`chat_thread` は、意味を持つログ、スクロール、最新へ移動する操作を提供します。高さに上限を与えてください。中核は、読者がスクロールして離れるまで新しい内容に追従し、読者が末尾に着くか移動の操作を使うと追従を再開します。ボタンの見た目は `.button_variant(..)` と `.button_size(..)` で変えます。
+
+アプリから会話を動かすには、`use_chat_thread` でハンドルを作り、`.api(thread)` で渡します。`chat_thread_item(id, content)` に入れたメッセージへは移動できます（項目は `column` で包まず、`chat_thread` に直接か `for_each` で渡します）。`.scroll_anchor(true)` を付けると、新しいメッセージが表示の先頭に来て、応答はその下に伸びます。
+
+```rust,no_run
+use kivact::interaction::use_chat_thread;
+use kivact::prelude::*;
+use kivact::ui::{ChatSender, chat_bubble, chat_message, chat_thread, chat_thread_item};
+
+#[component]
+fn questions() -> impl Element {
+    let thread = use_chat_thread();
+    let sent = signal(vec!["What is a signal?".to_owned()]);
+    let messages = for_index(sent, |index, question| {
+        chat_thread_item(
+            format!("question-{index}"),
+            chat_message(chat_bubble(text(question))).sender(ChatSender::User),
+        )
+        .scroll_anchor(true)
+    });
+    column((
+        button("First question").on_press(move || {
+            thread.scroll_to_item("question-0");
+        }),
+        chat_thread(messages)
+            .api(thread)
+            .start_button(true)
+            .style(style().height(240)),
+    ))
+}
+```
+
+`thread.can_scroll_to_start()`、`thread.can_scroll_to_end()`、`thread.visible_items()` で読者の位置が分かります。会話の中の部品は、`kivact::ui::use_chat_thread_context()` でハンドルを受け取ります。
+
+## スライドを出す
+
+`kivact::ui::carousel(index, slides)` は、並んだスライドを一部ずつ表示します。`index` は現在のスライドの signal です。
+
+```rust,no_run
+use kivact::prelude::*;
+use kivact::ui::{CarouselAlign, card, carousel};
+use std::time::Duration;
+
+#[component]
+fn highlights() -> impl Element {
+    let index = signal(0usize);
+    let slides = vec![card(text("Fast")), card(text("Small")), card(text("Native"))];
+    carousel(index, slides)
+        .items_per_view(1.5)
+        .align(CarouselAlign::Center)
+        .looping(true)
+        .autoplay(Duration::from_secs(5))
+        .style(style().width(320))
+}
+```
+
+`.align(..)` は、現在のスライドを表示の先頭、中央、末尾のどこに置くかを決めます。`.autoplay(..)` は、指定した間隔で次へ進みます。ポインターかフォーカスがカルーセルの中にあるあいだは止まり、システムが動きを減らす設定のときは動きません。`.button_variant(..)` と `.button_size(..)` は 2 つのボタンの見た目を変えます。
+
+ファイル、日付、進行中の作業には専用の部品があります。
+
+```rust,no_run
+use kivact::prelude::*;
+use kivact::ui::icon_button;
+use kivact_ui_basic as basic;
+
+#[component]
+fn sent_files() -> impl Element {
+    column((
+        basic::marker("Today").variant(basic::MarkerVariant::Separator),
+        basic::attachment_group((
+            basic::attachment("report.pdf")
+                .icon(icon("file-text"))
+                .description("PDF · 2.4 MB")
+                .actions(icon_button("x", "Remove report.pdf"))
+                .on_press(|| println!("open")),
+            basic::attachment("photos.zip")
+                .icon(icon("file"))
+                .description("Uploading · 64%")
+                .status(basic::AttachmentStatus::Uploading),
+        )),
+        basic::marker(basic::shimmer("Reading 2 files")),
+    ))
+    .style(style().gap(12).width(360))
+}
+```
+
+- `basic::attachment(title)` は 1 つのファイルです。`.status(..)` は `Idle`、`Uploading`、`Processing`、`Error`、`Done` のどれかです。`.actions(..)` のボタンは、ファイルを開く `.on_press(..)` とは別に押せます。`basic::attachment_group(..)` は、横にスクロールする 1 行にファイルを並べます。
+- `basic::marker(content)` はメッセージの間に置く注記で、`.variant(..)` で両側や下に線を引けます。`.on_press(..)` を付けるとボタンになります。
+- `basic::shimmer(text)` は、`.active(..)` が true のあいだ、1 行の文字の上に光の帯を走らせます。動きを減らす設定では、ふつうの文字のままです。
 
 ## 活動の詳細を出す
 
-活動の行には普通の行を使います。展開できる詳細には、`kivact::ui::disclosure(label, open).variant(basic::DisclosureVariant::Trace).content(..).attach(trigger)` を使います。呼出し側は `trigger` にアイコン、タイトル、所要時間を渡します。同じ `open` のバインディングで、シェブロンを回転させられます。中核が操作、キーボード入力、展開の意味を持ち、Trace の variant は控えめな詳細と縦の線を描きます。
+`basic::trace` は、プログラムが行ったことを並べます。`trace_line(title)` の各行には、`.icon(..)`、かかった時間などの `.description(..)`、`.status(..)` を付けられます。`.detail(|| ..)` のある行は、押すと開きます。アプリから開くには `.open(binding)` を渡します。
+
+```rust,no_run
+use kivact::prelude::*;
+use kivact_ui_basic as basic;
+
+#[component]
+fn activity() -> impl Element {
+    basic::trace((
+        basic::trace_line("Read the settings").description("0.2s"),
+        basic::trace_line("Ran the tests")
+            .status(basic::TraceStatus::Error)
+            .detail(|| text("2 of 14 tests failed.")),
+        basic::trace_line("Looking for the cause").status(basic::TraceStatus::Running),
+    ))
+}
+```
+
+## 文章を書く
+
+`basic::paragraph`、`lead`、`large`、`small`、`muted` はページの文字の書式です。`basic::blockquote` は引用、`basic::bullet_list(items)` は点の付いた一覧、`basic::inline_code(value)` はコードの中の名前を表します。同時に押すキーは、`kivact::ui::kbd_key(..)` を `basic::kbd_group(..)` で囲みます。`basic::scroll_area(content)` は、長い内容を細いバーでスクロールさせます。高さを指定してください。
+
+## 項目、カード、見出し、数値を出す
+
+`kivact::ui::item_list(children)` は、標準の `item_row(title)` の行をまとめます。`basic::ItemVariant`（`Default`、`Outline`、`Muted`）と `basic::ItemSize`（`Default`、`Sm`、`Xs`）は `.variant(..)` で渡します。行に渡すとその行に、リストに渡すとすべての行に効きます。`.media(..)`、`.actions(..)`、`.header(..)`、`.footer(..)` にはどんなビューも置けます。`basic::ItemMediaVariant::Image` を渡すと、画像がサイズに応じて 40、32、24 px の正方形を満たします。`.on_press(..)` は行全体を押せるようにし、リストの `.separated(true)` は行の間に罫線を引きます。
+
+標準のカードは `kivact::ui::card(content)` を使い、`.header(..)`、`.media(..)`、`.footer(..)` にビューを置きます。よくある見出しは `basic::card_header(title).description(..).action(..)` で作り、タイトルにはどんなビューも置け、`.description_first(true)` は説明をタイトルの上に置きます。カードの `.header_divider(true)` がその下に罫線を引きます。`.variant(basic::CardSize::Sm)` は余白を 16 px から 12 px にし、`.gap(..)` はほかの値にし、`.flush(true)` は内容をカードの端まで広げます。
+
+見出しには `kivact::ui::heading(text, level)` を使い、テーマは元の Basic の文字組みを保ちます。進捗は `.variant(..)` で `ProgressVariant::Bar`、`Ring`、`Gauge` に対応し、3 つとも Basic の primary と muted のパレットを使います。大きさを一定の比率にするには、画像か、それを囲む箱のスタイルに `.aspect_ratio(width / height)` を置きます。統計と説明のリストは、標準の `stat` と `description_list` の部品を使います。
 
 ## 関連
 
 - [フォームを作る](forms.md): 入力、ピッカー、検証。
 - [テーマと変数](theme-and-tokens.md): グラフとコードの色はテーマの変数に従います。
 - リファレンス: グラフ、表、コードブロックの型は `cargo doc -p kivact-ui-basic --open`、`data_table` は `cargo doc -p kivact-ui --open`。
-
-`kivact::ui::item_list(children)` は、標準の `item_row(title)` の行をまとめます。`.variant(..)` で `basic::ItemVariant` と `basic::ItemMediaVariant` を設定します。`basic::ItemSize::Sm` は、40 px ではなく 32 px の画像を保ちます。メディア、操作、見出し、末尾は普通のビューのスロットのままです。
-
-標準のカードは `kivact::ui::card(content)` を使い、`.header(..)`、`.media(..)`、`.footer(..)` に普通のビューを置きます。`basic::CardSize::Sm` は見た目の variant です。見出しの下に罫線を引くには `.variant(basic::CardHeaderBordered(true))` を使います。見出しのタイトル、説明、操作は、呼出し側が組み立てるテキストと行・列のビューです。
-
-見出しには `kivact::ui::heading(text, level)` を使い、テーマは元の Basic の文字組みを保ちます。進捗は `.variant(..)` で `ProgressVariant::Bar`、`Ring`、`Gauge` に対応し、3 つとも Basic の primary と muted のパレットを使います。大きさを一定の比率にするには、呼出し側が持つノードのスタイルに `.aspect_ratio(width / height)` を置きます。統計と説明のリストは、標準の `stat` と `description_list` の部品を使います。

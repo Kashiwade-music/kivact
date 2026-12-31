@@ -1,6 +1,8 @@
 //! Role: Passive node editor targets, gesture, semantic and edit session state.
 
-use crate::editors::node::model::{NodeControl, NodeControlValue, NodeData, NodeLink};
+use crate::editors::node::model::{
+    NodeControl, NodeControlValue, NodeData, NodeLink, NodeSelection,
+};
 use crate::editors::shared::targets::Scene;
 use kivact::UiError;
 use kivact::draw::RegionId;
@@ -271,7 +273,7 @@ pub(crate) enum DragSnapshot {
     None,
 }
 
-// xtask-allow(state): selected, selected_link and transform are the caller's bindings (public API): the editor clears selected_link when it selects nodes, and the caller may set both; active is the port of the link drag in progress
+// xtask-allow(state): independent: selection and transform are the caller's bindings; selected is selection seen as its node IDs, and every write to either goes through it or select_link, which also let go of active, the control the keys act on
 #[derive(Clone, Copy)]
 pub(crate) struct State {
     pub(crate) on_edit: Option<
@@ -282,12 +284,15 @@ pub(crate) struct State {
     pub(crate) can_connect: ConnectGuard,
     pub(crate) nodes: Value<Vec<NodeData>>,
     pub(crate) links: Value<Vec<NodeLink>>,
+    /// What is selected; written only through `selected` and `select_link`.
+    pub(crate) selection: Signal<NodeSelection>,
+    /// The selected nodes, which the list of nodes reads and writes.
     pub(crate) selected: Signal<Vec<u64>>,
-    pub(crate) selected_link: Signal<Option<NodeLink>>,
     pub(crate) choose: ListApi<u64>,
     pub(crate) transform: Signal<ZoomPan>,
     pub(crate) scene: Value<Result<Rc<Scene<Target>>, UiError>>,
     pub(crate) snap: Value<bool>,
+    /// The control (node, index) the keys act on, instead of the selection.
     pub(crate) active: kivact::state::Signal<Option<(u64, usize)>>,
     pub(crate) mode: NodeController,
     pub(crate) reference: NodeRef,

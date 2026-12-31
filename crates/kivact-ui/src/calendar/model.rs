@@ -11,6 +11,20 @@ pub enum CalendarCaption {
     Label,
     /// A month select and a year select.
     Dropdown,
+    /// A month select beside the year as a text.
+    DropdownMonths,
+    /// The month as a text beside a year select.
+    DropdownYears,
+}
+
+impl CalendarCaption {
+    pub(super) fn selects_month(self) -> bool {
+        matches!(self, Self::Dropdown | Self::DropdownMonths)
+    }
+
+    pub(super) fn selects_year(self) -> bool {
+        matches!(self, Self::Dropdown | Self::DropdownYears)
+    }
 }
 
 /// One colored event mark; the application's scheduling model owns its contents.

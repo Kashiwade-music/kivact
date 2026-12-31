@@ -61,7 +61,7 @@ pub use crate::editors::graph::model::{
 };
 pub use crate::editors::graph::view_state::GraphState;
 pub use crate::editors::node::model::{
-    NodeControl, NodeControlValue, NodeData, NodeLink, NodeRequest, NodeSocket,
+    NodeControl, NodeControlValue, NodeData, NodeLink, NodeRequest, NodeSelection, NodeSocket,
 };
 pub use crate::editors::node::view_state::NodeState;
 pub use crate::editors::shared::model::{Clip, EditorContext, EditorFocus, ItemTime, Lane};

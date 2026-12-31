@@ -6,31 +6,30 @@ use crate::recipe::recipe_table;
 use kivact_core::custom::PartState;
 use kivact_core::geometry::Edge;
 use kivact_core::style::{Position, Style, Theme, pct, style};
+use kivact_core::view::{OverlayAlign, Placement, SurfacePlacement};
 
-/// What a dialog is: a modal dialog, an alert dialog, a drawer from an edge
-/// or a popover.
+/// What a dialog is: where it stands, whether it is modal and how it closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogKind {
+    /// A modal dialog in the middle of the window.
     Modal,
+    /// A modal question in the middle of the window: a press outside does not
+    /// close it.
     AlertModal,
+    /// A modal panel along an edge of the window.
+    Sheet(Edge),
+    /// A sheet that is swiped away toward its edge, may rest at snap points
+    /// and stacks on the drawer it was opened from.
     Drawer(Edge),
+    /// A panel at the control that opened it; the page stays in use.
     Popover,
-}
-
-/// Where a theme centers modal dialogs opened by an attached trigger.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DialogCenter {
-    /// Centered on the anchor's window.
-    #[default]
-    Anchor,
-    /// Centered on the screen's window.
-    Window,
 }
 
 pub(crate) fn dialog_surface(t: &Theme, _: &Look<DialogState>) -> Style {
     style()
         .width(480)
         .max_width(pct(100))
+        .max_height(pct(100))
         .background(kivact_core::style::color::SURFACE)
         .border(1, kivact_core::style::color::BORDER)
         .border_radius(t.get(&kivact_core::style::radius::MD_VAR))
@@ -63,8 +62,15 @@ pub(crate) fn dialog_media(_: &Theme, _: &Look<DialogState>) -> Style {
     style().flex_shrink(0)
 }
 
-pub(crate) fn dialog_body(t: &Theme, _: &Look<DialogState>) -> Style {
+pub(crate) fn dialog_body(t: &Theme, state: &Look<DialogState>) -> Style {
+    if state.flush {
+        return style();
+    }
     style().padding(t.get(&kivact_core::style::space::LG_VAR))
+}
+
+pub(crate) fn dialog_body_scroll(_: &Theme, _: &Look<DialogState>) -> Style {
+    style()
 }
 
 pub(crate) fn dialog_footer(t: &Theme, _: &Look<DialogState>) -> Style {
@@ -105,14 +111,40 @@ pub(crate) fn drawer_handle(_: &Theme, state: &Look<DialogState>) -> Style {
     }
 }
 
+/// The state of a dialog's surface and of every part of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DialogState {
     pub input: PartState,
     pub open: bool,
     pub kind: DialogKind,
+    /// The side of its trigger a popover was asked to open on.
+    pub side: Placement,
     /// The dialog has a [`media`](crate::Dialog::media) view in its header,
     /// which the header recipe lays out beside or above the title.
-    pub media: bool,
+    pub has_media: bool,
+    /// The content brings its own padding and reaches the surface's edges.
+    pub flush: bool,
+    /// The motion of a [`DialogKind::Drawer`]; at rest for the other kinds.
+    /// `swiping` and `progress` change with every move of the pointer, so only
+    /// the surface, the scrim and the drag handle get them; the other parts
+    /// see a panel at rest.
+    pub drawer: DrawerState,
+}
+
+/// What a drawer's recipes follow besides its open state. The panel's own
+/// movement is not theirs: the dialog places it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrawerState {
+    /// A contact drags the panel, which follows it without a transition.
+    pub swiping: bool,
+    /// How much of the panel the swipe has pulled away, from 0 to 1.
+    pub progress: f64,
+    /// How many drawers are open in front of it, less the swipe of the first.
+    pub nested: f64,
+    /// It rests at snap points, so its panel is as long as the window.
+    pub snaps: bool,
+    /// It shows its drag handle.
+    pub handle: bool,
 }
 
 recipe_table! {
@@ -125,6 +157,9 @@ recipe_table! {
         /// The box around the header's [`media`](crate::Dialog::media) view.
         media(media_recipe): DialogState = dialog_media,
         body(body_recipe): DialogState = dialog_body,
+        /// The area the body scrolls in when the dialog does not fit the
+        /// window; a popover has none.
+        body_scroll(body_scroll_recipe): DialogState = dialog_body_scroll,
         footer(footer_recipe): DialogState = dialog_footer,
         scrim(scrim_recipe): DialogState = dialog_scrim,
         /// The header's close button, holding the theme's `x` icon.
@@ -132,7 +167,9 @@ recipe_table! {
         drag_handle(drag_handle_recipe): DialogState = drawer_handle,
     }
     settings {
-        /// Where a dialog centers itself: on its anchor's window or the screen's.
-        center(center_value): DialogCenter = DialogCenter::Anchor,
+        /// Where a popover opens at its trigger, as far as the caller's
+        /// `placement` leaves it open.
+        placement(placement_value): SurfacePlacement =
+            Placement::Below.align(OverlayAlign::Center).offset(4.0),
     }
 }

@@ -1,42 +1,49 @@
-//! Catalog page of Textarea: basic, label, disabled and with a button.
+//! Catalog page of Textarea: alone, invalid, in a field and disabled.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("textarea", "Textarea", "Components", include_str!("textarea.rs"))
         .description("A field for several lines of text. It is the standard kivact::ui::text_area in the Lyra look.")
-        .usage("use kivact::prelude::*;\nuse kivact_ui_basic as basic;")
+        .usage("use kivact::prelude::*;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
             "basic",
             "Basic",
-            "Pass a label, a signal and a placeholder. Enter starts a new line, and the height grows from 64 px with the number of lines.",
+            "Pass a signal, a label and a placeholder. Enter starts a new line, and the height grows from 64 px with the text.",
             basic,
         ))
         .example(Example::new(
+            "invalid",
+            "Invalid",
+            "invalid draws the border and the ring in the destructive color.",
+            invalid,
+        ))
+        .example(Example::new(
             "label",
-            "With label",
-            "Pass the input to the target of basic::label so that moving from the label moves focus to the input.",
+            "With Label",
+            "In a field the label of the field names the text area.",
             with_label,
+        ))
+        .example(Example::new(
+            "description",
+            "With Description",
+            "hint on the field adds a description.",
+            with_description,
         ))
         .example(Example::new(
             "disabled",
             "Disabled",
-            "A disabled input is drawn faint and cannot be edited.",
+            "A disabled text area is drawn faint and cannot be edited.",
             disabled,
         ))
         .example(Example::new(
             "with-button",
-            "With button",
-            "An example with a send button below the input. The character count comes from the signal.",
+            "With Button",
+            "The character count follows the signal.",
             with_button,
-        ))
-        .example(Example::new(
-            "field",
-            "In a field",
-            "Give it a label and a description with basic::field.",
-            in_field,
         ))
 }
 
@@ -45,33 +52,45 @@ fn basic() -> impl IntoView {
     text_area(signal(String::new()))
         .label("Message")
         .placeholder("Type your message here.")
-        .style(style().width(360))
+}
+// end example
+
+// example: invalid
+fn invalid() -> impl IntoView {
+    text_area(signal(String::new()))
+        .label("Message")
+        .placeholder("Type your message here.")
+        .invalid(true)
 }
 // end example
 
 // example: label
 fn with_label() -> impl IntoView {
-    let field = node_ref();
-    column((
-        basic::label("Your message").target(field),
-        text_area(signal(String::new()))
-            .label("Your message")
-            .placeholder("Type your message here.")
-            .with_node(|node| node.node_ref(field))
-            .style(style().width(360)),
-        basic::muted("Your message will be copied to the support team."),
-    ))
-    .style(style().gap(8))
+    field(
+        "Message",
+        text_area(signal(String::new())).placeholder("Type your message here."),
+    )
+}
+// end example
+
+// example: description
+fn with_description() -> impl IntoView {
+    field(
+        "Message",
+        text_area(signal(String::new())).placeholder("Type your message here."),
+    )
+    .hint("Type your message and press enter to send.")
 }
 // end example
 
 // example: disabled
 fn disabled() -> impl IntoView {
-    text_area(signal(String::new()))
-        .label("Message")
-        .placeholder("Type your message here.")
-        .disabled(true)
-        .style(style().width(360))
+    field(
+        "Message",
+        text_area(signal(String::new()))
+            .placeholder("Type your message here.")
+            .disabled(true),
+    )
 }
 // end example
 
@@ -81,25 +100,10 @@ fn with_button() -> impl IntoView {
     column((
         text_area(message)
             .label("Your message")
-            .placeholder("Type your message here.")
-            .style(style().width(360)),
+            .placeholder("Type your message here."),
         basic::muted(move || format!("{} characters", message.with(|text| text.chars().count()))),
         button("Send message"),
     ))
     .style(style().gap(8))
-}
-// end example
-
-// example: field
-fn in_field() -> impl IntoView {
-    let bio = signal(String::new());
-    kivact::ui::field(
-        "Bio",
-        text_area(bio)
-            .label("Bio")
-            .placeholder("Tell us about yourself"),
-    )
-    .hint("You can mention people with @.")
-    .style(style().width(320))
 }
 // end example

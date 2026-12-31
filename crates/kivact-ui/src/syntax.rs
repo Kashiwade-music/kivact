@@ -25,7 +25,9 @@ pub enum SyntaxKind {
     Lifetime,
 }
 
-/// A tokenizer of one source line: byte ranges of `line` and their kinds.
+/// A tokenizer: the byte ranges of the text it gets, in order, and their kinds.
+/// Give one that reads a whole source to
+/// [`syntax_highlighter`](crate::syntax_highlighter).
 pub type Tokenizer = fn(&str) -> Vec<(Range<usize>, SyntaxKind)>;
 
 impl SyntaxKind {
@@ -51,7 +53,7 @@ impl SyntaxKind {
     }
 }
 
-/// The colored ranges of `line` for `code_block(..).highlight(..)`:
+/// The colored ranges of `line` for a [`highlighter`](crate::highlighter()):
 /// tokens in order, each inside the line and after the previous one;
 /// a token that overlaps the previous one or leaves the line is dropped.
 pub fn syntax_ranges(line: &str, tokens: &[(Range<usize>, SyntaxKind)]) -> Vec<StyledRange> {

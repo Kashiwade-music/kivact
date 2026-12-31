@@ -178,9 +178,17 @@ impl Facts {
                 .and_then(|semantics| semantics.expanded)
         })
     }
-    pub(super) fn hidden(&self, id: NodeId) -> Option<bool> {
+    /// Whether the node hides itself and its subtree: `hidden(true)` or
+    /// `visibility(Visibility::Hidden)`.
+    pub(super) fn hides(&self, id: NodeId) -> bool {
         self.with_node(id, |node| {
-            node.and_then(|node| node.input.flags.get(InputFlag::Hidden))
+            node.is_some_and(|node| {
+                node.input.flags.get(InputFlag::Hidden) == Some(true)
+                    || node
+                        .layout
+                        .as_ref()
+                        .is_some_and(|layout| layout.visibility == kivact_types::Visibility::Hidden)
+            })
         })
     }
     pub(super) fn disabled(&self, id: NodeId) -> Option<bool> {

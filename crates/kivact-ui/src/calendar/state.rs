@@ -6,6 +6,13 @@ use kivact_core::i18n::{CalendarDate, CalendarMonth};
 use kivact_core::state::{Signal, Value};
 use kivact_interaction::{CalendarGridApi, MonthSwipeApi};
 
+/// The first and the last month a calendar can page to.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct MonthBounds {
+    pub(super) first: Option<CalendarMonth>,
+    pub(super) last: Option<CalendarMonth>,
+}
+
 /// Everything the month panels and their day cells share.
 pub(super) struct Shared {
     pub(super) swipe: MonthSwipeApi,
@@ -19,7 +26,11 @@ pub(super) struct Shared {
     pub(super) caption: CalendarCaption,
     pub(super) outside: Value<bool>,
     pub(super) today: Value<CalendarDate>,
-    pub(super) variable_rows: Value<bool>,
+    pub(super) fixed_weeks: Value<bool>,
+    pub(super) week_numbers: Value<bool>,
+    pub(super) day_note: Option<std::rc::Rc<dyn Fn(CalendarDate) -> Option<String>>>,
+    pub(super) day_style: Option<std::rc::Rc<dyn Fn(CalendarDate) -> kivact_core::style::Style>>,
+    pub(super) bounds: Value<MonthBounds>,
     pub(super) events: Value<Vec<CalendarEvent>>,
     pub(super) weekend:
         std::rc::Rc<dyn Fn(kivact_core::i18n::Weekday) -> Option<kivact_interaction::Tone>>,

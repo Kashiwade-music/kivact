@@ -50,7 +50,7 @@ fn workspace() -> impl Element {
 
 Use `ItemDensity`, `ItemAlign`, `ItemLayout`, `ItemHighlighted`, `ListDividers` and `ListEdge` as `.variant(..)` values. All four edge choices remain available. List markers are standard `ItemListMarker::{None,Disc,Circle,Decimal}`; `.start(..)` sets decimal numbering. Standalone rows can override `.role(..)` when they are a button or a descriptive group.
 
-For keyed reactive content, enumerate the dataset once, key by the item, and read each row's index from that same value. Fixed direct children receive their positions automatically; reactive rows use `.position(index, count)`. Existing keyed rows retain their identity and native `pos_in_set`/`set_size` semantics:
+For keyed reactive content, enumerate the dataset once, key by the item, and read each row's index from that same value. Fixed direct children receive their positions automatically; reactive rows use `.position(ItemPosition { index, count })`. Existing keyed rows retain their identity and native `pos_in_set`/`set_size` semantics:
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -60,10 +60,10 @@ fn projects() -> impl Element {
     let items=signal(vec!["Design".to_string(),"Documentation".to_string()]);
     let rows=memo(move || items.get().into_iter().enumerate().collect::<Vec<_>>());
     let count=memo(move || rows.with(Vec::len));
-    kivact::ui::item_list((for_each(rows,|(_,item)|item.clone(),move |row| {
+    kivact::ui::item_list(for_each(rows,|(_,item)|item.clone(),move |row| {
         kivact::ui::item_row(move || row.get().1)
-            .position(move || row.get().0,count)
-    }),))
+            .position(move || kivact::ui::ItemPosition { index: row.get().0, count: count.get() })
+    }))
     .marker(kivact::ui::ItemListMarker::Decimal)
 }
 ```
@@ -73,7 +73,7 @@ Use a standard data table when comparing multiple records by column or when user
 
 Keyboard shortcuts use standard `kbd("mod+shift+p")` or typed `kbd_combo(keys).modifiers(modifiers)`. Soft styles each cap through `kbd_key` and the row through `kbd`; no kit-specific parser is required. `mod` follows the platform command key. Key glyphs, arrow aliases, Escape, Return, and a literal `plus` cap retain localized full spoken names; customize `kbd.key.*` and `kbd.separator` in the application message catalog.
 
-Use standard `badge(label)` with `.tone(Tone::Info/Success/Warning/Danger)` for status colors. Categorical colors remain `.variant(soft::BadgeVariant::Blue)` and the other Neutral hue variants. `.icon(view)` and `.trailing_icon(view)` accept custom visuals; size an icon to 12 px for the original cap geometry. A badge can use `.on_press(...)` when it is an action.
+Use standard `badge(label)` with `.tone(Tone::Info/Success/Warning/Danger)` for status colors. Categorical colors remain `.variant(soft::BadgeVariant::Blue)` and the other Neutral hue variants. `.icon(view)` and `.end(view)` accept custom visuals; size an icon to 12 px for the original cap geometry. A badge can use `.on_press(...)` when it is an action.
 
 Headings use `kivact::ui::heading(value, level)`. Apply `HeadingDisplay::D1`, `D2` or `D3` with `.variant(..)` to keep the semantic level while changing display typography. Generic node styles supply color, weight, line clamping, wrapping, alignment, capsize and strikethrough. A truncation tooltip composes `ui::tooltip(value, heading.node_ref(anchor)).enabled(anchor.text_truncated())`; the caller owns its anchor. Progress keeps its Bar motion and tone options and also accepts `ProgressVariant::Ring` and `Gauge`.
 
@@ -97,18 +97,20 @@ fn expandable_details() -> impl Element {
     column((
         ui::heading("Project details", 3),
         ui::description_list(pairs).variant(layout),
-        ui::disclosure(move || if expanded.get() { "Show less" } else { "Show more" }, expanded),
+        ui::button(move || if expanded.get() { "Show less" } else { "Show more" })
+            .variant(ui::ButtonVariant::Ghost)
+            .on_press(move || expanded.update(|open| *open = !*open)),
     ))
 }
 ```
 
 ## Chat and source blocks
 
-Use `kivact::ui::{chat_thread, chat_message, chat_composer, typing_indicator, code_block}` with the Soft theme. `chat_thread(for_each(items, key, render))` replaces the message list and layout; its `empty`, `loading_top`, `streaming`, `gap`, `align`, `composer`, `viewport_ref`, `history_revision`, and `scroll_button` inputs retain those controls. Pass the actual dataset revision to `history_revision` when prepending history.
+Use `kivact::ui::{chat_thread, chat_message, chat_bubble, chat_composer, typing_indicator, code_block}` with the Soft theme. `chat_thread(for_each(items, key, render))` replaces the message list and layout; its `empty`, `loading_top`, `streaming`, `gap`, `align`, `composer`, `viewport_ref`, `history_revision`, and `scroll_button` inputs retain those controls. Pass the actual dataset revision to `history_revision` when prepending history.
 
-Set the message author with `chat_message(author)`, its participant with `sender`, and its body with `content`. The `avatar`, `metadata`, `time`, `status`, `footer`, `icon`, `group`, and `bubble_width` inputs replace the former bubble, metadata, and system wrappers. Use `ChatSender::System` for system messages. Compose a collapsible composer drawer with standard `disclosure` inside the `drawer` slot; standalone editor and send actions use `text_area` and `button`.
+Put one or more `chat_bubble(..)` in `chat_message(content)`, name its author with `author`, and set its participant with `sender`. The `avatar`, `header`, `time`, `status` and `footer` inputs fill the rest of the message; `group` belongs to the bubble. Use `ChatSender::System` for system messages. Compose a collapsible composer drawer with standard `disclosure` inside the `drawer` slot; standalone editor and send actions use `text_area` and `button`.
 
-Soft `ChatDensity`, `ChatBubbleVariant`, `SystemMessageVariant`, and `ComposerElevation` are standard `.variant(...)` values. Source `CodeBlockSize`, `CodeBlockWidth`, and `CodeBlockContainer` also use `.variant(...)`. All behavioral source options remain on `ui::code_block`, including copy feedback, line numbers, highlighted lines, diff, wrapping, height, controlled expansion, collapse threshold, and end content.
+Soft `ChatDensity`, `SystemMessageVariant`, and `ComposerElevation` are standard `.variant(...)` values. Source `CodeBlockSize`, `CodeBlockWidth`, and `CodeBlockContainer` also use `.variant(...)`. All behavioral source options remain on `ui::code_block`, including copy feedback, line numbers, highlighted, added and removed lines, wrapping, height, controlled expansion, collapse threshold, and header actions. The standard `BubbleVariant::Plain` draws a bubble without its fill.
 
 Language tokenizers remain in Soft. Pass a built-in `CodeLanguageInput::Named` or a custom `CodeLanguage` to `code_highlight` in the standard `highlight` line callback. The token colors come from the theme's syntax variables, so `code_highlight` takes no color argument. Streaming text, tool calls, tokens, and application-owned dictation remain Soft domains.
 
@@ -127,17 +129,17 @@ use kivact_ui_soft as soft;
 #[component]
 fn summary() -> impl Element {
     kivact::ui::table((
-        kivact::ui::table_header((kivact::ui::table_row((
+        kivact::ui::table_header(kivact::ui::table_row((
             kivact::ui::table_head(text("Project")),
             kivact::ui::table_head(text("Status")),
-        )),)),
-        kivact::ui::table_body((kivact::ui::table_row((
+        ))),
+        kivact::ui::table_body(kivact::ui::table_row((
             kivact::ui::table_cell(text("Design"))
                 .variant(soft::ItemDensity::Compact)
                 .variant(soft::TableCellAlign(kivact::style::Align::Center))
                 .variant(soft::TableCellDivider(true)),
             kivact::ui::table_cell(soft::table_row_status("Passed", soft::RowStatusTone::Success)),
-        )).variant(soft::TableRowDividers(true)).variant(soft::TableRowHover(true)).variant(soft::TableRowStriped(false)),)),
+        )).variant(soft::TableRowDividers(true)).variant(soft::TableRowHover(true)).variant(soft::TableRowStriped(false))),
     ))
 }
 ```

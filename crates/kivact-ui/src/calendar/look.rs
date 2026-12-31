@@ -4,9 +4,13 @@ use crate::recipe::recipe_table;
 use crate::theme::Look;
 use kivact_core::custom::PartState;
 use kivact_core::i18n::CalendarDate;
-use kivact_core::style::{Align, Color, FlexDirection, Justify, Position, Style, Theme, style};
+use kivact_core::style::{
+    Align, Color, FlexDirection, Justify, Position, Style, TextAlign, Theme, style,
+};
 use kivact_core::style::{Length, ThemeVar};
-use kivact_interaction::{CalendarDayState, CalendarSpan};
+use kivact_core::view::Variant;
+use kivact_interaction::CalendarSpan;
+use kivact_macros::Prop;
 
 /// The side of a calendar's day cell, in logical px.
 pub static CELL_SIZE_VAR: ThemeVar<f64> = ThemeVar::new("calendar.cell_size", 32.0);
@@ -41,7 +45,6 @@ pub(crate) fn day(t: &Theme, s: &Look<CalendarDayVisual>) -> Style {
         .left(0)
         .top(0)
         .size(size, size)
-        .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
         .justify_content(Justify::Center)
         .border_radius(t.get(&kivact_core::style::radius::SM_VAR))
@@ -71,14 +74,39 @@ pub(crate) fn day(t: &Theme, s: &Look<CalendarDayVisual>) -> Style {
     }
 }
 
-pub(crate) fn range(t: &Theme, s: &Look<CalendarDayState>) -> Style {
-    let size = t.get(&CELL_SIZE_VAR);
+/// The text under a day's number.
+pub(crate) fn note(t: &Theme, _: &Look<CalendarDayVisual>) -> Style {
+    style()
+        .font_size(t.get(&kivact_core::style::font::SIZE_SMALL_VAR))
+        .opacity(0.7)
+}
+
+/// A weekday's name over its column.
+pub(crate) fn weekday(_: &Theme, _: &Look<PartState>) -> Style {
+    style()
+        .height(20)
+        .font_size(12.8)
+        .text_align(TextAlign::Center)
+        .color(kivact_core::style::color::TEXT_MUTED)
+}
+
+/// The number of a week, in the column before its days.
+pub(crate) fn week_number(_: &Theme, _: &Look<PartState>) -> Style {
+    style()
+        .align_items(Align::Center)
+        .justify_content(Justify::Center)
+        .font_size(12.8)
+        .color(kivact_core::style::color::TEXT_MUTED)
+}
+
+pub(crate) fn range(_: &Theme, s: &Look<CalendarDayVisual>) -> Style {
+    let size = s.cell_size;
     let base = style()
         .position(Position::Absolute)
         .top(0)
         .height(size)
         .background(kivact_core::style::color::SURFACE_ALT);
-    match s.span {
+    match s.day.span {
         CalendarSpan::Start => base.left(size / 2.0).width(size / 2.0),
         CalendarSpan::Middle => base.left(0).width(size),
         CalendarSpan::End => base.left(0).width(size / 2.0),
@@ -110,6 +138,13 @@ pub struct CalendarDayVisual {
     pub mark: Option<kivact_interaction::Tone>,
 }
 
+/// The variant of the month and year selects in a calendar's caption, which the
+/// [`SelectTheme`](crate::theme::SelectTheme) recipes read to draw them as
+/// titles instead of fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Prop)]
+pub struct CalendarCaptionSelect;
+impl Variant for CalendarCaptionSelect {}
+
 /// Passive drawing projection for one calendar event mark.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CalendarEventVisual {
@@ -125,7 +160,10 @@ recipe_table! {
         caption(caption_recipe): PartState = month,
         events(events_recipe): PartState = events,
         event(event_recipe): CalendarEventVisual = event,
+        weekday(weekday_recipe): PartState = weekday,
+        week_number(week_number_recipe): PartState = week_number,
         day(day_recipe): CalendarDayVisual = day,
-        range(range_recipe): kivact_interaction::CalendarDayState = range,
+        note(note_recipe): CalendarDayVisual = note,
+        range(range_recipe): CalendarDayVisual = range,
     }
 }

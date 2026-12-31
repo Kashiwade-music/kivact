@@ -2,7 +2,7 @@
 pub use super::touch_data::TouchSliderGesture;
 use super::touch_data::{Contact, Travel};
 use super::touch_machine::{Effect, Event, Machine, State};
-use super::track::{Grip, Pointer};
+use super::track::{Grip, Pointer, ThumbValues};
 use crate::DragVelocity;
 use crate::edit::EditSession;
 use kivact_core::custom::clock_now;
@@ -15,15 +15,15 @@ use std::time::Duration;
 #[derive(Clone, Copy)]
 pub(crate) struct Touch {
     pointer: Pointer,
-    session: EditSession<[f64; 2]>,
+    session: EditSession<ThumbValues>,
     machine: MachineHandle<Machine>,
 }
 impl Touch {
     pub(crate) fn new(
         config: TouchSliderGesture,
         pointer: Pointer,
-        session: EditSession<[f64; 2]>,
-        snapshot: Value<[f64; 2]>,
+        session: EditSession<ThumbValues>,
+        snapshot: Value<ThumbValues>,
     ) -> Self {
         let machine = machine(
             State::Idle,

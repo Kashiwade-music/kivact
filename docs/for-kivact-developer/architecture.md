@@ -122,6 +122,7 @@ Creative jobs の run/stop は独立した一つの入力であり、progress/am
 | DevTools が target に掛けた状態（highlight、overlay、forced states、style override、emulation、時間の倍率、記録） | target に一つ。core の DevTools の session が持ち、全 client が共有する。表示用の写しを正本にしない |
 | node pointer capture | engine。region/Part capture は core PartCapture、engine は node の経路を保持 |
 | pointer の press、capture、現在の over | engine の pointer ごとの Track。press と capture は別の事実で四つの組合せを許す |
+| pointer event の受け手 | engine が選ぶ最も近い listener の一つ。その node が処理しなかった Down/Move/Up/Cancel だけを、`on_unhandled_pointer` を持つ外側の node へ内側から順に渡す。外側が capture したら受け手へ Cancel を送る（drawer の面の swipe） |
 | region hover | engine の node/region を組にした target。primary hover chain と secondary pointer の over を混同しない |
 | modifiers / mouse | shell の ModifierState / Mouse。engine に同じ入力状態を複写しない |
 | activation の配送 | 一回の routed envelope。入力時の route と dispatch 時の modal admission を分ける |
@@ -136,7 +137,7 @@ Creative jobs の run/stop は独立した一つの入力であり、progress/am
 | a11y の前回 accepted tree | 初期化・action 検証用の受理事実。focus や差分用 model の複製ではない |
 | App の外からの終了要求 | `AppHandle` の `AppLink`（thread をまたぐ唯一の正本）。drain は runtime の `ExitState` |
 | 埋め込み App の panic のメッセージ | 子の PanicSlot。最初の payload の文字列だけを保持し、`Embedded::status` が `ErrorKind::Panicked` として投影する |
-| scrub の起点 | `ScalarApi::relative_drag` の Anchor（kivact-interaction）。直前に適用した値とポインタ位置を持ち、修飾キーの倍率が変わると付け替える |
+| scrub の起点 | `ScalarApi::relative_drag` の Anchor（kivact-interaction）。起点の値（または位置）とポインタ位置、最後のポインタ位置を持ち、修飾キーの倍率が変わったときと、越えた移動を捨てる設定で端を越えたときに付け替える |
 | foreign window の子 | native の `WinitWindow.foreign`。engine は `WindowContent::Foreign` に handle と最後に送った寸法を持ち、core は `ForeignPhase` で `on_destroy` の負債だけを持つ |
 
 catalog でも同じ規則を使う。chat entry は Message(text)/Typing、integrated meter は Unmeasured/Measured と実 Sample/Reset、active section は単一 owner が Observed/Requested を受ける。最後の観測を保持し、geometry、scroll、playing、selection の mirror を足さない。
@@ -194,7 +195,7 @@ state の on_mount/on_cleanup は FnOnce の lifecycle 登録であり、node �
 
 構造 option は mount 時の node 構成、owner、アルゴリズムの選択を決める。一方、表示値、disabled、caption、calendar の月数・週の始まりなどは reactive にできる。変更できるという理由だけで全 option を IntoValue にしない。
 
-構造の例は DialogMode、keep_mounted、single/multiple selection、ComboboxMode、CarouselMode、RowHeight、variant、keep_focus、modal、region_events、located_at_caller、release_offscreen_focus、TextEditing の multiline/report_text、table の expand_all、overlay の keep_anchor_clear/at_least_anchor_width、Span の italic、Transition の essential/alternate、carousel の looping、drop zone の multiple/pick_on_press、combobox の free_text/chips、disclosure の always_open、empty の announce、drawer/sidebar の side と collapsible、OTP groups/pattern、hover card/menu の delay、step indicator の indicator、skeleton の index、date の presentation である。
+構造の例は DialogMode、keep_mounted、single/multiple selection、combobox の layout、CarouselMode、RowHeight、variant、keep_focus、modal、region_events、located_at_caller、release_offscreen_focus、TextEditing の multiline/report_text、table の expand_all、overlay の keep_anchor_clear/at_least_anchor_width、Span の italic、Transition の essential/alternate、carousel の looping、drop zone の multiple/pick_on_press、combobox の free_text/chips/search_in_popup、disclosure の always_open、empty の announce、drawer/sidebar の side と collapsible、OTP groups/pattern、hover card/menu の delay、step indicator の indicator、skeleton の index、date の presentation である。
 
 ListItem、MenuEntry、Command、TreeNode、DataColumn、ToastOptions、StepperItem は passive な値として構築し、collection の reactive 性は外側に持つ。App と RenderOptions は private field と setter にまとめる（AppOptions は App の非公開の field の型）。ThemeOptions と InteractionPolicy のような FRU の設定値は公開 field を持ち、構築前の通常値として渡す。variant の Default では owner を要する reactive 値を作らず、必要な reactive 値は明示 setter に渡す。
 

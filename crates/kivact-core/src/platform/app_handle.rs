@@ -24,7 +24,7 @@ use kivact_runtime::driver::ThreadWaker;
 ///
 /// Closing is not a dismissal request: no `on_dismiss` or `on_close_request`
 /// handler runs, and it cannot be cancelled. A handle belongs to one run, and a `close` after that run ended
-/// does nothing. An embedded App ([`App::embed`](crate::App::embed)) is
+/// does nothing. An embedded App (`App::embed`) is
 /// closed by dropping its `Embedded` handle; there `close` reports
 /// `ErrorKind::Unsupported` to the root owner.
 #[derive(Clone)]

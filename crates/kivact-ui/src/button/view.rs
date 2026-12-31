@@ -5,16 +5,18 @@ use super::look::{
     BUSY_REDUCED_SPIN_MS_VAR, BUSY_REVEAL_DELAY_MS_VAR, BUSY_REVEAL_FADE_MS_VAR, BUSY_SPIN_MS_VAR,
     ButtonState, ButtonTheme,
 };
-use crate::button_group::GroupPosition;
+use crate::button_group::joined;
+use crate::button_group::look::ButtonGroupMemberKind;
+use crate::control_scope::{group_disabled, join_adornment_as_button};
+use crate::control_semantics::either;
 use crate::control_size::ControlSize;
 use crate::layer::{with_base_recipe_style, with_recipe_style};
 use kivact_core::custom::Caller;
 use kivact_core::motion::{Animated, Easing, FrameRate, Transition, frame_loop};
-use kivact_core::state::try_use_context;
 use kivact_core::state::{IntoValue, Machine, Step, Value, machine, memo, signal};
-use kivact_core::style::{Icon, Style, style, use_theme};
+use kivact_core::style::{Icon, style, use_theme};
 use kivact_core::view::Variants;
-use kivact_core::view::{Element, IntoView, Orientation, View, node, row, show};
+use kivact_core::view::{Element, IntoView, View, node, row, show};
 use kivact_interaction::{DisabledButtonFocus, InteractionPolicy, use_button};
 use kivact_macros::component;
 use std::time::Duration;
@@ -80,7 +82,7 @@ impl Machine for BusyInput {
 /// A themed button activated through the shared button part ([`use_button`]).
 ///
 /// `label` is the visible text and the accessible name. `.icon(view)` and
-/// `.trailing(view)` put views before and after it in boxes the theme's
+/// `.end(view)` put an icon before and a view after it in boxes the theme's
 /// `ButtonTheme::icon` styles; `.hide_label(true)` keeps the name and
 /// omits the visible label. `.busy(true)` shows the busy indicator and
 /// ignores presses. Without `.size(..)` the button takes the size its
@@ -89,7 +91,7 @@ impl Machine for BusyInput {
 pub fn button(
     label: Value<String>,
     icon: Option<View>,
-    trailing: Option<View>,
+    end: Option<View>,
     children: Option<Vec<View>>,
     size: Option<Value<ControlSize>>,
     busy: Option<Value<bool>>,
@@ -97,10 +99,11 @@ pub fn button(
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
+    join_adornment_as_button();
     let part = use_button().control();
     let input = part.state();
     let theme = use_theme();
-    let expanded = caller.expanded();
+    let (expanded, invalid) = (caller.expanded(), caller.invalid());
     let mut root = node()
         .part(part)
         .focusable_when_disabled(move || {
@@ -112,29 +115,33 @@ pub fn button(
             })
         })
         .name(label);
-    // Busy ignores presses; `absorb` ORs this with the caller's `.disabled(..)`.
     if let Some(busy) = busy {
-        root = root.busy(busy).disabled(move || busy.get());
+        root = root.busy(busy);
     }
-    let size = size.unwrap_or_else(|| crate::control_size::default_control_size().into_value());
-    let (leading_icon, trailing_icon) = (icon.is_some(), trailing.is_some());
+    // Busy ignores presses, and so does a button in a disabled group; `absorb`
+    // ORs this with the caller's `.disabled(..)`.
+    if let Some(disabled) = either(busy, group_disabled()) {
+        root = root.disabled(disabled);
+    }
+    let size = size.unwrap_or_else(crate::control_size::default_control_size);
+    let (has_icon, has_end) = (icon.is_some(), end.is_some());
     let state = memo(move || ButtonState {
         input: input.get(),
         size: size.get(),
         busy: busy.is_some_and(|busy| busy.get()),
         expanded: expanded.map(|open| open.get()),
-        leading_icon,
-        trailing_icon,
+        has_icon,
+        has_end,
         label_hidden: hide_label.is_some_and(|hide| hide.get()),
+        invalid: invalid.is_some_and(|invalid| invalid.get()),
     });
     // A button in a button group takes the group's corners and dividers.
-    let solid = matches!(
-        crate::recipe::Look::of((), variants.clone())
-            .variant::<ButtonVariant>()
-            .unwrap_or_default(),
-        ButtonVariant::Primary | ButtonVariant::Danger
-    );
-    let root = root.style(move || group_style(solid));
+    let look = crate::recipe::Look::of((), variants.clone());
+    let kind = match look.variant::<ButtonVariant>().unwrap_or_default() {
+        ButtonVariant::Primary | ButtonVariant::Danger => ButtonGroupMemberKind::Solid,
+        _ => ButtonGroupMemberKind::Plain,
+    };
+    let root = joined(root, &variants, kind);
     // The text style, then the recipe: base layers below every `.style(..)` of the caller.
     let root = with_base_recipe_style(
         root.base_style(crate::helpers::single_line_text()),
@@ -160,7 +167,7 @@ pub fn button(
         row((
             icon.map(&slot),
             crate::helpers::visible_label(label, hide_label),
-            trailing.map(&slot),
+            end.map(&slot),
             children.unwrap_or_default(),
         )),
         |r: &ButtonTheme| r.content_recipe(),
@@ -187,43 +194,6 @@ pub fn icon_button(icon: Value<Icon>, label: Value<String>) -> impl Element {
             .hide_label(true)
             .variant(ButtonVariant::Ghost),
     )
-}
-
-/// The corners and dividers of a button in a button group, read from the
-/// group's position. Outside a group the style is empty.
-fn group_style(solid: bool) -> Style {
-    let Some(position) = try_use_context::<GroupPosition>().map(|position| position.0.get()) else {
-        return style();
-    };
-    let theme = use_theme().get();
-    let divider = if solid {
-        theme.get(&crate::button_group::look::SOLID_DIVIDER_VAR)
-    } else {
-        theme.get(&crate::button_group::look::DIVIDER_VAR)
-    };
-    let radius = theme.get(&crate::button_group::look::RADIUS_VAR);
-    let first = if position.first { radius } else { 0.0 };
-    let last = if position.last { radius } else { 0.0 };
-    let vertical = position.layout.orientation == Orientation::Vertical;
-    let (tl, tr, br, bl) = if vertical {
-        (first, first, last, last)
-    } else if position.layout.rtl {
-        (last, first, first, last)
-    } else {
-        (first, last, last, first)
-    };
-    let base = style()
-        .active(style().scale(1))
-        .border_radius_corners(tl, tr, br, bl);
-    if position.first {
-        base
-    } else if vertical {
-        base.border_top(1, divider)
-    } else if position.layout.rtl {
-        base.border_right(1, divider)
-    } else {
-        base.border_left(1, divider)
-    }
 }
 
 /// The busy indicator of `state`: its spin and delayed reveal.

@@ -1,39 +1,35 @@
-//! Role: Lyra recipes of the collections: the list, the data table, the static
-//! table, the item list, the card, the toggle group and the button group, and the carousel.
+//! Role: Lyra recipes of the collections: the list, the static
+//! table, the toggle group and the button group, and the carousel.
 //!
-//! The looks of shadcn's data-table, item, card, toggle-group, button-group
+//! The looks of shadcn's table, toggle-group, button-group
 //! and carousel recipes. The standard components draw them with
-//! `kivact::ui::list`, `data_table`, `table`, `item_list`, `card`,
+//! `kivact::ui::list`, `table`,
 //! `toggle_group`, `button_group` and `carousel`.
 
-use crate::color::{
-    ACCENT, BACKGROUND, BORDER, CARD, CARD_FOREGROUND, FOREGROUND, INPUT, MUTED, MUTED_FOREGROUND,
-};
-use crate::recipe_parts::{theme_ring, toggle_style, wide_focus_ring};
-use crate::variants::{
-    CardHeaderBordered, CardSize, ItemMediaVariant, ItemSize, ItemVariant, ToggleVariant,
-};
+use crate::color::{ACCENT, BORDER, FOREGROUND, INPUT, MUTED, MUTED_FOREGROUND};
+use crate::recipe_parts::{self, ToggleLook, theme_ring, toggle_style};
+use crate::variants::ToggleVariant;
 use kivact::custom::PartState;
-use kivact::interaction::{ListItemState, TableHeaderState};
+use kivact::interaction::ListItemState;
 use kivact::motion::{Easing, Transition};
 use kivact::style::{
-    Align, Color, Cursor, FlexDirection, Justify, Overflow, Position, Style, Theme, TransitionProp,
-    pct, style,
+    Align, Color, FlexDirection, Length, Overflow, Position, Style, TextAlign, Theme,
+    TransitionProp, auto, pct, style,
 };
 use kivact::ui::theme::{
-    ButtonGroupMemberState, ButtonGroupState, ButtonGroupTheme, CardState, CardTheme,
-    CarouselSurfaceState, CarouselTheme, DataTableCellState, DataTableRowState, DataTableTheme,
-    ItemListTheme, ItemRowState, ListTheme, Look, TableTheme, ToggleGroupItemState,
+    ButtonGroupMemberKind, ButtonGroupMemberState, ButtonGroupState, ButtonGroupTheme,
+    CarouselSurfaceState, CarouselTheme, ListTheme, Look, TableTheme, ToggleGroupItemState,
     ToggleGroupState, ToggleGroupTheme,
 };
+use kivact::ui::{ButtonVariant, ControlSize};
 use kivact::view::{Orientation, ReadingDirection};
 
-/// `inline-flex w-fit`-like list rows: 32 px tall, 8 px inset, and the accent
+/// List rows: 32 px tall, 8 px inset, square corners, and the accent
 /// behind a hovered or selected row.
 fn list_item(_: &Theme, _: &Look<ListItemState>, base: Style) -> Style {
     base.padding_x(8.0)
         .min_height(32.0)
-        .border_radius(6.0)
+        .border_radius(0.0)
         .hover(style().background(ACCENT))
         .selected(style().background(ACCENT))
 }
@@ -43,280 +39,65 @@ fn list_description(_: &Theme, _: &Look<ListItemState>, _base: Style) -> Style {
     style().font_size(12.0).color(MUTED_FOREGROUND)
 }
 
-/// `rounded-md border`, the grid's frame.
-fn data_table_frame(_: &Theme, _: &Look<PartState>, base: Style) -> Style {
-    base.border_color(BORDER).border_radius(6.0)
-}
-
-/// `py-4` around the toolbar, with no inset at the sides.
-fn data_table_toolbar(_: &Theme, _: &Look<PartState>, base: Style) -> Style {
-    base.padding_x(0.0).padding_y(16.0)
-}
-
-/// `py-4` around the footer, with no inset at the sides.
-fn data_table_footer(_: &Theme, _: &Look<PartState>, base: Style) -> Style {
-    base.padding_x(0.0).padding_y(16.0)
-}
-
-/// `h-10 px-2 font-medium`, in the foreground over a bordered base.
-fn data_table_header(_: &Theme, _: &Look<TableHeaderState>, base: Style) -> Style {
-    base.min_height(40.0)
-        .padding_x(8.0)
-        .font_weight(500)
-        .color(FOREGROUND)
-        .border_color(BORDER)
-}
-
-/// `border-b hover:bg-muted/50 data-[state=selected]:bg-muted`.
-fn data_table_row(_: &Theme, _: &Look<DataTableRowState>, base: Style) -> Style {
-    base.border_color(BORDER)
-        .hover(style().background(MUTED.with_alpha(0.5)))
-        .selected(style().background(MUTED))
-}
-
-/// `p-2`, in the foreground.
-fn data_table_cell(_: &Theme, _: &Look<DataTableCellState>, base: Style) -> Style {
-    base.padding(8.0).color(FOREGROUND)
-}
-
 /// The static table: a full-width column of 12 px text that clips its rows.
 fn table_root(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
     style()
         .flex_direction(FlexDirection::Column)
         .width(pct(100.0))
         .font_size(12.0)
-        .overflow(Overflow::Hidden)
+        .line_height(16.0 / 12.0)
+}
+
+/// `mt-4 text-xs text-muted-foreground`, under the table as `caption-bottom`.
+fn table_caption(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+    style()
+        .margin_top(16)
+        .align_items(Align::Center)
+        .text_align(TextAlign::Center)
+        .color(MUTED_FOREGROUND)
 }
 
 fn table_header(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
     style().flex_direction(FlexDirection::Column)
 }
 
+/// `[&_tr:last-child]:border-0`: the rule under the last row is cut off.
 fn table_body(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
     style()
         .flex_direction(FlexDirection::Column)
-        .margin_bottom(-1.0)
+        .overflow(Overflow::Hidden)
 }
 
 /// `border-t bg-muted/50 font-medium`.
 fn table_footer(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
     style()
         .flex_direction(FlexDirection::Column)
-        .margin_bottom(-1.0)
+        .overflow(Overflow::Hidden)
         .border_top(1.0, BORDER)
         .background(MUTED.with_alpha(0.5))
         .font_weight(500)
 }
 
-/// `border-b hover:bg-muted/50 data-[state=selected]:bg-muted`.
+fn table_rows(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+    style()
+        .flex_direction(FlexDirection::Column)
+        .margin_bottom(-1)
+}
+
 fn table_row(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Center)
-        .width(pct(100.0))
-        .border_bottom(1.0, BORDER)
-        .hover(style().background(MUTED.with_alpha(0.5)))
-        .selected(style().background(MUTED))
+    recipe_parts::table_row()
 }
 
-/// `h-10 px-2 font-medium`.
 fn table_head(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Center)
-        .padding_x(8.0)
-        .min_width(0.0)
-        .text_wrap(false)
-        .color(FOREGROUND)
-        .height(40.0)
-        .font_weight(500)
+    recipe_parts::table_head()
 }
 
-/// `p-2`.
 fn table_cell(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Center)
-        .padding(8.0)
-        .min_width(0.0)
-        .text_wrap(false)
-        .color(FOREGROUND)
-}
-
-/// The gap of a card and its padding: 16 px, or 12 px in the small size.
-fn card_spacing(s: &Look<CardState>) -> f64 {
-    match s.variant::<CardSize>().unwrap_or_default() {
-        CardSize::Default => 16.0,
-        CardSize::Sm => 12.0,
-    }
-}
-
-/// `rounded-none` card with its ring and its padding, which a media and a footer
-/// take away on their side.
-fn card_root(_: &Theme, s: &Look<CardState>, _base: Style) -> Style {
-    let spacing = card_spacing(s);
-    style()
-        .flex_direction(FlexDirection::Column)
-        .gap(spacing)
-        .padding_top(if s.has_media { 0.0 } else { spacing })
-        .padding_bottom(if s.has_footer { 0.0 } else { spacing })
-        .border_radius(0.0)
-        .background(CARD)
-        .color(CARD_FOREGROUND)
-        .font_size(12.0)
-        .outline(1.0, FOREGROUND.with_alpha(0.1))
-        .overflow(Overflow::Hidden)
-}
-
-/// The header: a row of the card's padding, with a rule under it when bordered.
-fn card_header(_: &Theme, s: &Look<CardState>, _base: Style) -> Style {
-    let spacing = card_spacing(s);
-    let base = style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Start)
-        .gap(8.0)
-        .padding_x(spacing);
-    if s.variant::<CardHeaderBordered>()
-        .is_some_and(|bordered| bordered.0)
-    {
-        base.padding_bottom(spacing).border_bottom(1.0, BORDER)
-    } else {
-        base
-    }
-}
-
-fn card_media(_: &Theme, _: &Look<CardState>, _base: Style) -> Style {
-    style().flex_direction(FlexDirection::Column)
-}
-
-fn card_content(_: &Theme, s: &Look<CardState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Column)
-        .padding_x(card_spacing(s))
-        .line_height(1.625)
-}
-
-/// The footer: a row of the card's padding under a rule.
-fn card_footer(_: &Theme, s: &Look<CardState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Center)
-        .padding(card_spacing(s))
-        .border_top(1.0, BORDER)
-}
-
-/// The column of an item list: the rows 16 px apart.
-fn item_list_root(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Column)
-        .width(pct(100.0))
-        .gap(16.0)
-}
-
-/// The item row: a bordered, muted or plain row, pointed at when it acts.
-fn item_row(_: &Theme, s: &Look<ItemRowState>, _base: Style) -> Style {
-    let (fill, line) = match s.variant::<ItemVariant>().unwrap_or_default() {
-        ItemVariant::Default => (Color::TRANSPARENT, Color::TRANSPARENT),
-        ItemVariant::Outline => (Color::TRANSPARENT, BORDER),
-        ItemVariant::Muted => (MUTED.with_alpha(0.5), Color::TRANSPARENT),
-    };
-    let base = style()
-        .flex_direction(FlexDirection::Column)
-        .width(pct(100.0))
-        .gap(10.0)
-        .padding_x(12.0)
-        .padding_y(10.0)
-        .border(1.0, line)
-        .border_radius(0.0)
-        .background(fill)
-        .color(FOREGROUND)
-        .font_size(12.0);
-    if s.actionable {
-        base.cursor(Cursor::Pointer)
-            .hover(style().background(MUTED))
-            .focus_visible(wide_focus_ring())
-    } else {
-        base
-    }
-}
-
-/// The row of an item's media, content and actions, reversed when right-to-left.
-fn item_body(_: &Theme, _: &Look<ItemRowState>, _base: Style) -> Style {
-    style()
-        .flex_direction(if kivact::view::use_direction() == ReadingDirection::Rtl {
-            FlexDirection::RowReverse
-        } else {
-            FlexDirection::Row
-        })
-        .align_items(Align::Center)
-        .gap(10.0)
-        .width(pct(100.0))
-}
-
-fn item_content(_: &Theme, _: &Look<ItemRowState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Column)
-        .flex_grow(1.0)
-        .gap(4.0)
-        .min_width(0.0)
-}
-
-fn item_title(_: &Theme, _: &Look<ItemRowState>, _base: Style) -> Style {
-    style().font_size(12.0).font_weight(500).single_line()
-}
-
-fn item_description(_: &Theme, _: &Look<ItemRowState>, _base: Style) -> Style {
-    style()
-        .line_height(1.625)
-        .line_clamp(2)
-        .color(MUTED_FOREGROUND)
-}
-
-/// The media box: centred, and 32 or 40 px square for an image.
-fn item_media(_: &Theme, s: &Look<ItemRowState>, _base: Style) -> Style {
-    let base = style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Center)
-        .justify_content(Justify::Center)
-        .flex_shrink(0.0)
-        .gap(8.0);
-    let base = if s.has_description {
-        base.align_self(Align::Start).translate(0.0, 2.0)
-    } else {
-        base
-    };
-    if s.variant::<ItemMediaVariant>() == Some(ItemMediaVariant::Image) {
-        let side = if s.variant::<ItemSize>().unwrap_or_default() == ItemSize::Sm {
-            32.0
-        } else {
-            40.0
-        };
-        base.size(side, side).overflow(Overflow::Hidden)
-    } else {
-        base
-    }
-}
-
-fn item_actions(_: &Theme, _: &Look<ItemRowState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Center)
-        .gap(8.0)
-        .flex_shrink(0.0)
-}
-
-/// The header and footer band of an item: a row spread between its ends.
-fn item_band(_: &Theme, _: &Look<ItemRowState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Row)
-        .width(pct(100.0))
-        .align_items(Align::Center)
-        .justify_content(Justify::SpaceBetween)
-        .gap(8.0)
+    recipe_parts::table_cell()
 }
 
 /// The row of a toggle group: a column when vertical, a row reversed when
-/// right-to-left, with the group's spacing between the items.
+/// right-to-left, with the group's gap between the items.
 fn toggle_group_root(_: &Theme, s: &Look<ToggleGroupState>, _base: Style) -> Style {
     let vertical = s.orientation == Orientation::Vertical;
     style()
@@ -332,7 +113,7 @@ fn toggle_group_root(_: &Theme, s: &Look<ToggleGroupState>, _base: Style) -> Sty
         } else {
             Align::Center
         })
-        .gap(s.spacing.unwrap_or(2.0) * 4.0)
+        .gap(s.gap.unwrap_or(8.0))
         .flex_shrink(0.0)
         .align_self(Align::Start)
 }
@@ -341,14 +122,13 @@ fn toggle_group_root(_: &Theme, s: &Look<ToggleGroupState>, _base: Style) -> Sty
 /// with the one before it.
 fn toggle_group_item(_: &Theme, s: &Look<ToggleGroupItemState>, _base: Style) -> Style {
     let variant = s.variant::<ToggleVariant>().unwrap_or_default();
-    let joined = s.layout.spacing == Some(0.0);
-    let base = toggle_style(
-        variant == ToggleVariant::Outline,
-        s.toggle.size,
-        s.toggle.pressed,
-        s.toggle.leading_icon,
+    let joined = s.layout.gap == Some(0.0);
+    let base = toggle_style(ToggleLook {
+        outline: variant == ToggleVariant::Outline,
+        size: s.toggle.size,
+        pressed: s.toggle.pressed,
         joined,
-    );
+    });
     if joined && variant == ToggleVariant::Outline && !s.first {
         if s.layout.orientation == Orientation::Vertical {
             base.border_top(0.0, Color::TRANSPARENT)
@@ -362,8 +142,8 @@ fn toggle_group_item(_: &Theme, s: &Look<ToggleGroupItemState>, _base: Style) ->
     }
 }
 
-/// The row of a button group: members in a column when vertical, reversed
-/// when right-to-left, with square corners.
+/// The row of a button group (`flex w-fit items-stretch`): a column when
+/// vertical, reversed when right-to-left, with 8 px between nested groups.
 fn button_group_root(_: &Theme, s: &Look<ButtonGroupState>, _base: Style) -> Style {
     style()
         .flex_direction(if s.orientation == Orientation::Vertical {
@@ -374,20 +154,30 @@ fn button_group_root(_: &Theme, s: &Look<ButtonGroupState>, _base: Style) -> Sty
             FlexDirection::Row
         })
         .align_items(Align::Stretch)
-        .border_radius(0.0)
+        .width(Length::FitContent)
+        .gap(if s.nested { 8.0 } else { 0.0 })
 }
 
-/// A member after the first pulls its edge over the one before it by a pixel.
-fn button_group_member(_: &Theme, s: &Look<ButtonGroupMemberState>, _base: Style) -> Style {
-    let base = style().flex_shrink(0.0);
+/// A control after the first has no border on the edge it shares with the one
+/// before it (`border-l-0`), and the focused one draws its ring over its
+/// neighbours.
+fn button_group_control(_: &Theme, s: &Look<ButtonGroupMemberState>, _base: Style) -> Style {
+    let base = style().focus_visible(style().z_index(10));
+    let row = s.layout.orientation == Orientation::Horizontal;
+    // `[&>input]:flex-1`.
+    let base = if row && s.kind == ButtonGroupMemberKind::Field {
+        base.width(auto()).flex_grow(1.0).min_width(0.0)
+    } else {
+        base
+    };
     if s.first {
         base
-    } else if s.layout.orientation == Orientation::Vertical {
-        base.margin_top(-1.0)
+    } else if !row {
+        base.border_top(0.0, Color::TRANSPARENT)
     } else if s.layout.rtl {
-        base.margin_right(-1.0)
+        base.border_right(0.0, Color::TRANSPARENT)
     } else {
-        base.margin_left(-1.0)
+        base.border_left(0.0, Color::TRANSPARENT)
     }
 }
 
@@ -423,7 +213,7 @@ fn carousel_root(t: &Theme, _: &Look<CarouselSurfaceState>, _base: Style) -> Sty
     style()
         .position(Position::Relative)
         .flex_direction(FlexDirection::Column)
-        .focus(theme_ring(t))
+        .focus_visible(theme_ring(t))
 }
 
 /// `gap-4` between the slides, gliding on a 300 ms cubic-bezier.
@@ -442,36 +232,35 @@ fn carousel_slide(_: &Theme, _: &Look<CarouselSurfaceState>, _base: Style) -> St
     style()
 }
 
-/// `absolute size-7 border bg-background`, beside the track.
-fn carousel_control(_: &Theme, s: &Look<CarouselSurfaceState>, previous: bool) -> Style {
-    let base = style()
-        .position(Position::Absolute)
-        .size(28.0, 28.0)
-        .min_width(28.0)
-        .padding(0.0)
-        .background(BACKGROUND)
-        .color(FOREGROUND)
-        .border(1.0, INPUT)
-        .hover(style().background(MUTED).color(FOREGROUND));
+/// `absolute`, 48 px outside the track and in the middle of its side; the
+/// button's own variant and size draw it.
+fn carousel_control(s: &Look<CarouselSurfaceState>, previous: bool) -> Style {
+    let base = style().position(Position::Absolute);
     if s.orientation == Orientation::Vertical {
+        // `left-1/2 -translate-x-1/2`.
+        let base = base.left(0.0).right(0.0).margin_x(auto());
         if previous {
-            base.top(-48.0).left(pct(50.0) - 14.0)
+            base.top(-48.0)
         } else {
-            base.bottom(-48.0).left(pct(50.0) - 14.0)
+            base.bottom(-48.0)
         }
-    } else if previous != (s.direction == ReadingDirection::Rtl) {
-        base.left(-48.0).top(pct(50.0) - 14.0)
     } else {
-        base.right(-48.0).top(pct(50.0) - 14.0)
+        // `inset-y-0 my-auto`.
+        let base = base.top(0.0).bottom(0.0).margin_y(auto());
+        if previous != (s.direction == ReadingDirection::Rtl) {
+            base.left(-48.0)
+        } else {
+            base.right(-48.0)
+        }
     }
 }
 
-fn carousel_previous(t: &Theme, s: &Look<CarouselSurfaceState>, _base: Style) -> Style {
-    carousel_control(t, s, true)
+fn carousel_previous(_: &Theme, s: &Look<CarouselSurfaceState>, _base: Style) -> Style {
+    carousel_control(s, true)
 }
 
-fn carousel_next(t: &Theme, s: &Look<CarouselSurfaceState>, _base: Style) -> Style {
-    carousel_control(t, s, false)
+fn carousel_next(_: &Theme, s: &Look<CarouselSurfaceState>, _base: Style) -> Style {
+    carousel_control(s, false)
 }
 
 /// Installs the collection parts of the kit.
@@ -483,44 +272,16 @@ pub(crate) fn install(theme: Theme) -> Theme {
                 .description(list_description),
         )
         .with(
-            DataTableTheme::default()
-                .frame(data_table_frame)
-                .toolbar(data_table_toolbar)
-                .footer(data_table_footer)
-                .header(data_table_header)
-                .row(data_table_row)
-                .cell(data_table_cell),
-        )
-        .with(
             TableTheme::default()
                 .root(table_root)
+                .caption(table_caption)
+                .rows(table_rows)
                 .header(table_header)
                 .body(table_body)
                 .footer(table_footer)
                 .row(table_row)
                 .head(table_head)
                 .cell(table_cell),
-        )
-        .with(
-            ItemListTheme::default()
-                .root(item_list_root)
-                .item(item_row)
-                .body(item_body)
-                .content(item_content)
-                .title(item_title)
-                .description(item_description)
-                .media(item_media)
-                .actions(item_actions)
-                .header(item_band)
-                .footer(item_band),
-        )
-        .with(
-            CardTheme::default()
-                .root(card_root)
-                .header(card_header)
-                .media(card_media)
-                .content(card_content)
-                .footer(card_footer),
         )
         .with(
             ToggleGroupTheme::default()
@@ -530,7 +291,7 @@ pub(crate) fn install(theme: Theme) -> Theme {
         .with(
             ButtonGroupTheme::default()
                 .root(button_group_root)
-                .member(button_group_member)
+                .control(button_group_control)
                 .separator(button_group_separator)
                 .text(button_group_text),
         )
@@ -541,6 +302,8 @@ pub(crate) fn install(theme: Theme) -> Theme {
                 .track(carousel_track)
                 .slide(carousel_slide)
                 .previous(carousel_previous)
-                .next(carousel_next),
+                .next(carousel_next)
+                .button_variant(ButtonVariant::Outline)
+                .button_size(ControlSize::Small),
         )
 }

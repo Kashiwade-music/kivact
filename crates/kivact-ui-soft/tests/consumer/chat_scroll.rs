@@ -1,5 +1,6 @@
 //! Role: Verify follow-to-latest through the public chat layout.
 
+use kivact::interaction::use_chat_thread;
 use kivact::state::signal;
 use kivact::style::ThemeMode;
 use kivact::style::style;
@@ -10,7 +11,6 @@ use kivact::ui::button;
 use kivact::view::Element;
 use kivact::view::Role;
 use kivact::view::column;
-use kivact::view::node_ref;
 use kivact::view::row;
 use kivact::view::text;
 use kivact_ui_soft as soft;
@@ -29,8 +29,8 @@ fn chat_screen() -> Screen {
         || {
             let items = signal((0..20).collect::<Vec<i32>>());
             let history = signal(0_u64);
-            let viewport = node_ref();
-            let offset = viewport.scroll_offset();
+            let thread = use_chat_thread();
+            let offset = thread.viewport_ref().scroll_offset();
             let messages = kivact::view::for_each(
                 items,
                 |id| *id,
@@ -41,7 +41,7 @@ fn chat_screen() -> Screen {
             );
             let chat = kivact::ui::chat_thread(messages)
                 .gap(0.0)
-                .viewport_ref(viewport)
+                .api(thread)
                 .history_revision(history)
                 .style(style().size(340, 144).flex_shrink(0))
                 .test_id("chat-layout");

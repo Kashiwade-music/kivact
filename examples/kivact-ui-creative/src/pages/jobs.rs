@@ -155,7 +155,7 @@ pub(super) fn report_view(status: Signal<String>, log: Signal<Vec<LogLine>>) -> 
                             use_toaster().push(
                                 kivact::interaction::Toast::new("Catalog report")
                                     .tone(tone)
-                                    .body("UI operation completed."),
+                                    .description("UI operation completed."),
                             );
                             status.set(format!("{label} · Catalog report"));
                             log.update(|lines| {
@@ -276,9 +276,9 @@ pub(super) fn queue_view(
         queue_toolbar(status, job, progress, rows).style(style().height(40).padding_x(10).gap(8)),
         text_table(
             &[
-                ("#", 30.0),
+                ("#", 42.0),
                 ("Job", 94.0),
-                ("Preset", 145.0),
+                ("Preset", 133.0),
                 ("Frames", 58.0),
                 ("Status", 92.0),
                 ("Progress", 165.0),

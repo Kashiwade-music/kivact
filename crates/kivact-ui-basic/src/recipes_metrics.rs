@@ -1,7 +1,7 @@
 //! Role: Lyra circular and segmented progress recipes, and the heading recipe.
 //!
 //! The ring and segmented looks of progress.tsx, which the bar of
-//! `recipes_controls` hands over to, and the heading levels of typography.tsx.
+//! `recipes_disclosure` hands over to, and the heading levels of typography.tsx.
 
 use crate::color::{BORDER, FOREGROUND, MUTED, PRIMARY};
 use kivact::draw::{LineCap, Path, Stroke};

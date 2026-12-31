@@ -92,7 +92,7 @@ fn toggle_button_root(t: &Theme, s: &Look<ToggleButtonState>, _base: Style) -> S
 /// The look of a toggle button; a kit draws its own toggles with it.
 pub(crate) fn toggle_button_look(t: &Theme, s: &Look<ToggleButtonState>) -> Style {
     let mut state = ButtonState::new(s.input, s.size);
-    state.leading_icon = s.leading_icon;
+    state.has_icon = s.has_icon;
     state.label_hidden = s.label_hidden;
     let base = button_look(t, &Look::new(state).with_variant(ButtonVariant::Secondary));
     if s.pressed {
@@ -317,6 +317,7 @@ pub(crate) fn progress() -> ProgressTheme {
         .track(progress_track)
         .fill(progress_fill)
         .label(progress_label)
+        .value(progress_label)
 }
 
 fn progress_track(_t: &Theme, s: &Look<ProgressState>, base: Style) -> Style {
@@ -393,11 +394,7 @@ fn disclosure_indicator(_t: &Theme, state: &Look<DisclosureRecipeState>, _base: 
 }
 
 fn disclosure_content(_t: &Theme, _s: &Look<DisclosureRecipeState>, _base: Style) -> Style {
-    style()
-        .enter_size(Orientation::Vertical)
-        .exit_size(Orientation::Vertical)
-        .flex_direction(FlexDirection::Column)
-        .padding(10)
+    style().flex_direction(FlexDirection::Column).padding(10)
 }
 
 /// Install the controls' recipes into `theme`.

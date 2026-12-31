@@ -245,20 +245,22 @@ fn a_touch_tap_activates_a_button_and_leaves_no_hover() {
     let presses = Rc::new(RefCell::new(0));
     let (out, count) = (log.clone(), presses.clone());
     let screen = render(move || {
-        column((node()
-            .role(Role::Button)
-            .name("go")
-            .test_id("go")
-            .focusable(true)
-            .on_press(move || *count.borrow_mut() += 1)
-            .on_pointer(contact_log(out))
-            .style(
-                style()
-                    .size(60, 40)
-                    .background(rgb(0x101010))
-                    .hover(style().background(rgb(0x0000c0)))
-                    .active(style().background(rgb(0xc00000))),
-            ),))
+        column(
+            node()
+                .role(Role::Button)
+                .name("go")
+                .test_id("go")
+                .focusable(true)
+                .on_press(move || *count.borrow_mut() += 1)
+                .on_pointer(contact_log(out))
+                .style(
+                    style()
+                        .size(60, 40)
+                        .background(rgb(0x101010))
+                        .hover(style().background(rgb(0x0000c0)))
+                        .active(style().background(rgb(0xc00000))),
+                ),
+        )
         .style(style().align_items(Align::Start))
     });
     let go = screen.get_by_role(Role::Button, "go");
@@ -474,4 +476,51 @@ fn a_second_touch_is_not_primary_and_leaves_hover_and_activation_to_the_first() 
     );
     screen.contact_up(again);
     assert_eq!(*pb.borrow(), 1);
+}
+
+/// A box that takes a drag anywhere in it, around a button and a box that
+/// handles its own pointer events.
+#[test]
+fn a_gesture_of_a_surface_takes_over_what_its_content_leaves_unhandled() {
+    let seen: Log = Rc::default();
+    let (surface, inner, pressed) = (seen.clone(), seen.clone(), seen.clone());
+    let screen = render(move || {
+        let button = node()
+            .role(Role::Button)
+            .name("button")
+            .test_id("button")
+            .focusable(true)
+            .on_press(move || pressed.borrow_mut().push("press".into()))
+            .on_pointer(move |event: PointerEvent| {
+                if event.phase() == PointerPhase::Cancel {
+                    inner.borrow_mut().push("cancel".into());
+                }
+            })
+            .style(style().size(100, 40));
+        let own = node()
+            .test_id("own")
+            .on_pointer(|_| Handled::Yes)
+            .style(style().size(100, 40));
+        column((button, own))
+            .on_unhandled_pointer(move |event: PointerEvent| {
+                if event.phase() == PointerPhase::Move && event.pos().y > 60.0 {
+                    event.suppress_activation();
+                    event.capture();
+                    surface.borrow_mut().push("drag".into());
+                }
+            })
+            .style(style().size(200, 200))
+    });
+    let drag = |id: &str, travel: f64| {
+        let (x, y) = center(&screen, id);
+        let finger = screen.contact_down(PointerKind::Touch, x, y);
+        screen.contact_move(finger, x, y + travel);
+        screen.contact_up(finger);
+        std::mem::take(&mut *seen.borrow_mut())
+    };
+    assert_eq!(drag("button", 4.0), ["press"]);
+    assert_eq!(drag("button", 50.0), ["drag", "cancel"]);
+    assert_eq!(drag("button", 4.0), ["press"], "the next press is its own");
+    assert!(drag("own", 50.0).is_empty());
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }

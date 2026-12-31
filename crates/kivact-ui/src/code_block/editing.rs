@@ -1,65 +1,10 @@
-//! Role: Apply source-line emphasis and native read-only code navigation.
-use kivact_core::custom::{EditContext, EditOutcome, EditRequest, EditState, TextEditing};
-use kivact_core::state::Value;
-use kivact_core::style::{StyledRange, style};
+//! Role: The caret keys of a read-only code block.
+use kivact_core::custom::{EditContext, EditOutcome, EditRequest, EditState};
 use kivact_core::view::Key;
 use kivact_interaction::text_edit_policy;
-/// Fill syntax gaps and unset backgrounds without overlapping glyph-color ranges.
-pub(super) fn line_background(
-    ranges: &mut Vec<StyledRange>,
-    line: &str,
-    index: usize,
-    highlighted: &[u32],
-    diff: bool,
-) {
-    let color = if highlighted.contains(&((index + 1) as u32)) {
-        Some(kivact_core::style::color::SURFACE_ALT)
-    } else if diff && line.starts_with('+') {
-        Some(kivact_core::style::color::SUCCESS.with_alpha(0.15))
-    } else if diff && line.starts_with('-') {
-        Some(kivact_core::style::color::DANGER.with_alpha(0.15))
-    } else {
-        None
-    };
-    if let Some(background) = color {
-        ranges.sort_by_key(|range| range.range.start);
-        let mut gaps = Vec::new();
-        let mut cursor = 0;
-        for range in ranges.iter_mut() {
-            let start = range.range.start.min(line.len());
-            if cursor < start {
-                gaps.push(StyledRange {
-                    range: cursor..start,
-                    style: style().background(background),
-                });
-            }
-            // The range's own background, if it sets one, comes after and wins.
-            range.style = style().background(background).merge(&range.style);
-            cursor = cursor.max(range.range.end.min(line.len()));
-        }
-        if cursor < line.len() {
-            gaps.push(StyledRange {
-                range: cursor..line.len(),
-                style: style().background(background),
-            });
-        }
-        ranges.extend(gaps);
-    }
-}
-pub(super) fn plain_highlight(
-    editor: TextEditing,
-    highlighted: Value<Vec<u32>>,
-    diff: Value<bool>,
-) -> TextEditing {
-    editor.line_styles(
-        move || (highlighted.get(), diff.get()),
-        move |(highlighted, diff), line, index: &usize| {
-            let mut ranges = Vec::new();
-            line_background(&mut ranges, line, *index, highlighted, *diff);
-            (ranges, index + 1)
-        },
-    )
-}
+
+/// The keys of read-only code: Home, End and the arrows move by the rows on
+/// screen; everything else follows the editor's own policy.
 pub(super) fn code_keys(
     state: &mut EditState,
     request: EditRequest,

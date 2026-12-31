@@ -9,7 +9,7 @@ use kivact_core::state::{Value, Var, memo, var};
 use kivact_core::view::{ReadingDirection, use_direction};
 
 use super::track_data::Grab;
-pub(crate) use super::track_data::{Geometry, Grip, Target, nearest};
+pub(crate) use super::track_data::{Geometry, Grip, Target, ThumbValues, nearest};
 use super::track_machine::{Event, Machine, State};
 use kivact_core::state::{MachineHandle, machine};
 
@@ -46,89 +46,52 @@ impl Pointer {
         }
     }
 
-    /// Move both thumbs from where they were at the press by the pointer's
-    /// travel from `from` to `pos`, keeping their distance: the travel is
-    /// quantized by the range's step and stops where an end meets a bound.
+    /// Move every thumb from where it was at the press (`values`) by the
+    /// pointer's travel from `from` to `pos`, keeping their distances: the
+    /// travel is quantized by the range's step and stops where an outer thumb
+    /// meets a bound.
     ///
-    /// The linear mapping keeps the value distance exactly; any other mapping
-    /// keeps the position distance instead, so the ends no longer move by the
-    /// same amount of value.
-    fn move_body(self, from: f64, ends: [f64; 2], pos: f64) {
+    /// The linear mapping keeps the value distances exactly; any other mapping
+    /// keeps the position distances instead, so the thumbs no longer move by
+    /// the same amount of value.
+    fn move_body(self, from: f64, values: &[f64], pos: f64) {
         let (Some(geometry), thumbs) = (self.geometry(), self.thumbs.get()) else {
             return;
         };
-        let (Some(&low), Some(&high)) = (thumbs.first(), thumbs.get(1)) else {
-            return;
-        };
+        let Some(&first) = thumbs.first() else { return };
         let Some(rect) = geometry.rect.get() else {
             return;
         };
-        let usable = geometry.length(rect) - low.length(geometry);
+        let usable = geometry.length(rect) - first.length(geometry);
         if usable <= 0.0 {
             return;
         }
-        if low.mapping.get().is_linear() {
-            self.move_body_linear(low, high, ends, (from, pos), usable, geometry);
-        } else {
-            self.move_body_mapped(low, high, ends, (from, pos), usable, geometry);
-        }
-    }
-
-    /// The value-distance body drag of the linear mapping.
-    fn move_body_linear(
-        self,
-        low: Target,
-        high: Target,
-        ends: [f64; 2],
-        positions: (f64, f64),
-        usable: f64,
-        geometry: Geometry,
-    ) {
-        let (from, pos) = positions;
-        let range = low.range.get();
-        let mut delta = (pos - from) / usable * (range.max() - range.min());
+        let mut travel = (pos - from) / usable;
         if geometry.rtl || !geometry.axis.is_horizontal() {
-            delta = -delta;
+            travel = -travel;
         }
-        if let Some(step) = range.step() {
-            delta = (delta / step).round() * step;
-        }
-        let [a, b] = ends;
-        let delta = delta.clamp(range.min() - a.min(b), range.max() - a.max(b));
-        // The end moving away from the other goes first, so neither stops
-        // at the other's old value.
-        if delta > 0.0 {
-            high.set(b + delta);
-            low.set(a + delta);
+        if first.mapping.get().is_linear() {
+            let range = first.range.get();
+            let mut delta = travel * (range.max() - range.min());
+            if let Some(step) = range.step() {
+                delta = (delta / step).round() * step;
+            }
+            move_all(
+                &thumbs,
+                values,
+                delta,
+                (range.min(), range.max()),
+                Target::set,
+            );
         } else {
-            low.set(a + delta);
-            high.set(b + delta);
-        }
-    }
-
-    /// The position-distance body drag of every other mapping.
-    fn move_body_mapped(
-        self,
-        low: Target,
-        high: Target,
-        ends: [f64; 2],
-        positions: (f64, f64),
-        usable: f64,
-        geometry: Geometry,
-    ) {
-        let (from, pos) = positions;
-        let mut delta = (pos - from) / usable;
-        if geometry.rtl || !geometry.axis.is_horizontal() {
-            delta = -delta;
-        }
-        let (pa, pb) = (low.position(ends[0]), low.position(ends[1]));
-        let delta = delta.clamp(-pa.min(pb), 1.0 - pa.max(pb));
-        if delta > 0.0 {
-            high.set_position(pb + delta);
-            low.set_position(pa + delta);
-        } else {
-            low.set_position(pa + delta);
-            high.set_position(pb + delta);
+            let positions: Vec<f64> = values.iter().map(|value| first.position(*value)).collect();
+            move_all(
+                &thumbs,
+                &positions,
+                travel,
+                (0.0, 1.0),
+                Target::set_position,
+            );
         }
     }
 
@@ -151,10 +114,10 @@ impl Pointer {
         let Some(&first) = thumbs.first() else { return };
         let pos = geometry.along(update.pos);
         if update.payload == Grip::Body {
-            let value = |index: usize| thumbs.get(index).map_or(0.0, |t| t.binding.get_untracked());
+            let values = thumbs.iter().map(|thumb| thumb.binding.get_untracked());
             self.phase.send(Event::Grab(Grab::Body {
                 from: pos,
-                ends: [value(0), value(1)],
+                values: values.collect(),
             }));
             return;
         }
@@ -197,13 +160,36 @@ impl Pointer {
                 self.write(index, geometry.along(update.pos) - offset);
             }
             State::Attached {
-                gesture: super::track_machine::TrackGesture::Grabbing(Grab::Body { from, ends }),
+                gesture: super::track_machine::TrackGesture::Grabbing(Grab::Body { from, values }),
                 ..
             } => {
-                self.move_body(from, ends, geometry.along(update.pos));
+                self.move_body(from, &values, geometry.along(update.pos));
             }
             _ => {}
         }
+    }
+}
+
+/// Write `starts` moved by `delta` to the thumbs, stopped where the lowest or
+/// the highest meets a bound. The thumb moving away from the others goes
+/// first, so none stops at a neighbor's old value.
+fn move_all(
+    thumbs: &[Target],
+    starts: &[f64],
+    delta: f64,
+    (min, max): (f64, f64),
+    write: fn(Target, f64),
+) {
+    let lowest = starts.iter().copied().fold(f64::INFINITY, f64::min);
+    let highest = starts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let delta = delta.min(max - highest).max(min - lowest);
+    let moves = thumbs.iter().zip(starts);
+    if delta > 0.0 {
+        moves
+            .rev()
+            .for_each(|(thumb, start)| write(*thumb, start + delta));
+    } else {
+        moves.for_each(|(thumb, start)| write(*thumb, start + delta));
     }
 }
 
@@ -212,8 +198,8 @@ impl Pointer {
 /// state of the node it is attached to at each press. Setup only.
 #[track_caller]
 pub(crate) fn drag(
-    session: EditSession<[f64; 2]>,
-    snapshot: Value<[f64; 2]>,
+    session: EditSession<ThumbValues>,
+    snapshot: Value<ThumbValues>,
     pointer: Pointer,
 ) -> DragApi<Grip> {
     let off = memo(move || !pointer.attached.get());

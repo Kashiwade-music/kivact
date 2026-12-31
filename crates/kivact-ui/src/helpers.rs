@@ -2,27 +2,63 @@
 
 use kivact_core::ErrorKind;
 use kivact_core::custom::Owner;
+use kivact_core::state::{Signal, Value, binding};
 use kivact_core::style::{Style, TextOverflow, style};
-use kivact_core::view::Node;
+use kivact_core::view::SurfacePlacement;
 use std::panic::Location;
 
-/// Whether a focusable control has a name: a `.label(..)` on it, or a
-/// `field(..)` that labels it.
-pub(crate) fn is_named(node: &mut Node) -> bool {
-    node.accessible_name().is_some() || !node.accessible_labelled_by().is_empty()
-}
-
-/// Report a focusable input that nothing names (`named` is false). Debug
-/// builds only; the message names the constructor (`what`) and its call
-/// site (`at`).
-pub(crate) fn report_unnamed(named: bool, what: &str, at: &Location<'_>) {
-    if cfg!(debug_assertions) && !named {
+/// Report a focusable control that nothing names. Debug builds only; the
+/// message names the constructor (`what`) and its call site (`at`).
+pub(crate) fn report_unnamed(what: &str, at: &Location<'_>) {
+    if cfg!(debug_assertions) {
         Owner::current().report(
             ErrorKind::Message,
             format!(
                 "{what} at {at} has no accessible name: call .label(..) or put it in field(..)"
             ),
         );
+    }
+}
+
+/// Report options of `what`, built at `at`, that the rest of its options make
+/// useless. Debug builds only.
+pub(crate) fn report_unused_options(what: &str, at: &Location<'_>, unused: &[&str]) {
+    if cfg!(debug_assertions) && !unused.is_empty() {
+        let unused = unused.join("; ");
+        Owner::current().report(
+            ErrorKind::Message,
+            format!("{what} at {at} ignores options: {unused}"),
+        );
+    }
+}
+
+/// Report that `what`, built at `at`, stands at the same place of its `parent`
+/// as another one: they are the rows of a dynamic list, which is one child.
+/// Debug builds only.
+pub(crate) fn report_shared_place(what: &str, parent: &str, at: &Location<'_>) {
+    if cfg!(debug_assertions) {
+        Owner::current().report(
+            ErrorKind::Message,
+            format!(
+                "{what} at {at} shares its place in the {parent} with another one: a dynamic list \
+                 is one child of it; give it a tuple or a Vec, built again in dynamic(..)"
+            ),
+        );
+    }
+}
+
+/// `open`, read as false while `disabled` is on: a popup is not shown while
+/// the control that opens it is disabled.
+pub(crate) fn open_while_enabled(
+    open: Signal<bool>,
+    disabled: Option<Value<bool>>,
+) -> Signal<bool> {
+    match disabled {
+        Some(disabled) => binding(
+            move || open.get() && !disabled.get(),
+            move |shown| open.set(shown),
+        ),
+        None => open,
     }
 }
 
@@ -85,4 +121,20 @@ pub(super) fn label_and_description(
         ),
     ))
     .style(style().flex_grow(1).min_width(0))
+}
+
+/// The caller's placement of a popup, with what it leaves out from the theme's.
+pub(crate) fn placement_over(
+    own: Option<SurfacePlacement>,
+    theme: SurfacePlacement,
+) -> SurfacePlacement {
+    match own {
+        Some(own) => SurfacePlacement {
+            side: own.side,
+            align: own.align.or(theme.align),
+            offset: own.offset.or(theme.offset),
+            align_offset: own.align_offset.or(theme.align_offset),
+        },
+        None => theme,
+    }
 }

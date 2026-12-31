@@ -122,7 +122,7 @@ fn app() -> impl IntoView {
 
     column((
         field("Name", text_input(name)).error(name_error),
-        field("Bio", text_area(bio).wrap(true).rows(2..=5)),
+        field("Bio", text_area(bio).rows(2..=5)),
         field(
             "Plan",
             select(
@@ -352,7 +352,8 @@ fn dates() -> impl IntoView {
 表示月は `month` の Signal で管理します。`today`、`min`、`max`、`week_start`
 はリアクティブな値を受け取れます。`disabled_dates` は選択を禁止し、`marks`
 は日付を装飾します。`range_span` は両端を含む日数を制限します。
-月・年のメニューには `caption(CalendarCaption::Dropdown)` を使います。
+月・年のメニューには `caption(CalendarCaption::Dropdown)` を、片方だけなら
+`DropdownMonths` か `DropdownYears` を使います。
 
 文字列は `Locale::parse_date` で ISO またはロケールの日付として解釈します。
 Enter は確定し、下矢印はカレンダーを開きます。カレンダーの矢印、Home/End、
@@ -378,7 +379,7 @@ fn editor_actions() -> impl IntoView {
     column((
         toolbar("Document actions")
             .start((button("Undo"), button("Redo")))
-            .end((button("Save"),)),
+            .end(button("Save")),
         toggle_group("Formatting", vec![
             ListItem::new("bold", "Bold").with_icon("bold"),
             ListItem::new("italic", "Italic").with_icon("italic"),
@@ -396,14 +397,16 @@ fn editor_actions() -> impl IntoView {
 移動と同時に一つを選ぶ排他的な選択には
 `radio_group(..).variant(kivact::ui::RadioGroupVariant::Segmented)` を使います。
 
-`button_group` は `IntoChildren` を通して任意の操作部品を受け取ります。
+`button_group` は子として任意の操作部品を受け取ります。
 `button_group_separator()` と `button_group_text(..)` はフォーカスを取りません。
+横に並べたグループでは、テキスト欄がほかの部品の残した幅を使います。
+グループの中に置いたグループは、間隔を空けて並びます。
 どのグループでも `.orientation(Orientation::Vertical)` で配置と操作の向きを
 変えられます。無効化には共通の `Element` の `.disabled(source)` を使います。
 テーマは対応する部品のテーマ変数と `kivact::ui::theme` の `<Name>Theme` の表で見た目を変えます。
 呼び出し側のスタイルは、それらより優先します。
 
-`radio_group(...).item_node(|target, item, state| target.with_node(...))` は、キットのキーボードヒントなどを付けるために完成済みの標準ターゲットを渡します。受け取った target に modifier を付けて返し、別のネイティブなフォーカスや選択の owner を作らないでください。`.item(...)` は内容だけを置き換え、両方の slot を組み合わせられます。
+`radio_group(...).item_node(|target, item, state| target.with_node(...))` は、キットのキーボードヒントなどを付けるために完成済みの標準ターゲットを渡します。受け取った target に modifier を付けて返し、別のネイティブなフォーカスや選択の owner を作らないでください。`.item(...)` は内容だけを置き換え、両方の slot を組み合わせられます。`toggle_group` にも同じ 2 つの slot があります。
 
 ### Picker の操作と touch sheet
 

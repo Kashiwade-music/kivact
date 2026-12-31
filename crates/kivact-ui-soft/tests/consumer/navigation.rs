@@ -26,9 +26,9 @@ fn rtl_toolbar_moves_between_unwrapped_slots_in_visual_order() {
         || {
             provide_direction(ReadingDirection::Rtl, || {
                 kivact::ui::toolbar("Document tools")
-                    .start((kivact::ui::button("Start"),))
-                    .center((kivact::ui::button("Center"),))
-                    .end((kivact::ui::button("End"),))
+                    .start(kivact::ui::button("Start"))
+                    .center(kivact::ui::button("Center"))
+                    .end(kivact::ui::button("End"))
             })
         },
     );
@@ -109,7 +109,7 @@ fn layout_components_mount_and_interact() {
                 kivact::ui::card(text("Selectable"))
                     .name("Select option")
                     .selected(selected),
-                kivact::ui::disclosure("Disclosure", open).content(|| text("Disclosure body")),
+                kivact::ui::disclosure("Disclosure", open, || text("Disclosure body")),
                 kivact::ui::pagination(20usize, page)
                     .window(kivact::ui::PaginationWindow::Buffered),
                 kivact::ui::tabs(
@@ -354,9 +354,7 @@ fn canonical_dots_wrap_actual_focus_and_summary_tracks_item_units() {
             let size = signal(20u32);
             (
                 size,
-                kivact::ui::pagination(0usize, signal(1usize))
-                    .total_items(95u64)
-                    .page_size(size)
+                kivact::ui::pagination(kivact::ui::PagedItems::new(95u64, size), signal(1usize))
                     .summary(|facts| {
                         text(move || {
                             let facts = facts.get();
@@ -626,9 +624,11 @@ fn an_open_given_inside_a_navigation_group_is_reported() {
     let screen = render_with(
         RenderOptions::with_theme(soft::theme(ThemeMode::Light)).window_size(900.0, 650.0),
         || {
-            soft::top_nav().start((soft::top_nav_mega_menu("Resources")
-                .open(signal(false))
-                .items(|| soft::top_nav_mega_menu_item("Guide").on_press(|| {})),))
+            soft::top_nav().start(
+                soft::top_nav_mega_menu("Resources")
+                    .open(signal(false))
+                    .items(|| soft::top_nav_mega_menu_item("Guide").on_press(|| {})),
+            )
         },
     );
     assert!(

@@ -451,6 +451,7 @@ constant_value!(
     kivact_types::Placement,
     kivact_types::OverlayAlign,
     kivact_types::Rect,
+    kivact_types::Edges<f64>,
     kivact_types::SemanticsText,
     std::ops::Range<usize>
 );

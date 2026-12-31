@@ -137,7 +137,7 @@ fn main() -> kivact::Result<()> {
 | ノード・ソケット・リンクと、引き出し中のリンクを描く | ノードとリンクを保存し、各ノードに一意の `id` を付ける |
 | `can_connect` で接続先を強調し、`true` を返したときだけ `Connect` を報告する | `apply` でも規則をもう一度検査する。`Connect` は重複や入力の置き換えの処理なしで届く |
 | `Move`・`Connect`・`Disconnect`・`Delete`・`ToggleMute`・`Control` の要求を報告する | 要求を適用、制約、または無視する |
-| 選択（`NodeState::selection`、`NodeState::link`）とパン/ズーム（`NodeState::transform`）をシグナルで持つ | それらを自分のシグナルに差し替えて、読み取りや保存をする |
+| 選択（`NodeState::selection`）とパン/ズーム（`NodeState::transform`）をシグナルで持つ | それらを自分のシグナルに差し替えて、読み取りや保存をする |
 
 実際に役立つ細かい点です。
 
@@ -173,7 +173,7 @@ let controls = vec![
 
 ## 表示状態を保持する
 
-`NodeState` は、3 つのシグナルを持つ `Copy` の構造体です。`selection`（ノードの ID）、`link`（選択中のリンク）、`transform`（パンのオフセットと拡大率を持つ `ZoomPan`）です。ドキュメントを開いたときに表示を復元するには、自分のシグナルを作り、それを使って構造体を組み立てます。
+`NodeState` は、2 つのシグナルを持つ `Copy` の構造体です。`selection`（`NodeSelection`。選択中のノードの ID を持つ `Nodes` か、選択中の 1 本の `Link`）と `transform`（パンのオフセットと拡大率を持つ `ZoomPan`）です。ドキュメントを開いたときに表示を復元するには、自分のシグナルを作り、それを使って構造体を組み立てます。
 
 ```rust,no_run
 use kivact::interaction::ZoomPan;
@@ -181,7 +181,7 @@ use kivact::prelude::*;
 use kivact_ui_creative as ui;
 
 let transform = signal(ZoomPan::default());
-let selection = signal(Vec::<u64>::new());
+let selection = signal(ui::NodeSelection::Nodes(vec![1, 2]));
 let state = ui::NodeState {
     transform,
     selection,

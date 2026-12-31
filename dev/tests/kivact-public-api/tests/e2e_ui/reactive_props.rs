@@ -1,5 +1,5 @@
 //! Role: Verify reactive standard-control props preserve the mounted control.
-use kivact::interaction::{RangeThumb, ScalarRange, ScalarStep, use_range_scalar, use_scalar};
+use kivact::interaction::{ScalarRange, ScalarStep, use_range_scalar, use_scalar};
 use kivact::prelude::*;
 use kivact_public_api_tests::support::mount;
 
@@ -15,22 +15,17 @@ fn reactive_component_props_update_without_remounting() {
         let scalar = use_scalar(value, range)
             .key_step(move || ScalarStep::Value(step.get()))
             .unwrap();
-        let ends = use_range_scalar(low, high, range)
+        let ends = use_range_scalar([low, high], range)
             .key_step(move || ScalarStep::Value(step.get()))
             .unwrap();
+        let [low_thumb, high_thumb] = ends.thumbs();
         (
             (size, step, value, low, high),
             column((
                 button("Resize").size(size).test_id("resize"),
                 node().part(scalar.thumb()).name("Scalar").test_id("scalar"),
-                node()
-                    .part(ends.thumb(RangeThumb::Low))
-                    .name("Low")
-                    .test_id("low"),
-                node()
-                    .part(ends.thumb(RangeThumb::High))
-                    .name("High")
-                    .test_id("high"),
+                node().part(low_thumb.thumb()).name("Low").test_id("low"),
+                node().part(high_thumb.thumb()).name("High").test_id("high"),
             )),
         )
     });

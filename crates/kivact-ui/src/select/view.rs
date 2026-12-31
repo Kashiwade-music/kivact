@@ -1,384 +1,345 @@
-//! Role: The select builder, its trigger, option rows and popup surface.
+//! Role: The select component, its trigger, option rows and popup surface.
 
-use crate::control_size::ControlSize;
-use crate::helpers::{is_named, report_unnamed};
-use crate::layer::{with_base_recipe_style, with_recipe_style};
-use crate::select::look::SelectTheme;
-use crate::select::look::SelectTriggerState;
-use kivact_core::state::{Callback, IntoText, IntoValue, Signal, Value, binding, callback};
-use kivact_core::style::style;
-use kivact_core::view::{
-    Element, Handled, HandlerResult, IntoView, Node, NodeRef, Placement, PopupKind, View, column,
-    for_each, node, overlay, scroll, show, text,
+use crate::control_scope::leave_groups;
+use crate::control_semantics::{ControlSemantics, either};
+use crate::control_size::{ControlSize, default_control_size};
+use crate::helpers::placement_over;
+use crate::layer::with_recipe_style;
+use crate::select::look::{SelectSurfaceState, SelectTheme};
+use crate::select::presentation::SelectPresentation;
+use crate::select::rows::{OptionContent, OptionRows, custom_content};
+use crate::select::scroll_arrow::scroll_arrow;
+use crate::select::trigger::TriggerFace;
+use kivact_core::custom::{Caller, Part};
+use kivact_core::geometry::Edge;
+use kivact_core::i18n::message;
+use kivact_core::state::{
+    Callback, IntoValue, ItemKey, Signal, Value, binding, callback, memo, signal,
 };
-use kivact_core::view::{Variant, Variants};
-use kivact_interaction::{ListItem, ListItemState, PopupState};
-use kivact_macros::Prop;
-use std::panic::Location;
+use kivact_core::style::{ScrollbarWidth, Visibility, style, use_theme};
+use kivact_core::view::{
+    EditPhase, Element, Handled, IntoView, Node, NodeRef, PopupKind, SurfacePlacement, Variants,
+    View, ViewFn, WithPopup, column, for_each, node, node_ref, overlay, scroll, show, text,
+    with_popup,
+};
+use kivact_interaction::{
+    IntoSelection, ListItem, ListItemState, PopupState, SelectApi, Selection, use_select,
+};
+use kivact_macros::component;
 use std::rc::Rc;
 
-/// What an option row shows, from its item and its state.
-type OptionContent<K> = kivact_core::view::ViewFn<(Value<ListItem<K>>, Value<ListItemState>)>;
+/// Builds the surface that holds the options after a touch: from the select's
+/// name, whether it is shown, the trigger and the list of options.
+type SheetFactory = Rc<dyn Fn(Value<String>, Signal<bool>, NodeRef, ViewFn) -> View>;
 
-/// Recipe variant supplied to options mounted in a select's touch sheet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Prop)]
-pub struct SelectSheetOption(pub ControlSize);
-
-impl Variant for SelectSheetOption {}
-
-type TouchSheet = (Rc<dyn Fn() -> bool>, SheetFactory);
-
-type OptionRows = Rc<dyn Fn(bool) -> View>;
-
-type SheetContent = kivact_core::view::ViewFn;
-
-type SheetFactory = Rc<dyn Fn(Value<String>, Signal<bool>, NodeRef, SheetContent) -> View>;
-
-pub struct Select<K: kivact_core::state::ItemKey> {
-    root: Node,
-    settings: SelectOptions<K>,
-}
-
-struct SelectOptions<K: kivact_core::state::ItemKey> {
-    label: Option<Value<String>>,
-    options: Value<Vec<ListItem<K>>>,
-    selected: Signal<Option<K>>,
-    on_edit: Option<kivact_core::state::Callback<kivact_core::view::EditPhase>>,
-    placeholder: Option<Value<String>>,
-    preview: Option<Callback<Option<K>>>,
-    icon: Option<View>,
-    size: Value<ControlSize>,
-    trigger: Option<View>,
-    option: Option<OptionContent<K>>,
-    arrow_open: Value<bool>,
-    keep_trigger_focus: Value<bool>,
-    touch_sheet: Option<TouchSheet>,
-    open: Option<Signal<bool>>,
-    at: &'static Location<'static>,
-}
-
-/// A themed keyed select whose value, focus and keys belong to interaction.
+/// A button that shows the chosen one of `items` and opens the list to choose
+/// from.
 ///
-/// The trigger shows the selected option's label and the theme's
-/// `chevron-down` icon; an option row shows its icon, its label over its
-/// description and, while it is the selected one, the theme's `check` icon.
-/// [`option`](Select::item) replaces what an option row shows, the check
-/// included. Name it with [`label`](Select::label), or with
-/// [`field`](crate::field).
-#[track_caller]
-pub fn select<K: kivact_core::state::ItemKey>(
-    items: impl IntoValue<Vec<ListItem<K>>>,
-    selected: kivact_core::state::Signal<Option<K>>,
-) -> Select<K> {
-    Select {
-        root: node(),
-        settings: SelectOptions {
-            label: None,
-            options: items.into_value(),
-            selected,
-            placeholder: None,
-            on_edit: None,
-            preview: None,
-            icon: None,
-            size: crate::control_size::default_control_size().into_value(),
-            trigger: None,
-            option: None,
-            arrow_open: false.into_value(),
-            keep_trigger_focus: true.into_value(),
-            touch_sheet: None,
-            open: None,
-            at: Location::caller(),
-        },
-    }
-}
-
-impl<K: kivact_core::state::ItemKey> Select<K> {
-    /// The trigger's accessible name (a name given to the root with `.name`
-    /// wins over it). Inside a [`field`](crate::field) the field's label
-    /// names it.
-    #[track_caller]
-    pub fn label(mut self, label: impl IntoText) -> Self {
-        self.settings.label = Some(label.into_text_value());
-        self
-    }
-
-    /// Observe the beginning and commit of each value edit.
-    pub fn on_edit<R: kivact_core::view::HandlerResult>(
-        mut self,
-        f: impl Fn(kivact_core::view::EditPhase) -> R + 'static,
-    ) -> Self {
-        self.settings.on_edit = Some(kivact_core::state::callback(f));
-        self
-    }
-}
-
-impl<K: kivact_core::state::ItemKey> Select<K> {
-    /// Use this signal as the select's open state.
-    pub fn open(mut self, open: Signal<bool>) -> Self {
-        self.settings.open = Some(open);
-        self
-    }
-
-    /// Open the options on a bare ArrowDown or ArrowUp without selecting.
-    #[track_caller]
-    pub fn open_on_arrow(mut self, enabled: impl IntoValue<bool>) -> Self {
-        self.settings.arrow_open = enabled.into_value();
-        self
-    }
-
-    /// Keep keyboard focus on the trigger while highlighting options.
-    #[track_caller]
-    pub fn keep_trigger_focus(mut self, enabled: impl IntoValue<bool>) -> Self {
-        self.settings.keep_trigger_focus = enabled.into_value();
-        self
-    }
-
-    /// Choose the surface used for touch activation. Keyboard and mouse keep
-    /// the anchored list; adaptive presentation follows touch capabilities.
-    pub fn presentation(self, presentation: crate::SelectPresentation) -> Self {
-        self.touch_sheet(
-            move || presentation.uses_sheet(),
-            |label, open, _anchor, content| {
-                crate::dialog(label, open)
-                    .mode(crate::dialog::DialogKind::Drawer(
-                        kivact_core::geometry::Edge::Bottom,
-                    ))
-                    .content(move || content.call(()))
-            },
-        )
-    }
-
-    /// Present touch taps in an alternate modal surface when eligible.
-    /// Mouse and keyboard always use the regular popup. The modal factory
-    /// receives the label, its open binding, trigger ref, and listbox builder.
-    pub fn touch_sheet<V: IntoView>(
-        mut self,
-        eligible: impl Fn() -> bool + 'static,
-        factory: impl Fn(Value<String>, Signal<bool>, NodeRef, kivact_core::view::ViewFn) -> V + 'static,
-    ) -> Self {
-        self.settings.touch_sheet = Some((
-            Rc::new(eligible),
-            Rc::new(move |label, open, anchor, content| {
-                factory(label, open, anchor, content).into_view()
-            }),
-        ));
-        self
-    }
-
-    #[track_caller]
-    pub fn placeholder(mut self, text: impl IntoText) -> Self {
-        self.settings.placeholder = Some(text.into_text_value());
-        self
-    }
-    pub fn on_active_change<R: HandlerResult>(
-        mut self,
-        preview: impl Fn(Option<K>) -> R + 'static,
-    ) -> Self {
-        self.settings.preview = Some(callback(preview));
-        self
-    }
-    pub fn icon(mut self, icon: impl IntoView) -> Self {
-        self.settings.icon = Some(icon.into_view());
-        self
-    }
-    /// Show `trigger` as the select's trigger instead of the selected item's
-    /// label; the select keeps its behavior, popup and semantics.
-    pub fn trigger(mut self, trigger: impl IntoView) -> Self {
-        self.settings.trigger = Some(trigger.into_view());
-        self
-    }
-    /// The size (default [`ControlSize::Medium`]), given to the trigger
-    /// recipe in [`SelectTriggerState::size`]; the recipe sizes the trigger
-    /// by it.
-    #[track_caller]
-    pub fn size(mut self, size: impl IntoValue<ControlSize>) -> Self {
-        self.settings.size = size.into_value();
-        self
-    }
-    /// What each option row shows, built once per row from its item and
-    /// its state (both reactive). The row itself, its keys, its semantics
-    /// and its recipe stay the component's.
-    ///
-    /// ```no_run
-    /// use kivact::prelude::*;
-    ///
-    /// fn fruit() -> impl IntoView {
-    ///     let chosen = signal(None::<&str>);
-    ///     let options = vec![ListItem::new("apple", "Apple"), ListItem::new("pear", "Pear")];
-    ///     select(options, chosen).label("Fruit").item(|item, state| {
-    ///         text(move || {
-    ///             let mark = if state.get().selected { "* " } else { "" };
-    ///             format!("{mark}{}", item.get().label())
-    ///         })
-    ///     })
-    /// }
-    /// ```
-    pub fn item<V: IntoView>(
-        mut self,
-        content: impl Fn(Value<ListItem<K>>, Value<ListItemState>) -> V + 'static,
-    ) -> Self {
-        self.settings.option = Some(kivact_core::view::ViewFn::from(move |(item, state)| {
-            content(item, state)
-        }));
-        self
-    }
-}
-
-impl<K: kivact_core::state::ItemKey> Element for Select<K> {
-    fn node_mut(&mut self) -> &mut Node {
-        &mut self.root
-    }
-}
-
-impl<K: kivact_core::state::ItemKey> IntoView for Select<K> {
-    fn into_view(mut self) -> View {
-        let variants = self.root.authored().variants();
-        let (behavior, open) = configure_select(&self.settings);
-        let anchor = kivact_core::view::node_ref();
-        let shown = behavior.is_open();
-        let sheet_open = behavior.is_sheet_open();
-        let (trigger, sheet_factory) =
-            select_trigger(behavior, &mut self.root, self.settings.touch_sheet.take());
-
-        let state = trigger.state();
-        let (options, selected, size) = (
-            self.settings.options,
-            self.settings.selected.into_value(),
-            self.settings.size,
-        );
-        let trigger_state = trigger_projection(state, options, selected, size);
-        self.root = with_base_recipe_style(
-            self.root,
-            |r: &SelectTheme| r.trigger_recipe(),
-            &variants,
-            move || trigger_state.get(),
-        );
-        let named = is_named(&mut self.root) || self.settings.label.is_some();
-        report_unnamed(named, "select", self.settings.at);
-        if let (Some(label), None) = (self.settings.label, self.root.accessible_name()) {
-            self.root = self.root.name(label);
+/// `selected` is a `Signal<Option<K>>` for one choice or a `Signal<Vec<K>>`
+/// for several: then a press adds or removes an option and the list stays
+/// open. The keys and the focus are those of
+/// [`use_select`](kivact_interaction::use_select). Name it with `label`, or
+/// put it in a [`field`](crate::field), which also marks it invalid or
+/// disabled.
+///
+/// - `placeholder` is shown while nothing is chosen. With `clearable` it is
+///   also the first option of a single choice, which takes the choice back.
+/// - `size` is the height (by default the size of the group around it).
+/// - `icon` is drawn before the text; `value` replaces the text, for a trigger
+///   that shows more than the label (the options stay named by their labels).
+/// - `item` replaces what an option shows, its check included. It is built once
+///   per option from its item and its state, both reactive.
+/// - Options given a [`ListItem::with_group`] are listed under headings;
+///   `separators` draws a line between the groups.
+/// - `placement` is the side of the trigger the list opens on. `item_aligned`
+///   lays the list over the trigger instead, with the chosen option on the
+///   trigger's text. The theme decides when neither is given
+///   ([`SelectTheme::item_aligned`]).
+/// - `keep_width` makes the trigger as wide as its widest option, so a choice
+///   does not resize it.
+/// - `open` is the caller's own open state; `open_on_arrow` opens the list on
+///   an arrow key instead of changing the choice; `keep_trigger_focus` (on by
+///   default) leaves the focus on the trigger while the list is open.
+/// - `presentation` moves the options to a bottom sheet after a touch, and
+///   `sheet` builds that surface.
+/// - `on_edit` observes each choice and `on_active_change` the option being
+///   tried out while the list is open.
+///
+/// ```no_run
+/// use kivact::prelude::*;
+///
+/// fn food() -> impl IntoView {
+///     let chosen = signal(None::<&str>);
+///     let options = vec![
+///         ListItem::new("apple", "Apple").with_group("Fruits"),
+///         ListItem::new("pear", "Pear").with_group("Fruits"),
+///         ListItem::new("leek", "Leek").with_group("Vegetables"),
+///     ];
+///     select(options, chosen)
+///         .label("Food")
+///         .placeholder("Choose a food")
+///         .separators(true)
+/// }
+/// ```
+///
+/// ```no_run
+/// use kivact::prelude::*;
+///
+/// fn marked() -> impl IntoView {
+///     let chosen = signal(Vec::<&str>::new());
+///     let options = vec![ListItem::new("apple", "Apple"), ListItem::new("pear", "Pear")];
+///     select(options, chosen)
+///         .label("Fruits")
+///         .value(text(move || format!("{} chosen", chosen.with(Vec::len))))
+///         .item(|item, state| {
+///             text(move || {
+///                 let mark = if state.get().selected { "* " } else { "" };
+///                 format!("{mark}{}", item.get().label())
+///             })
+///         })
+/// }
+/// ```
+#[component]
+pub fn select<K: ItemKey, S: IntoSelection<K>>(
+    items: Value<Vec<ListItem<K>>>,
+    selected: S,
+    label: Option<Value<String>>,
+    placeholder: Option<Value<String>>,
+    clearable: Option<Value<bool>>,
+    size: Option<Value<ControlSize>>,
+    icon: Option<View>,
+    value: Option<View>,
+    item: Option<Rc<dyn Fn(Value<ListItem<K>>, Value<ListItemState>) -> View>>,
+    #[prop(default = false)] separators: bool,
+    placement: Option<SurfacePlacement>,
+    item_aligned: Option<bool>,
+    #[prop(default = false)] keep_width: bool,
+    open: Option<Signal<bool>>,
+    #[prop(default = false)] open_on_arrow: Value<bool>,
+    #[prop(default = true)] keep_trigger_focus: Value<bool>,
+    #[prop(default = SelectPresentation::Popover)] presentation: SelectPresentation,
+    sheet: Option<Rc<dyn Fn(Value<String>, Signal<bool>, NodeRef, ViewFn) -> View>>,
+    on_edit: Option<Callback<EditPhase>>,
+    on_active_change: Option<Callback<Option<K>>>,
+    #[caller] caller: Caller,
+) -> impl Element {
+    let variants = caller.variants();
+    let semantics = ControlSemantics::of(&caller, label).beside_caller("select", &caller);
+    let size = size.unwrap_or_else(|| default_control_size().into_value());
+    let theme = use_theme().get().ext::<SelectTheme>();
+    let over_trigger =
+        item_aligned.unwrap_or_else(|| placement.is_none() && *theme.item_aligned_value());
+    let theme = *theme.placement_value();
+    let face = Face {
+        variants,
+        disabled: either(caller.disabled(), semantics.disabled),
+        invalid: caller.invalid().or(semantics.invalid),
+        semantics,
+        placeholder,
+        size,
+        icon,
+        value,
+        separators,
+        placement: placement_over(placement, theme),
+        over_trigger,
+        keep_width,
+        open: open.unwrap_or_else(|| signal(false)),
+        open_on_arrow,
+        keep_trigger_focus,
+        presentation,
+        sheet: sheet.unwrap_or_else(|| Rc::new(bottom_drawer)),
+        on_edit,
+    };
+    let content = item.map(custom_content);
+    match (selected.into_selection(), clearable) {
+        (Selection::Single(selected), Some(clearable)) => {
+            with_none(items, selected, clearable, content, on_active_change, &face).view(face)
         }
-        let name = self.root.accessible_name();
-        let label = kivact_core::state::memo(move || {
-            name.as_ref().map(|read| read.get()).unwrap_or_default()
-        });
-        let indicator = with_recipe_style(
-            node(),
-            |r: &SelectTheme| r.indicator_recipe(),
-            &variants,
-            move || state.get(),
-        )
-        .child(kivact_core::view::icon("chevron-down"));
-        let trigger = self
-            .root
-            .node_ref(anchor)
-            .part(trigger)
-            .child(self.settings.icon)
-            .child(trigger_content(self.settings.trigger, behavior.label()))
-            .child(indicator);
-        let build = option_rows(
-            behavior,
-            self.settings.options,
-            self.settings.option,
-            size,
-            variants.clone(),
-        );
-        let surface = popup_surface(behavior, anchor, label, variants, build.clone());
-        let sheet = sheet_factory.map(|factory| {
-            let visible = binding(
-                move || shown.get() && sheet_open.get(),
-                move |show| {
-                    if !show {
-                        open.set(false);
-                    }
-                },
-            );
-            factory(
-                label,
-                visible,
-                anchor,
-                kivact_core::view::ViewFn::from(move |()| {
-                    column(build(true))
-                        .part(behavior.sheet_content())
-                        .name(label)
-                }),
-            )
-        });
-        (trigger, surface, sheet).into_view()
+        (selected, _) => Choices {
+            items,
+            selected,
+            content,
+            on_active_change,
+            is_none: |_| false,
+        }
+        .view(face),
     }
 }
 
-/// The trigger's content: the caller's `trigger`, or else the selected label.
-fn trigger_content(trigger: Option<View>, label: Value<String>) -> View {
-    trigger.unwrap_or_else(|| {
-        text(label)
-            .style(style().flex_grow(1).single_line())
-            .into_view()
-    })
+/// The options of a select and what is chosen among them.
+struct Choices<K: ItemKey> {
+    items: Value<Vec<ListItem<K>>>,
+    selected: Selection<K>,
+    content: Option<OptionContent<K>>,
+    on_active_change: Option<Callback<Option<K>>>,
+    /// Whether a key is the option that stands for no choice.
+    is_none: fn(&K) -> bool,
 }
 
-/// Apply sheet size variants during styling so live sizes preserve row identity.
-pub(crate) fn with_option_style(
-    root: Node,
-    pick: fn(&SelectTheme) -> &crate::recipe::Recipe<ListItemState>,
-    variants: &Variants,
-    state: Value<ListItemState>,
+/// The choice among `items` and, before them while `clearable` is on, the placeholder as an option
+/// that stands for no choice.
+fn with_none<K: ItemKey>(
+    items: Value<Vec<ListItem<K>>>,
+    selected: Signal<Option<K>>,
+    clearable: Value<bool>,
+    content: Option<OptionContent<K>>,
+    on_active_change: Option<Callback<Option<K>>>,
+    face: &Face,
+) -> Choices<Option<K>> {
+    let none = face
+        .placeholder
+        .unwrap_or_else(|| message("select.placeholder", "Select…"));
+    let rows = memo(move || {
+        let some = items.get().into_iter().map(|item| {
+            let key = item.key().clone();
+            item.with_key(Some(key))
+        });
+        (clearable.get().then(|| ListItem::new(None, none)))
+            .into_iter()
+            .chain(some)
+            .collect()
+    });
+    Choices {
+        items: rows,
+        selected: Selection::Single(binding(
+            move || Some(selected.get()),
+            move |key| selected.set(key.flatten()),
+        )),
+        content: content.map(|content| -> OptionContent<Option<K>> {
+            Rc::new(move |item, state| {
+                let key = item.with_untracked(|item| item.key().clone())?;
+                content(memo(move || item.get().with_key(key.clone())), state)
+            })
+        }),
+        on_active_change: on_active_change
+            .map(|preview| callback(move |key: Option<Option<K>>| preview.try_call(key.flatten()))),
+        is_none: Option::is_none,
+    }
+}
+
+/// What the caller asked of a select besides its options.
+struct Face {
+    /// What the trigger is marked with besides the caller's own modifiers.
+    semantics: ControlSemantics,
+    variants: Variants,
+    disabled: Option<Value<bool>>,
+    invalid: Option<Value<bool>>,
+    placeholder: Option<Value<String>>,
     size: Value<ControlSize>,
-    sheet: bool,
-) -> Node {
-    let variants = variants.clone();
-    root.style(move || {
-        let variants = if sheet {
-            variants.clone().with(SelectSheetOption(size.get()))
-        } else {
-            variants.clone()
+    icon: Option<View>,
+    value: Option<View>,
+    separators: bool,
+    placement: SurfacePlacement,
+    over_trigger: bool,
+    keep_width: bool,
+    open: Signal<bool>,
+    open_on_arrow: Value<bool>,
+    keep_trigger_focus: Value<bool>,
+    presentation: SelectPresentation,
+    sheet: SheetFactory,
+    on_edit: Option<Callback<EditPhase>>,
+}
+
+impl<K: ItemKey> Choices<K> {
+    /// The trigger, its popup and its touch sheet.
+    fn view(self, face: Face) -> WithPopup {
+        let mut behavior = use_select(self.items, self.selected, face.open)
+            .open_on_arrow(face.open_on_arrow)
+            .keep_trigger_focus(face.keep_trigger_focus);
+        if let Some(on_edit) = face.on_edit {
+            behavior = behavior.on_edit(move |phase| on_edit.call(phase));
+        }
+        if let Some(placeholder) = face.placeholder {
+            behavior = behavior.placeholder(placeholder);
+        }
+        if let Some(preview) = self.on_active_change {
+            behavior = behavior.on_active_change(move |key| preview.try_call(key));
+        }
+        let (selected, is_none) = (self.selected, self.is_none);
+        let unknown = behavior.is_placeholder();
+        let parts = Parts {
+            behavior,
+            items: self.items,
+            size: face.size,
+            name: face.semantics.text(),
+            variants: face.variants,
+            anchor: node_ref(),
+            line_up: LineUp {
+                value: node_ref(),
+                option: node_ref(),
+            },
+            placeholder: face.placeholder,
+            unchosen: memo(move || {
+                unknown.get()
+                    || match selected {
+                        Selection::Single(key) => key.with(|key| key.as_ref().is_some_and(is_none)),
+                        Selection::Multiple(_) => false,
+                    }
+            }),
+            item: self.content,
+            separators: face.separators,
         };
-        let theme = kivact_core::style::use_theme().get();
-        pick(&theme.ext::<SelectTheme>()).style(
-            &theme,
-            &crate::recipe::Look::of(state.get(), variants.clone()),
-        )
-    })
+        let trigger = parts.trigger_part(face.disabled, face.presentation);
+        let control = parts.trigger(
+            face.semantics.give_to(node()),
+            trigger,
+            face.icon,
+            face.value,
+            face.keep_width,
+            face.invalid,
+        );
+        let popup = parts.popup(face.placement, face.over_trigger);
+        let sheet = (face.presentation != SelectPresentation::Popover)
+            .then(|| parts.sheet(face.open, face.sheet));
+        with_popup(control, (popup, sheet))
+    }
 }
 
-/// Apply independent interaction configuration before constructing select parts.
-fn configure_select<K: kivact_core::state::ItemKey>(
-    settings: &SelectOptions<K>,
-) -> (kivact_interaction::SelectApi<K>, Signal<bool>) {
-    let open = settings
-        .open
-        .unwrap_or_else(|| kivact_core::state::signal(false));
-    let mut behavior = kivact_interaction::use_select(settings.options, settings.selected, open)
-        .open_on_arrow(settings.arrow_open)
-        .keep_trigger_focus(settings.keep_trigger_focus);
-    if let Some(observer) = settings.on_edit {
-        behavior = behavior.on_edit(move |phase| observer.call(phase));
-    }
-    if let Some(text) = settings.placeholder {
-        behavior = behavior.placeholder(text);
-    }
-    if let Some(preview) = settings.preview {
-        behavior = behavior.on_active_change(move |key| preview.try_call(key));
-    }
-    (behavior, open)
+/// The nodes an item-aligned list lines up: the trigger's text and the text of
+/// the option chosen when the list opened.
+#[derive(Clone, Copy)]
+struct LineUp {
+    value: NodeRef,
+    option: NodeRef,
 }
 
-/// Recognize touch-sheet activation while preserving the canonical trigger part.
-pub(crate) fn select_trigger<K: kivact_core::state::ItemKey>(
-    behavior: kivact_interaction::SelectApi<K>,
-    root: &mut Node,
-    touch_sheet: Option<TouchSheet>,
-) -> (kivact_core::custom::Part<PopupState>, Option<SheetFactory>) {
-    let shown = behavior.is_open();
-    let sheet_open = behavior.is_sheet_open();
-    if let Some((eligible, factory)) = touch_sheet {
-        let disabled = root.accessible_disabled();
+/// What the trigger, the popup and the sheet of one select are built from.
+#[derive(Clone)]
+struct Parts<K: ItemKey> {
+    behavior: SelectApi<K>,
+    items: Value<Vec<ListItem<K>>>,
+    size: Value<ControlSize>,
+    name: Value<String>,
+    variants: Variants,
+    anchor: NodeRef,
+    line_up: LineUp,
+    placeholder: Option<Value<String>>,
+    /// Whether the trigger shows the placeholder.
+    unchosen: Value<bool>,
+    item: Option<OptionContent<K>>,
+    separators: bool,
+}
+
+impl<K: ItemKey> Parts<K> {
+    /// The trigger's behavior. A presentation with a sheet opens it after a
+    /// completed touch; the mouse and the keyboard always open the popup.
+    fn trigger_part(
+        &self,
+        disabled: Option<Value<bool>>,
+        presentation: SelectPresentation,
+    ) -> Part<PopupState> {
+        let behavior = self.behavior;
+        if presentation == SelectPresentation::Popover {
+            return behavior.trigger();
+        }
+        let shown = behavior.is_open();
+        let in_sheet = behavior.is_sheet_open();
         let tap = kivact_interaction::use_sheet_tap(move || {
-            !shown.get() && !disabled.as_ref().is_some_and(|read| read.get())
+            !shown.get() && !disabled.is_some_and(|disabled| disabled.get())
         });
-        let trigger = behavior.trigger_with_sheet(move || tap.take_tap() && eligible());
-        let trigger_state = trigger.state();
-        let trigger = kivact_core::custom::Part::new(trigger_state, move |host| {
+        let trigger =
+            behavior.trigger_with_sheet(move || tap.take_tap() && presentation.uses_sheet());
+        Part::new(trigger.state(), move |host| {
             host.part(trigger)
                 .part(tap.target())
                 .on_pointer(move |event| {
@@ -386,144 +347,166 @@ pub(crate) fn select_trigger<K: kivact_core::state::ItemKey>(
                     Handled::No
                 })
                 .has_popup(move || {
-                    Some(if sheet_open.get() {
+                    Some(if in_sheet.get() {
                         PopupKind::Dialog
                     } else {
                         PopupKind::ListBox
                     })
                 })
-        });
-        (trigger, Some(factory))
-    } else {
-        (behavior.trigger(), None)
+        })
     }
-}
 
-/// Build the same keyed options for popup and sheet presentation.
-pub(crate) fn option_rows<K: kivact_core::state::ItemKey>(
-    behavior: kivact_interaction::SelectApi<K>,
-    options: Value<Vec<ListItem<K>>>,
-    slot: Option<OptionContent<K>>,
-    size: Value<ControlSize>,
-    variants: Variants,
-) -> OptionRows {
-    let body_variants = variants.clone();
-    Rc::new(move |sheet: bool| {
-        let slot = slot.clone();
-        let rows = body_variants.clone();
-        for_each(
-            options,
+    /// The trigger: the caller's icon, the chosen label (or the caller's
+    /// `value`) and the theme's `chevron-down`.
+    fn trigger(
+        &self,
+        root: Node,
+        part: Part<PopupState>,
+        icon: Option<View>,
+        value: Option<View>,
+        keep_width: bool,
+        invalid: Option<Value<bool>>,
+    ) -> Node {
+        let shown = value.unwrap_or_else(|| {
+            text(self.behavior.label())
+                .style(style().single_line())
+                .into_view()
+        });
+        let widest = keep_width.then(|| self.widths());
+        TriggerFace {
+            icon,
+            value: (shown, widest).into_view(),
+            value_ref: self.line_up.value,
+            size: self.size,
+            placeholder: self.unchosen,
+            invalid,
+            searchable: false,
+            variants: self.variants.clone(),
+        }
+        .view(root.node_ref(self.anchor), part)
+    }
+
+    /// Every option's label and the placeholder at no height, so that the box
+    /// holding them is as wide as the widest.
+    fn widths(&self) -> Node {
+        let labels = for_each(
+            self.items,
             |item| item.key().clone(),
-            move |item| {
-                let key = item.with_untracked(|item| item.key().clone());
-                let variants = &rows;
-                let lines = rows.clone();
-                let part = if sheet {
+            |item| text(move || item.with(ListItem::label)).style(style().single_line()),
+        );
+        column((
+            self.placeholder
+                .map(|text_value| text(text_value).style(style().single_line())),
+            labels,
+        ))
+        .style(style().height(0).visibility(Visibility::Hidden))
+    }
+
+    /// The options, in the popup or in the touch sheet.
+    fn options(&self, sheet: bool) -> View {
+        let behavior = self.behavior;
+        let option_text = self.line_up.option;
+        // The list lines up with the option that is chosen when it opens; it
+        // stays put while several are chosen in it.
+        let aligned = (!sheet).then(|| behavior.initial_option()).flatten();
+        OptionRows {
+            items: self.items,
+            content: self.item.clone(),
+            separators: self.separators,
+            variants: self.variants.clone(),
+            sheet: sheet.then_some(self.size),
+        }
+        .view(
+            move |key| {
+                if sheet {
                     behavior.sheet_item(key)
                 } else {
                     behavior.item(key)
-                };
+                }
+            },
+            move |key| (aligned.as_ref() == Some(key)).then_some(option_text),
+        )
+    }
+
+    /// The floating list, mounted while the select is open outside its sheet.
+    fn popup(&self, placement: SurfacePlacement, over_trigger: bool) -> View {
+        let parts = self.clone();
+        let (shown, in_sheet) = (self.behavior.is_open(), self.behavior.is_sheet_open());
+        show(
+            move || shown.get() && !in_sheet.get(),
+            move || {
+                let part = parts.behavior.content();
                 let state = part.state();
-                let content = match &slot {
-                    Some(slot) => slot.call((item, state)),
-                    None => (
-                        crate::helpers::item_icon(move || item.get().icon().cloned()),
-                        crate::helpers::label_and_description(
-                            move || item.get().label(),
-                            move || item.get().description(),
-                            move |line| {
-                                with_option_style(
-                                    line,
-                                    |r: &SelectTheme| r.description_recipe(),
-                                    &lines,
-                                    state,
-                                    size,
-                                    sheet,
-                                )
-                            },
-                        ),
-                        with_option_style(
-                            node(),
-                            |r: &SelectTheme| r.check_recipe(),
-                            variants,
-                            state,
-                            size,
-                            sheet,
-                        )
-                        .child(kivact_core::view::dynamic(
-                            move || state.get().selected,
-                            |selected| selected.then(|| kivact_core::view::icon("check")),
-                        )),
-                    )
-                        .into_view(),
+                let arrows = *use_theme().get().ext::<SelectTheme>().scroll_arrows_value();
+                let rows = scroll(column(parts.options(false)));
+                let rows = if arrows {
+                    let list = node_ref();
+                    let arrow = |edge| scroll_arrow(list, edge, parts.variants.clone());
+                    let rows = rows
+                        .node_ref(list)
+                        .style(style().min_height(0).scrollbar_width(ScrollbarWidth::None));
+                    column((rows, arrow(Edge::Top), arrow(Edge::Bottom)))
+                } else {
+                    column(rows.style(style().min_height(0)))
                 };
-                with_option_style(
-                    node().part(part),
-                    |r: &SelectTheme| r.option_recipe(),
-                    variants,
-                    state,
-                    size,
-                    sheet,
-                )
-                .child(content)
+                // It shrinks with the space the window leaves for the popup.
+                let list = with_recipe_style(
+                    rows.style(style().min_height(0)),
+                    |r: &SelectTheme| r.surface_recipe(),
+                    &parts.variants,
+                    move || SelectSurfaceState {
+                        open: state.get().open,
+                        item_aligned: over_trigger,
+                        side: placement.side,
+                    },
+                );
+                let layer = overlay(parts.anchor, placement.side, leave_groups(move || list))
+                    .with_node(|node| node.part(part))
+                    .name(parts.name)
+                    .placed(placement)
+                    .at_least_anchor_width();
+                if over_trigger {
+                    layer.line_up(parts.line_up.option, parts.line_up.value)
+                } else {
+                    layer
+                }
             },
         )
         .into_view()
-    })
+    }
+
+    /// The options in the surface `factory` builds, shown after a touch.
+    fn sheet(&self, open: Signal<bool>, factory: SheetFactory) -> View {
+        let (shown, in_sheet) = (self.behavior.is_open(), self.behavior.is_sheet_open());
+        let visible = binding(
+            move || shown.get() && in_sheet.get(),
+            move |show| {
+                if !show {
+                    open.set(false);
+                }
+            },
+        );
+        let parts = self.clone();
+        factory(
+            self.name,
+            visible,
+            self.anchor,
+            ViewFn::from(move |()| {
+                column(parts.options(true))
+                    .part(parts.behavior.sheet_content())
+                    .name(parts.name)
+            }),
+        )
+    }
 }
 
-/// Mount the anchored options only while the popup surface is selected.
-pub(crate) fn popup_surface<K: kivact_core::state::ItemKey>(
-    behavior: kivact_interaction::SelectApi<K>,
-    anchor: NodeRef,
-    label: Value<String>,
-    variants: Variants,
-    popup_build: OptionRows,
-) -> View {
-    let shown = behavior.is_open();
-    let sheet_open = behavior.is_sheet_open();
-    show(
-        move || shown.get() && !sheet_open.get(),
-        move || {
-            let part = behavior.content();
-            let state = part.state();
-            overlay(
-                anchor,
-                Placement::Below,
-                with_recipe_style(
-                    scroll(column(popup_build(false))),
-                    |r: &SelectTheme| r.surface_recipe(),
-                    &variants,
-                    move || state.get(),
-                ),
-            )
-            .with_node(|node| node.part(part))
-            .name(label)
-            .offset(4.0)
-            .at_least_anchor_width()
-        },
-    )
-    .into_view()
-}
-
-/// Project placeholder availability from the actual selected key and option source.
-pub(crate) fn trigger_projection<K: kivact_core::state::ItemKey>(
-    state: Value<PopupState>,
-    options: Value<Vec<ListItem<K>>>,
-    selected: Value<Option<K>>,
-    size: Value<ControlSize>,
-) -> Value<SelectTriggerState> {
-    kivact_core::state::memo(move || {
-        let PopupState { input, open } = state.get();
-        let placeholder = selected.with(|key| {
-            key.as_ref()
-                .is_none_or(|key| options.with(|rows| rows.iter().all(|row| row.key() != key)))
-        });
-        SelectTriggerState {
-            input,
-            open,
-            placeholder,
-            size: size.get(),
-        }
-    })
+/// The standard touch surface: a drawer from the bottom edge.
+fn bottom_drawer(label: Value<String>, open: Signal<bool>, _: NodeRef, content: ViewFn) -> View {
+    crate::dialog(label, open)
+        .kind(crate::dialog::DialogKind::Drawer(
+            kivact_core::geometry::Edge::Bottom,
+        ))
+        .drag_handle(true)
+        .content(move || content.call(()))
+        .into_view()
 }

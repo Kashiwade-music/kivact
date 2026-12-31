@@ -1,53 +1,60 @@
-//! Role: Build the command palette modal, its search and command rows, and its footer.
+//! Role: The command palette builder, its search field and its command rows.
 
-use crate::command_palette::look::CommandPaletteTheme;
+use crate::command_palette::look::{CommandPaletteTheme, CommandPanelState};
+use crate::control_scope::outside_groups;
 use crate::layer::with_recipe_style;
-use kivact_core::custom::PartState;
+use crate::row_group::row_group;
+use kivact_core::custom::{Part, PartState, part};
 use kivact_core::i18n::message;
-use kivact_core::state::{IntoText, IntoValue};
-use kivact_core::state::{Signal, Value, memo};
+use kivact_core::state::{IntoText, IntoValue, ItemKey, Signal, Value, memo};
 use kivact_core::style::{Icon, style, use_theme};
-use kivact_core::view::Element;
 use kivact_core::view::{
-    HandlerResult, IntoView, KeyEvent, Placement, View, dynamic, for_each, node_ref, overlay, show,
+    Element, HandlerResult, IntoView, IntoViewFn, KeyEvent, Node, Placement, Variants, View,
+    ViewFn, column, dynamic, for_each, icon, node, node_ref, overlay, row, scroll, show, text,
 };
-use kivact_core::view::{Variant, Variants};
-use kivact_core::view::{column, icon, node, row, scroll, text};
-use kivact_interaction::{Command, use_command_palette, use_text_edit};
+use kivact_interaction::{
+    Command, CommandListApi, CommandPaletteApi, use_command_list, use_command_palette,
+    use_text_edit,
+};
 use std::rc::Rc;
 
 type Filter<K> = Rc<dyn Fn(&str, &Command<K>) -> bool>;
-type Footer = View;
 
-/// A searchable command palette in a modal, created by [`command_palette`].
-///
-/// It is a view: put it in the tree once; it draws nothing while the palette
-/// is closed.
-pub struct CommandPalette<K: kivact_core::state::ItemKey> {
-    open: Signal<bool>,
+// xtask-allow(state): independent: options of a builder, each written by its own modifier before the list is mounted
+/// A searchable list of commands. Built by [`command_palette`]; its modifiers
+/// go to its panel.
+pub struct CommandPalette<K: ItemKey> {
     commands: Value<Vec<Command<K>>>,
+    open: Option<Signal<bool>>,
     run: Rc<dyn Fn(K) -> kivact_core::Result<()>>,
     filter: Option<Filter<K>>,
     close_on: Option<fn(&KeyEvent) -> bool>,
-    placeholder: Option<Value<String>>,
-    empty: Option<Value<String>>,
-    footer: Option<Footer>,
-    variants: Variants,
+    title: Option<Value<String>>,
+    closable: Value<bool>,
+    placeholder: Value<String>,
+    empty: Value<String>,
+    footer: Option<ViewFn>,
+    root: Node,
 }
 
-/// A command palette shown while `open` is true over `commands`, calling
-/// `run` with the key of the command the user chooses.
+/// A search field over `commands`, which narrow as the user types.
 ///
-/// The palette is a modal `Role::Dialog` named by the message
-/// `palette.label` ("Command palette"), with a search field named by
-/// `palette.search` ("Search commands") over the commands, grouped by
-/// [`Command::group`] and filtered as the user types. The arrow keys move the
-/// active row, Enter or a click runs it and closes the palette (a failing
-/// `run` is reported and leaves it open), Escape closes it, and the focus
-/// stays in the field. A row shows the command's [`icon`](Command::icon),
-/// label and hint. The key that opens the palette (Ctrl K, say) is the
+/// It is a part of the page, or with [`open`](CommandPalette::open) a modal
+/// dialog over it. The commands are grouped by their
+/// [`group`](Command::with_group). The arrow keys move the active row while
+/// the focus stays in the field, and Enter or a click runs it. A row shows
+/// the command's [`icon`](Command::with_icon), its label, its
+/// [`hint`](Command::with_hint) and a check mark while it is
+/// [`checked`](Command::checked).
+///
+/// Running a command closes the dialog (a failing one is reported and leaves
+/// it open), and so does Escape. The key that opens it (Ctrl K, say) is the
 /// application's to bind; hand the same key to
-/// [`close_on`](CommandPalette::close_on) so that it closes the palette too.
+/// [`close_on`](CommandPalette::close_on) so that it closes the dialog too.
+///
+/// The search field is named by the message `palette.search` ("Search
+/// commands"), the list and the dialog by `palette.label` ("Command
+/// palette").
 ///
 /// ```no_run
 /// use kivact::prelude::*;
@@ -59,48 +66,43 @@ pub struct CommandPalette<K: kivact_core::state::ItemKey> {
 ///         Command::new("theme", "Toggle theme").with_group("Actions").with_hint("Ctrl T").with_icon("moon"),
 ///         Command::new("quit", "Quit"),
 ///     ];
-///     command_palette(commands, open).on_activate(move |key| {
-///         if key == "theme" {
-///             dark.update(|dark| *dark = !*dark);
-///         }
-///     })
-///     .close_on(|key| key.modifiers().ctrl && key.key() == Key::Char('k'))
+///     command_palette(commands)
+///         .open(open)
+///         .on_activate(move |key| {
+///             if key == "theme" {
+///                 dark.update(|dark| *dark = !*dark);
+///             }
+///         })
+///         .close_on(|key| key.modifiers().ctrl && key.key() == Key::Char('k'))
 /// }
 /// ```
 #[track_caller]
-pub fn command_palette<K: kivact_core::state::ItemKey>(
-    commands: impl IntoValue<Vec<Command<K>>>,
-    open: kivact_core::state::Signal<bool>,
-) -> CommandPalette<K> {
+pub fn command_palette<K: ItemKey>(commands: impl IntoValue<Vec<Command<K>>>) -> CommandPalette<K> {
     CommandPalette {
-        open,
         commands: commands.into_value(),
+        open: None,
         run: Rc::new(|_| Ok(())),
         filter: None,
         close_on: None,
-        placeholder: None,
-        empty: None,
+        title: None,
+        closable: false.into_value(),
+        placeholder: message("palette.placeholder", "Type a command or search...").into_value(),
+        empty: message("palette.empty", "No results found.").into_value(),
         footer: None,
-        variants: Variants::default(),
+        root: node(),
     }
 }
 
-impl<K: kivact_core::state::ItemKey> CommandPalette<K> {
+impl<K: ItemKey> CommandPalette<K> {
+    /// Show it in a modal dialog while this is true, instead of in the page.
+    pub fn open(mut self, open: Signal<bool>) -> Self {
+        self.open = Some(open);
+        self
+    }
+
     /// Run a handler when a command is activated.
     pub fn on_activate<R: HandlerResult>(mut self, run: impl Fn(K) -> R + 'static) -> Self {
         self.run = Rc::new(move |key| run(key).into_outcome().map(|_| ()));
-        self
-    }
-    /// Give the component a [`Variant`]: a look beyond the meanings its
-    /// state carries, which every recipe of the component reads with
-    /// [`Look::variant`](crate::theme::Look::variant). A later value of the same
-    /// type replaces the earlier one; a theme that does not know the type
-    /// draws the plain look.
-    ///
-    /// The value is a constant: the recipes read the values given before
-    /// the component is mounted, and a value never changes afterwards.
-    pub fn variant(mut self, v: impl Variant) -> Self {
-        self.variants = std::mem::take(&mut self.variants).with(v);
         self
     }
 
@@ -114,12 +116,31 @@ impl<K: kivact_core::state::ItemKey> CommandPalette<K> {
         self
     }
 
-    /// Close the palette on a key that `matches`, the way Escape does: a
+    /// Close the dialog on a key that `matches`, the way Escape does: a
     /// modal keeps the keys to itself, so the shortcut that opens the
     /// palette is given here to toggle it. The function sees every key
-    /// pressed in the field.
+    /// pressed in the field. A list in the page has no dialog to close.
     pub fn close_on(mut self, matches: fn(&KeyEvent) -> bool) -> Self {
         self.close_on = Some(matches);
+        self
+    }
+
+    /// The name of the dialog for assistive technology. The default is the
+    /// message `palette.label`, "Command palette". It is not drawn, and a
+    /// palette in the page does not use it. `.description(..)` says what the
+    /// dialog is for.
+    #[track_caller]
+    pub fn title(mut self, title: impl IntoText) -> Self {
+        self.title = Some(title.into_text_value());
+        self
+    }
+
+    /// Whether the dialog has a close button at the end of its search row
+    /// (default false: Escape and a press outside close it). A palette in the
+    /// page has none.
+    #[track_caller]
+    pub fn closable(mut self, closable: impl IntoValue<bool>) -> Self {
+        self.closable = closable.into_value();
         self
     }
 
@@ -127,7 +148,7 @@ impl<K: kivact_core::state::ItemKey> CommandPalette<K> {
     /// `palette.placeholder`, "Type a command or search...".
     #[track_caller]
     pub fn placeholder(mut self, text: impl IntoText) -> Self {
-        self.placeholder = Some(text.into_text_value());
+        self.placeholder = text.into_text_value();
         self
     }
 
@@ -135,107 +156,153 @@ impl<K: kivact_core::state::ItemKey> CommandPalette<K> {
     /// `palette.empty`, "No results found.".
     #[track_caller]
     pub fn empty_text(mut self, text: impl IntoText) -> Self {
-        self.empty = Some(text.into_text_value());
+        self.empty = text.into_text_value();
         self
     }
 
-    /// A line under the list, such as the keys that move, run and close.
-    /// The content mounts once and remains alive while the palette is closed.
-    /// Without one nothing is drawn there.
-    pub fn footer(mut self, content: impl IntoView) -> Self {
-        self.footer = Some(content.into_view());
+    /// A line under the list, such as the keys that move, run and close. A
+    /// dialog builds it each time it opens.
+    pub fn footer<V: IntoView>(mut self, footer: impl IntoViewFn<V>) -> Self {
+        self.footer = Some(footer.into_view_fn());
         self
     }
 }
 
-impl<K: kivact_core::state::ItemKey> IntoView for CommandPalette<K> {
+impl<K: ItemKey> Element for CommandPalette<K> {
+    fn node_mut(&mut self) -> &mut Node {
+        &mut self.root
+    }
+}
+
+impl<K: ItemKey> IntoView for CommandPalette<K> {
     fn into_view(self) -> View {
-        let CommandPalette {
-            open,
-            commands,
-            run,
-            filter,
-            close_on,
-            placeholder,
-            empty,
-            footer,
-            variants,
-        } = self;
-        let mut palette = use_command_palette(commands, open).on_activate(move |key| run(key));
-        if let Some(filter) = filter {
-            palette = palette.filter(move |query, command| filter(query, command));
-        }
-        if let Some(matches) = close_on {
-            palette = palette.close_on(matches);
-        }
-        let placeholder = placeholder.unwrap_or_else(|| {
-            message("palette.placeholder", "Type a command or search...").into_value()
+        let palette = self.open.map(|open| {
+            let palette = use_command_palette(self.commands, open);
+            match self.close_on {
+                Some(matches) => palette.close_on(matches),
+                None => palette,
+            }
         });
-        let empty =
-            empty.unwrap_or_else(|| message("palette.empty", "No results found.").into_value());
-        node()
-            .hidden(move || !palette.is_open().get())
-            .child({
-                let plain = PartState::default;
-                let groups = command_groups(palette, &variants);
-                let search = search_field(palette, placeholder, &variants);
-                let list = with_recipe_style(
-                    scroll(column(groups).part(palette.list())),
-                    |r: &CommandPaletteTheme| r.list_recipe(),
+        let list = match palette {
+            Some(palette) => *palette,
+            None => use_command_list(self.commands),
+        };
+        let run = self.run;
+        let mut list = list.on_activate(move |key| run(key));
+        if let Some(filter) = self.filter {
+            list = list.filter(move |query, command| filter(query, command));
+        }
+        let panel = Panel {
+            list,
+            palette,
+            closable: self.closable,
+            placeholder: self.placeholder,
+            empty: self.empty,
+            footer: self.footer,
+            variants: self.root.authored().variants(),
+        };
+        let root = self.root;
+        let Some(palette) = palette else {
+            return panel.view().absorb(root).into_view();
+        };
+        let (title, description) = (self.title, root.authored().description());
+        let modifiers = root.reusable_modifiers();
+        show(palette.is_open(), move || {
+            let content = palette.content();
+            let scrim = with_recipe_style(
+                node(),
+                |r: &CommandPaletteTheme| r.scrim_recipe(),
+                &panel.variants,
+                PartState::default,
+            );
+            let surface = panel.view().absorb(modifiers());
+            let layer = overlay(node_ref(), Placement::Center, surface).with_node(|node| {
+                let node = node.part(content);
+                let node = match title {
+                    Some(title) => node.name(title),
+                    None => node,
+                };
+                match description {
+                    Some(description) => node.description(description),
+                    None => node,
+                }
+            });
+            (scrim, layer)
+        })
+        .into_view()
+    }
+}
+
+/// What builds the panel: once in the page, or on each opening of the dialog.
+struct Panel<K: ItemKey> {
+    list: CommandListApi<K>,
+    /// The dialog around the list; `None` for a part of the page.
+    palette: Option<CommandPaletteApi<K>>,
+    closable: Value<bool>,
+    placeholder: Value<String>,
+    empty: Value<String>,
+    footer: Option<ViewFn>,
+    variants: Variants,
+}
+
+impl<K: ItemKey> Panel<K> {
+    fn view(&self) -> Node {
+        let (commands, variants) = (self.list, &self.variants);
+        let plain = PartState::default;
+        let list = with_recipe_style(
+            scroll(column(command_groups(commands, variants)).part(commands.list())),
+            |r: &CommandPaletteTheme| r.list_recipe(),
+            variants,
+            plain,
+        );
+        let empty = self.empty;
+        let nothing = show(move || commands.visible().with(Vec::is_empty), {
+            let variants = variants.clone();
+            move || {
+                with_recipe_style(
+                    text(empty),
+                    |r: &CommandPaletteTheme| r.empty_recipe(),
                     &variants,
                     plain,
-                );
-                let nothing = show(move || palette.visible().with(Vec::is_empty), {
-                    let variants = variants.clone();
-                    move || {
-                        with_recipe_style(
-                            text(empty),
-                            |r: &CommandPaletteTheme| r.empty_recipe(),
-                            &variants,
-                            plain,
-                        )
-                    }
-                });
-                let footer = footer.map(|footer| {
-                    with_recipe_style(
-                        row(footer),
-                        |r: &CommandPaletteTheme| r.footer_recipe(),
-                        &variants,
-                        plain,
-                    )
-                });
-                let content = palette.content();
-                let state = content.state();
-                let panel = with_recipe_style(
-                    column((search, list, nothing, footer)),
-                    |r: &CommandPaletteTheme| r.panel_recipe(),
-                    &variants,
-                    move || state.get(),
-                );
-                (
-                    with_recipe_style(
-                        node(),
-                        |r: &CommandPaletteTheme| r.scrim_recipe(),
-                        &variants,
-                        plain,
-                    ),
-                    overlay(node_ref(), Placement::Center, panel).with_node(|node| {
-                        node.part(content).hidden(move || !palette.is_open().get())
-                    }),
                 )
-            })
-            .into_view()
+            }
+        });
+        let footer = self.footer.as_ref().map(|footer| {
+            with_recipe_style(
+                row(outside_groups(footer)),
+                |r: &CommandPaletteTheme| r.footer_recipe(),
+                variants,
+                plain,
+            )
+        });
+        let (input, close) = match self.palette {
+            Some(palette) => (
+                palette.input(),
+                Some(close_button(palette, self.closable, variants)),
+            ),
+            None => (commands.input(), None),
+        };
+        let search = search_field(commands.query(), input, self.placeholder, close, variants);
+        let inline = self.palette.is_none();
+        let part = part(move |input| CommandPanelState { input, inline });
+        let state = part.state();
+        with_recipe_style(
+            column((search, list, nothing, footer)).part(part),
+            |r: &CommandPaletteTheme| r.panel_recipe(),
+            variants,
+            move || state.get(),
+        )
     }
 }
 
-/// One command's row: its icon, its label and its hint.
-fn row_view<K: kivact_core::state::ItemKey>(
-    palette: kivact_interaction::CommandPaletteApi<K>,
+/// One command's row: its icon, its label, its hint and its check mark.
+fn row_view<K: ItemKey>(
+    list: CommandListApi<K>,
     key: K,
     command: Value<Command<K>>,
     variants: &Variants,
 ) -> View {
-    let part = palette.item(key);
+    let part = list.item(key);
     let state = part.state();
     let active = memo(move || state.get().active);
     let mark = dynamic(move || command.with(|command| command.icon().cloned()), {
@@ -266,24 +333,38 @@ fn row_view<K: kivact_core::state::ItemKey>(
             })
         }
     });
+    let checked = memo(move || command.with(Command::is_checked));
+    let check = show(move || checked.get() == Some(true), {
+        let variants = variants.clone();
+        move || {
+            with_recipe_style(
+                icon("check"),
+                |r: &CommandPaletteTheme| r.icon_recipe(),
+                &variants,
+                move || state.get(),
+            )
+        }
+    });
+    let row = node().part(part).selected(active);
+    let row = match checked.get_untracked() {
+        Some(_) => row.checked(move || checked.get() == Some(true)),
+        None => row,
+    };
     with_recipe_style(
-        node().part(part).selected(active),
+        row,
         |r: &CommandPaletteTheme| r.row_recipe(),
         variants,
         move || state.get(),
     )
-    .child((mark, label, hint))
+    .child((mark, label, hint, check))
     .into_view()
 }
 
-/// Render the current visible command groups using the shared palette parts.
-fn command_groups<K: kivact_core::state::ItemKey>(
-    palette: kivact_interaction::CommandPaletteApi<K>,
-    variants: &Variants,
-) -> impl IntoView {
+/// Render the current visible command groups using the shared list parts.
+fn command_groups<K: ItemKey>(list: CommandListApi<K>, variants: &Variants) -> impl IntoView {
     let plain = PartState::default;
     for_each(
-        palette.visible(),
+        list.visible(),
         |group| (group.index, group.heading.is_some()),
         {
             let variants = variants.clone();
@@ -295,43 +376,68 @@ fn command_groups<K: kivact_core::state::ItemKey>(
                     let variants = variants.clone();
                     move |command| {
                         let key = command.with_untracked(|command| command.key().clone());
-                        row_view(palette, key, command, &variants)
+                        row_view(list, key, command, &variants)
                     }
                 });
-                let Some(heading) = heading else {
-                    return rows.into_view();
-                };
-                column((
+                let line = (index > 0).then(|| {
                     with_recipe_style(
+                        node(),
+                        |r: &CommandPaletteTheme| r.separator_recipe(),
+                        &variants,
+                        plain,
+                    )
+                });
+                let heading = heading.map(|heading| {
+                    let heading = with_recipe_style(
                         text(move || heading.get()),
                         |r: &CommandPaletteTheme| r.group_recipe(),
                         &variants,
                         plain,
-                    ),
-                    rows,
-                ))
-                .part(palette.group(index))
-                .into_view()
+                    );
+                    (column(()).part(list.group(index)), heading)
+                });
+                row_group(line, heading, rows)
             }
         },
     )
 }
 
-/// Render the query editor and optional themed search icon.
-fn search_field<K: kivact_core::state::ItemKey>(
-    palette: kivact_interaction::CommandPaletteApi<K>,
+/// The button that closes the dialog, while the caller asks for one.
+fn close_button<K: ItemKey>(
+    palette: CommandPaletteApi<K>,
+    closable: Value<bool>,
+    variants: &Variants,
+) -> View {
+    let variants = variants.clone();
+    show(closable, move || {
+        let part = palette.close_trigger();
+        let state = part.state();
+        with_recipe_style(
+            node()
+                .part(part)
+                .name(message("dialog.close", "Close"))
+                .child(icon("x")),
+            |r: &CommandPaletteTheme| r.close_recipe(),
+            &variants,
+            move || state.get().input,
+        )
+    })
+    .into_view()
+}
+
+/// Render the query editor, the optional themed search icon and the close button.
+fn search_field(
+    query: Signal<String>,
+    input: Part<PartState>,
     placeholder: Value<String>,
+    close: Option<View>,
     variants: &Variants,
 ) -> impl IntoView {
     let plain = PartState::default;
     let field = with_recipe_style(
         node()
-            .part(
-                use_text_edit(palette.query())
-                    .placeholder(placeholder)
-                    .control(),
-            )
-            .part(palette.input()),
+            .part(use_text_edit(query).placeholder(placeholder).control())
+            .part(input),
         |r: &CommandPaletteTheme| r.field_recipe(),
         variants,
         plain,
@@ -346,7 +452,7 @@ fn search_field<K: kivact_core::state::ItemKey>(
         )
     });
     with_recipe_style(
-        row((mark, field)),
+        row((mark, field, close)),
         |r: &CommandPaletteTheme| r.search_recipe(),
         variants,
         plain,

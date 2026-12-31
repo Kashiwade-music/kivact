@@ -19,7 +19,7 @@ fn dialog_example(kind: DialogKind, trigger: &'static str, name: &'static str) -
     labelled(
         name,
         dialog(trigger, open)
-            .mode(kind)
+            .kind(kind)
             .content(|| text("Review the details before continuing."))
             .footer(move || {
                 row((
@@ -61,7 +61,7 @@ pub(super) fn example_alert_dialog() -> Node {
 // example: drawer
 pub(super) fn example_drawer() -> Node {
     dialog_example(
-        DialogKind::Drawer(kivact::geometry::Edge::Right),
+        DialogKind::Sheet(kivact::geometry::Edge::Right),
         "Open drawer",
         "Drawer",
     )
@@ -215,13 +215,11 @@ pub(super) fn example_command_palette() -> Node {
             "Search commands",
             (
                 button("Open commands").on_press(move || open.set(true)),
-                command_palette(
-                    vec![
-                        Command::new("open", "Open file").with_group("File"),
-                        Command::new("save", "Save file").with_group("File"),
-                    ],
-                    open,
-                )
+                command_palette(vec![
+                    Command::new("open", "Open file").with_group("File"),
+                    Command::new("save", "Save file").with_group("File"),
+                ])
+                .open(open)
                 .on_activate(|_| {}),
             ),
         )
@@ -237,7 +235,9 @@ pub(super) fn example_toast() -> Node {
             "Notification",
             (
                 button("Show notification").on_press(move || {
-                    toasts.push(Toast::new("Changes saved").body("Your workspace is up to date."));
+                    toasts.push(
+                        Toast::new("Changes saved").description("Your workspace is up to date."),
+                    );
                 }),
                 toast_region(toasts),
             ),

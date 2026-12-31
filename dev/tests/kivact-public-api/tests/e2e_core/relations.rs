@@ -87,6 +87,59 @@ fn a_relation_disappears_with_its_target_and_returns_with_a_new_one() {
 }
 
 #[test]
+fn a_relation_to_a_box_without_a_role_names_the_exposed_nodes_inside_it() {
+    let (screen, more) = mount(|| {
+        let more = signal(false);
+        let rules = node_ref();
+        let advice = column((
+            text("At least 8 characters."),
+            node().child(text("No spaces.")),
+            show(more, || text("One digit.")),
+            node()
+                .role(Role::Link)
+                .name("Examples")
+                .child(text("See examples")),
+        ));
+        (
+            more,
+            column((
+                node().role(Role::Group).name("Field").described_by(rules),
+                advice.node_ref(rules),
+            )),
+        )
+    });
+    let described = || {
+        let field = screen.get_by_role(Role::Group, "Field");
+        let targets = field.described_by();
+        targets.iter().map(|e| e.name()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        described(),
+        ["At least 8 characters.", "No spaces.", "Examples"],
+        "in tree order, and nothing inside the link"
+    );
+    more.set(true);
+    screen.run_until_idle();
+    assert_eq!(
+        described(),
+        [
+            "At least 8 characters.",
+            "No spaces.",
+            "One digit.",
+            "Examples"
+        ],
+        "a text that joins the box joins the relation"
+    );
+    more.set(false);
+    screen.run_until_idle();
+    assert_eq!(
+        described(),
+        ["At least 8 characters.", "No spaces.", "Examples"]
+    );
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
 fn constant_semantics_publish_once_and_keep_no_publisher() {
     let (screen, (plain, named)) = mount(|| {
         let plain = signal(false);

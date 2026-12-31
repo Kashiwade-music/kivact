@@ -1,13 +1,15 @@
 //! Role: One-time-code input: slots drawn over one hidden native text edit.
 
-use crate::recipe_parts::{field_fill, focus_ring};
-use crate::{FOREGROUND, INPUT};
+use crate::recipe_parts::{animated, disabled, field_fill, focus_ring, invalid_ring};
+use crate::{DESTRUCTIVE, FOREGROUND, INPUT};
 use kivact::component;
-use kivact::custom::Caller;
+use kivact::custom::{Caller, TextSession};
 use kivact::interaction::use_text_edit;
-use kivact::state::{Callback, IntoValue, Signal, Value, binding, memo};
-use kivact::style::{Align, Color, FlexDirection, Justify, Position, ThemeMode, style, use_theme};
-use kivact::view::{Element, Node, Role, View, icon, node, node_ref, row, text};
+use kivact::motion::{Easing, Keyframe, Transition, looping};
+use kivact::state::{Callback, IntoValue, Signal, Value, binding, memo, signal};
+use kivact::style::{Align, Color, Justify, Position, Style, Theme, ThemeMode, style, use_theme};
+use kivact::view::{IntoView, Node, Role, View, ViewFn, icon, node, node_ref, row, show, text};
+use std::ops::Range;
 
 /// The characters an [`InputOtp`] accepts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -32,10 +34,13 @@ impl OtpPattern {
 ///
 /// A code input of `length` characters bound to `value`. A single hidden
 /// native text edit takes the typing, so caret, selection, paste and IME stay
-/// native; the slots show its characters and a caret in the active slot.
-/// Name it with `.name(..)`. Split the slots with `.groups(..)`, accept
-/// letters with `.pattern(..)`, and react to a full code with
-/// `.on_complete(..)`.
+/// native; the slots show its characters and light up where the caret is, or
+/// all of a selection.
+/// Name it with `.label(..)`, or with a [`field`](kivact::ui::field) around
+/// it. Split the slots with `.groups(..)`, with another mark than a minus
+/// between them from `.separator(..)`, and accept letters with `.pattern(..)`.
+/// `.on_complete(..)` gets the code when its last slot is filled, once for each
+/// time it becomes full. `.invalid(true)` marks a wrong code.
 ///
 /// ```no_run
 /// use kivact::prelude::*;
@@ -44,7 +49,7 @@ impl OtpPattern {
 /// fn verify() -> impl IntoView {
 ///     let code = signal(String::new());
 ///     basic::input_otp(code, 6usize)
-///         .name("Verification code")
+///         .label("Verification code")
 ///         .groups([3, 3])
 ///         .on_complete(move |code| println!("{code}"))
 /// }
@@ -53,80 +58,126 @@ impl OtpPattern {
 pub fn input_otp(
     value: Signal<String>,
     length: usize,
+    label: Option<Value<String>>,
     groups: Option<Vec<usize>>,
     #[prop(default = OtpPattern::Digits)] pattern: OtpPattern,
     on_complete: Option<Callback<String>>,
+    separator: Option<ViewFn>,
     #[caller] caller: Caller,
 ) -> impl Element {
     let length = length.max(1);
-    let groups = match groups {
-        Some(groups) => split_groups(&groups, length),
-        None => vec![length],
-    };
-    // `.disabled(..)` ignores input and dims the slots.
-    let disabled: Option<Value<bool>> = caller.disabled();
-    let name = caller.name().unwrap_or_else(|| String::new().into_value());
+    let groups = split_groups(&groups.unwrap_or_default(), length);
+    let invalid = caller.invalid().unwrap_or_else(|| false.into_value());
+    let off = caller.disabled().unwrap_or_else(|| false.into_value());
+    let name = label
+        .or_else(|| caller.name())
+        .unwrap_or_else(|| String::new().into_value());
     let current = value.into_value();
     let filtered = accepted_value(value, current, pattern, length, on_complete);
     let editor_ref = node_ref();
     let focused = editor_ref.focused();
-    let active = memo(move || current.with(|v| v.chars().count()).min(length - 1));
-    let mut editor = node()
+    let session = signal(TextSession::caret_at(0));
+    let active = memo(move || {
+        let session = session.get();
+        focused
+            .get()
+            .then(|| current.with(|text| lit_slots(text, &session, length)))
+    });
+    let editor = node()
         .node_ref(editor_ref)
         .name(name)
-        .with_node(|root| root.part(use_text_edit(filtered).max_length(length).control()))
-        .style(
-            style()
-                .position(Position::Absolute)
-                .inset(0)
-                .opacity(0.0)
-                .caret_color(Color::TRANSPARENT),
-        );
-    if let Some(disabled) = disabled {
-        editor = editor.disabled(disabled);
-    }
+        .part(
+            use_text_edit(filtered)
+                .max_length(length)
+                .on_selection_change(move |at: TextSession| session.set(at))
+                .control(),
+        )
+        .invalid(invalid)
+        .disabled(off)
+        .style(over_the_slots());
     let mut cells: Vec<View> = Vec::new();
-    let mut index = 0;
-    for (n, size) in groups.iter().enumerate() {
-        if n > 0 {
-            cells.push(
-                node()
-                    .with_node(|root| root.role(Role::Separator))
-                    .child(icon("minus"))
-                    .style(
-                        style()
-                            .flex_direction(FlexDirection::Row)
-                            .align_items(Align::Center)
-                            .padding_x(2)
-                            .color(FOREGROUND),
-                    )
-                    .into_view(),
-            );
+    let mut start = 0;
+    for size in groups {
+        if start > 0 {
+            cells.push(separator_between(separator.as_ref()).into_view());
         }
-        let slots = (0..*size)
-            .map(|local| {
-                let at = index;
-                index += 1;
-                slot(at, current, active, focused, local == 0)
+        let slots = (start..start + size).map(|at| {
+            slot(Slot {
+                glyph: memo(move || current.with(|text| text.chars().nth(at)).map(String::from)),
+                active: memo(move || {
+                    active.with(|lit| lit.as_ref().is_some_and(|lit| lit.contains(&at)))
+                }),
+                invalid,
+                first: at == start,
             })
-            .collect::<Vec<_>>();
-        cells.push(row(slots).into_view());
+        });
+        cells.push(
+            row(slots.collect::<Vec<_>>())
+                .style(move || group_style(&use_theme().get(), invalid.get()))
+                .into_view(),
+        );
+        start += size;
     }
     node()
+        .role(Role::Group)
         .base_style(move || {
-            let s = style()
-                .position(Position::Relative)
-                .flex_shrink(0.0)
-                .flex_direction(FlexDirection::Row);
-            if disabled.is_some_and(|d| d.get()) {
-                s.opacity(0.5)
+            let s = style().position(Position::Relative).flex_shrink(0.0);
+            if off.get() {
+                s.merge(&disabled(&use_theme().get()))
             } else {
                 s
             }
         })
-        .with_node(|root| root.role(Role::Group))
         .child(row(cells).style(style().align_items(Align::Center)))
         .child(editor)
+}
+
+/// The place of the editor: unseen, over all the slots.
+fn over_the_slots() -> Style {
+    style()
+        .position(Position::Absolute)
+        .inset(0)
+        .opacity(0.0)
+        .caret_color(Color::TRANSPARENT)
+}
+
+/// The slots a focused input lights: those of the selected characters, or the
+/// one at the caret, which is the last one behind a full code.
+fn lit_slots(text: &str, session: &TextSession, length: usize) -> Range<usize> {
+    let slot_at = |byte: usize| {
+        text.char_indices()
+            .take_while(|(start, _)| *start < byte)
+            .count()
+    };
+    let selection = session.selection();
+    let (start, end) = (slot_at(selection.start), slot_at(selection.end));
+    if start < end {
+        return start..end;
+    }
+    let at = start.min(length - 1);
+    at..at + 1
+}
+
+/// What stands between two groups: the caller's view, else a `minus`.
+fn separator_between(own: Option<&ViewFn>) -> Node {
+    let mark = match own {
+        Some(own) => own.call(()),
+        None => icon("minus").into_view(),
+    };
+    node()
+        .role(Role::Separator)
+        .child(mark)
+        .style(style().color(FOREGROUND))
+}
+
+/// `has-aria-invalid:ring-1 ring-destructive/20` (`/40` in the dark): the ring
+/// around a group of slots in error.
+fn group_style(theme: &Theme, invalid: bool) -> Style {
+    if invalid {
+        style().outline(1.0, invalid_ring(theme.mode() == ThemeMode::Dark))
+    } else {
+        style()
+    }
 }
 
 /// Split `length` slots into the sizes of `groups`, the last group taking
@@ -148,51 +199,73 @@ fn split_groups(groups: &[usize], length: usize) -> Vec<usize> {
     out
 }
 
-/// One character cell: borders on top, bottom and right, and the left one on
-/// the first slot of a group, so neighbours share their edges.
-fn slot(
-    at: usize,
-    current: Value<String>,
-    active: Value<usize>,
-    focused: Value<bool>,
+/// What one character cell shows.
+#[derive(Clone, Copy)]
+struct Slot {
+    glyph: Value<Option<String>>,
+    /// Whether the caret is here, or the character is selected, while the input
+    /// has the focus.
+    active: Value<bool>,
+    invalid: Value<bool>,
+    /// Whether it is the first of its group.
     first: bool,
-) -> Node {
-    let glyph = memo(move || current.with(|v| v.chars().nth(at)).map(String::from));
-    let is_active = memo(move || focused.get() && active.get() == at);
+}
+
+/// One character cell, with a blinking caret while it is active and empty.
+fn slot(slot: Slot) -> Node {
+    let Slot { glyph, active, .. } = slot;
+    let waiting = memo(move || active.get() && glyph.with(Option::is_none));
     node()
         .child(text(move || glyph.get().unwrap_or_default()))
-        .child(node().style(move || {
-            // The caret of the active empty slot.
-            let show = is_active.get() && glyph.get().is_none();
-            style()
-                .position(Position::Absolute)
-                .left(15)
-                .top(8)
-                .width(1)
-                .height(16)
-                .background(if show { FOREGROUND } else { Color::TRANSPARENT })
-        }))
-        .style(move || {
-            let theme = use_theme().get();
-            let dark = theme.mode() == ThemeMode::Dark;
-            let s = style()
-                .position(Position::Relative)
-                .flex_direction(FlexDirection::Row)
-                .align_items(Align::Center)
-                .justify_content(Justify::Center)
-                .size(32, 32)
-                .flex_shrink(0.0)
-                .margin_left(if first { 0 } else { -1 })
-                .font_size(12)
-                .color(FOREGROUND)
-                .background(field_fill(dark))
-                .border(1, INPUT);
-            if is_active.get() {
-                s.z_index(1).merge(&focus_ring(&theme))
-            } else {
-                s
-            }
-        })
+        .child(show(move || waiting.get(), caret))
+        .style(move || slot_style(&use_theme().get(), slot))
+}
+
+/// `size-8 border-y border-r first:border-l text-xs`: neighbours share their
+/// edges. The active slot draws its ring over them, in destructive while the
+/// code is invalid.
+fn slot_style(theme: &Theme, slot: Slot) -> Style {
+    let invalid = slot.invalid.get();
+    let s = animated(style())
+        .align_items(Align::Center)
+        .justify_content(Justify::Center)
+        .size(32, 32)
+        .flex_shrink(0.0)
+        .font_size(12)
+        .line_height(16.0 / 12.0)
+        .color(FOREGROUND)
+        .background(field_fill(theme.mode() == ThemeMode::Dark))
+        .border(1, INPUT);
+    let s = if slot.active.get() {
+        s.z_index(10).merge(&focus_ring(theme))
+    } else {
+        s
+    };
+    let s = match (invalid, slot.active.get()) {
+        (true, true) => s
+            .border_color(DESTRUCTIVE)
+            .outline(1.0, invalid_ring(theme.mode() == ThemeMode::Dark)),
+        (true, false) => s.border_color(DESTRUCTIVE),
+        (false, _) => s,
+    };
+    if slot.first {
+        s
+    } else {
+        s.border_left(0, Color::TRANSPARENT)
+    }
+}
+
+/// `h-4 w-px animate-caret-blink`: the caret, steady with reduced motion.
+fn caret() -> Node {
+    let frames = [(0.0, 1.0), (0.2, 0.0), (0.5, 0.0), (0.7, 1.0), (1.0, 1.0)]
+        .map(|(at, opacity)| Keyframe::new(at, opacity).easing(Easing::EaseOut));
+    let blink = looping(1.0, 1.0, Transition::keyframes(frames, 1000), true);
+    node().style(move || {
+        style()
+            .size(1, 16)
+            .background(FOREGROUND)
+            .opacity(blink.get())
+    })
 }
 
 fn accepted_value(
@@ -208,8 +281,11 @@ fn accepted_value(
             .filter(|c| pattern.accepts(*c))
             .take(length)
             .collect();
+        // An edit of a full code does not fill it again.
+        let was_open = current.with_untracked(|text| text.chars().count()) < length;
         value.set(kept.clone());
-        if kept.chars().count() == length
+        if was_open
+            && kept.chars().count() == length
             && let Some(complete) = complete
         {
             complete.call(kept);

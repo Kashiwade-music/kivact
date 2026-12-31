@@ -380,11 +380,11 @@ fn a_note_does_not_outlive_a_hide_in_the_same_turn() {
         let open = signal(false);
         let selected = signal(None::<&'static str>);
         let api = use_select(fruit().into_value(), selected, open);
-        let view = column((button("Sheet, hide, reopen").on_press(move || {
+        let view = column(button("Sheet, hide, reopen").on_press(move || {
             api.show_sheet();
             api.hide();
             open.set(true);
-        }),));
+        }));
         ((api.is_sheet_open(), open), view)
     });
     screen

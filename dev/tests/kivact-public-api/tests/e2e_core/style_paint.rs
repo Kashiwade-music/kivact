@@ -305,11 +305,8 @@ fn visibility_hidden_keeps_layout_but_hides_the_node() {
         "hidden node offers no accessibility actions"
     );
     assert!(
-        screen
-            .get_by_role(Role::Button, "child")
-            .a11y_actions()
-            .is_empty(),
-        "hidden descendants offer no accessibility actions"
+        screen.query_by_role(Role::Button, "child").is_none(),
+        "assistive technology does not find a hidden descendant"
     );
     screen.click_at(
         before.x + before.width / 2.0,

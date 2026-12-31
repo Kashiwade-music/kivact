@@ -110,13 +110,12 @@ fn disclosure_unmounts_closed_content_after_its_exit() {
         (
             open,
             column((
-                kivact::ui::disclosure("Details", open)
-                    .animated(true)
-                    .content(|| {
-                        node()
-                            .test_id("content")
-                            .style(style().size(100, 80).background(rgb(0xcc0000)))
-                    }),
+                kivact::ui::disclosure("Details", open, || {
+                    node()
+                        .test_id("content")
+                        .style(style().size(100, 80).background(rgb(0xcc0000)))
+                })
+                .animated(true),
                 node().test_id("after").style(style().size(100, 20)),
             )),
         )

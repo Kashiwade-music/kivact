@@ -2,11 +2,12 @@
 
 use crate::control_size::ControlSize;
 use crate::layer::with_recipe_style;
+use crate::pane_limits::PaneLimits;
 use crate::slider::look::AxisState;
 use crate::splitter::look::SplitterTheme;
 use kivact_core::ErrorKind;
 use kivact_core::custom::{Caller, Owner};
-use kivact_core::state::{Callback, Signal, Value};
+use kivact_core::state::{Callback, Signal, Value, binding, memo};
 use kivact_core::style::{FlexDirection, style};
 use kivact_core::view::{EditPhase, View, node, node_ref};
 use kivact_core::view::{Orientation, ReadingDirection, Role, use_direction};
@@ -26,9 +27,12 @@ use kivact_macros::component;
 /// right and the keys and the drag follow it. The name goes on the handle and
 /// on the leading pane, the parts inside the splitter.
 ///
-/// Options: `collapsible(threshold)` collapses on release below that fraction
-/// of the current range; `snaps(stops)` snaps on release to the nearest
-/// fraction; `pointer_scale(scale)` scales pointer travel into the caller's
+/// Options: `collapsible(true)` lets the leading pane go to its
+/// `collapsed_size(size)` (default 0): it does when it is dragged to less
+/// than half way between that and the least size of `range`, and Enter
+/// collapses it and opens it again (the arrow keys stop at the least size); `default_size(size)` is what a double
+/// click returns to; `snaps(stops)` snaps on release to the nearest
+/// fraction of the sizes from the least to the greatest; `pointer_scale(scale)` scales pointer travel into the caller's
 /// size units; `key_step(step)` sets the keyboard step in the caller's size
 /// units (a step that is not positive and finite is reported when the
 /// splitter is built, and the default step is used); `handle(content)`
@@ -64,7 +68,9 @@ pub fn splitter(
     end: Option<View>,
     handle: Option<View>,
     on_edit: Option<Callback<EditPhase>>,
-    collapsible: Option<f64>,
+    #[prop(default = false)] collapsible: bool,
+    #[prop(default = 0.0)] collapsed_size: f64,
+    default_size: Option<f64>,
     snaps: Option<Value<Vec<f64>>>,
     #[prop(default = 1.0)] pointer_scale: Value<f64>,
     key_step: Option<f64>,
@@ -73,14 +79,26 @@ pub fn splitter(
 ) -> impl Element {
     let variants = caller.variants();
     let vertical = orientation == Orientation::Vertical;
-    let mut behavior = use_splitter(size, range, orientation).on_edit(move |phase| {
+    let limits = memo(move || PaneLimits {
+        min: range.get().min(),
+        max: range.get().max(),
+        collapsed: collapsible.then_some(collapsed_size),
+    });
+    let written = binding(size, move |value| size.set(limits.get().settle(value)));
+    let reach = memo(move || {
+        let (range, limits) = (range.get(), limits.get());
+        let wider = ScalarRange::new(limits.least(), limits.max)
+            .and_then(|wider| range.step().map_or(Ok(wider), |step| wider.with_step(step)));
+        wider.unwrap_or(range)
+    });
+    let mut behavior = use_splitter(written, reach, orientation).on_edit(move |phase| {
         if let Some(on_edit) = on_edit {
             on_edit.call(phase);
         }
     });
     behavior = behavior.pointer_scale(pointer_scale);
-    if let Some(threshold) = collapsible {
-        behavior = behavior.collapsible(threshold);
+    if let Some(default) = default_size {
+        behavior = behavior.reset_to(Some(default));
     }
     if let Some(stops) = snaps {
         behavior = behavior.snaps(stops);

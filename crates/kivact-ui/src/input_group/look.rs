@@ -3,7 +3,7 @@
 use crate::control_size::ControlSize;
 use crate::recipe::Look;
 use crate::recipe::recipe_table;
-use kivact_core::style::{Align, FlexDirection, Justify, Style, Theme, style};
+use kivact_core::style::{Align, FlexDirection, Justify, Style, Theme, ThemeExtension, style};
 use kivact_core::view::ReadingDirection;
 pub(crate) fn group_root(t: &Theme, _: &Look<InputGroupState>) -> Style {
     style()
@@ -67,11 +67,38 @@ pub(crate) fn group_member(t: &Theme, s: &Look<InputGroupMemberState>) -> Style 
     if s.focused { base.z_index(1) } else { base }
 }
 
-pub(crate) fn group_block(_: &Theme, _: &Look<InputGroupState>) -> Style {
-    style()
+pub(crate) fn group_block_start(_: &Theme, s: &Look<InputGroupState>) -> Style {
+    if s.dividers {
+        style().border_bottom(1, kivact_core::style::color::BORDER)
+    } else {
+        style()
+    }
 }
 
-/// Input group size and reading direction passed to its recipes.
+pub(crate) fn group_block_end(_: &Theme, s: &Look<InputGroupState>) -> Style {
+    if s.dividers {
+        style().border_top(1, kivact_core::style::color::BORDER)
+    } else {
+        style()
+    }
+}
+
+/// Theme-wide choices of an [`input_group`](super::input_group).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InputGroupPolicy {
+    /// The size the controls in the group's adornments take without a
+    /// `.size(..)` of their own: `None` (the default) is the group's size, so
+    /// a button joined to the input is as high as the input.
+    pub adornment_size: Option<ControlSize>,
+}
+
+impl ThemeExtension for InputGroupPolicy {
+    fn fallback(_: &Theme) -> Self {
+        Self::default()
+    }
+}
+
+/// The state of an input group for its recipes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InputGroupState {
     pub input: kivact_core::custom::PartState,
@@ -81,6 +108,8 @@ pub struct InputGroupState {
     pub has_end: bool,
     pub has_block_start: bool,
     pub has_block_end: bool,
+    /// Whether a line parts the block adornments from the controls.
+    pub dividers: bool,
     pub size: ControlSize,
     pub direction: ReadingDirection,
 }
@@ -93,6 +122,10 @@ pub struct InputGroupMemberState {
     pub first: bool,
     pub last: bool,
     pub focused: bool,
+    /// Whether an adornment holds a button.
+    pub has_button: bool,
+    /// Whether an adornment holds the cap of a key ([`kbd`](crate::kbd)).
+    pub has_kbd: bool,
 }
 
 /// The source slot of one actual inline input-group member.
@@ -113,6 +146,7 @@ impl Default for InputGroupState {
             has_end: false,
             has_block_start: false,
             has_block_end: false,
+            dividers: false,
             size: ControlSize::Medium,
             direction: ReadingDirection::Ltr,
         }
@@ -127,7 +161,7 @@ recipe_table! {
         members(members_recipe): InputGroupState = group_members,
         member(member_recipe): InputGroupMemberState = group_member,
         addon(addon_recipe): InputGroupState = group_addon,
-        block_start(block_start_recipe): InputGroupState = group_block,
-        block_end(block_end_recipe): InputGroupState = group_block,
+        block_start(block_start_recipe): InputGroupState = group_block_start,
+        block_end(block_end_recipe): InputGroupState = group_block_end,
     }
 }

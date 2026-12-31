@@ -1,88 +1,120 @@
-//! Catalog page of Slider: single, range, step and vertical.
+//! Catalog page of Slider: one, two and more thumbs, vertical, controlled and disabled.
 
-use catalog_shell::{Example, Page};
-use kivact::interaction::ScalarRange;
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
-use kivact::ui::range_slider;
 use kivact::view::Orientation;
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("slider", "Slider", "Components", include_str!("slider.rs"))
-        .description("A slider that chooses a value within a range. It draws the standard slider and range_slider in the Lyra look.")
-        .usage("use kivact::prelude::*;\nuse kivact::ui::range_slider;")
+        .description("An input where the user selects a value from within a given range.")
+        .usage("use kivact::prelude::*;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
             "basic",
             "Basic",
-            "Pass a name and an f64 binding. The value changes when you press anywhere on the track or drag the thumb.",
+            "Pass an f64 signal. The value changes when you press anywhere on the track, drag the thumb or press an arrow key.",
             basic,
         ))
         .example(Example::new(
             "range",
             "Range",
-            "range_slider chooses a minimum and a maximum with two thumbs. The thumbs do not cross.",
+            "Pass an array of two signals for a minimum and a maximum. The thumbs do not cross, and dragging the filled part moves both.",
             range,
         ))
         .example(Example::new(
-            "step",
-            "Step",
-            "Pass a ScalarRange as range to set the range and the step. The keys move by the same step.",
-            step,
+            "multiple",
+            "Multiple Thumbs",
+            "An array of any length has one thumb for each value.",
+            multiple,
         ))
         .example(Example::new(
             "vertical",
             "Vertical",
-            "vertical(true) makes it vertical, with the minimum at the bottom.",
+            "Orientation::Vertical puts the minimum at the bottom. The slider fills the height of its parent, at least 160 px.",
             vertical,
+        ))
+        .example(Example::new(
+            "controlled",
+            "Controlled",
+            "The signals are the values: read them anywhere, and write them to move the thumbs.",
+            controlled,
+        ))
+        .example(Example::new(
+            "disabled",
+            "Disabled",
+            "disabled(true) dims the slider and ignores the pointer, the keys and assistive technology.",
+            disabled,
         ))
 }
 
 // example: basic
 fn basic() -> impl IntoView {
-    let volume = signal(50.0);
-    column((
-        slider(volume).label("Volume").style(style().width(320)),
-        basic::muted(move || format!("Volume: {}", volume.get())),
-    ))
-    .style(style().gap(12))
+    slider(signal(50.0)).label("Volume").step(1.0)
 }
 // end example
 
 // example: range
 fn range() -> impl IntoView {
-    let (low, high) = (signal(25.0), signal(75.0));
-    column((
-        range_slider(low, high)
-            .label("Price")
-            .style(style().width(320)),
-        basic::muted(move || format!("{} - {}", low.get(), high.get())),
-    ))
-    .style(style().gap(12))
+    slider([signal(25.0), signal(50.0)])
+        .label("Price")
+        .step(5.0)
 }
 // end example
 
-// example: step
-fn step() -> impl IntoView {
-    let range = ScalarRange::new(10.0, 30.0)
-        .and_then(|range| range.with_step(0.5))
-        .expect("a valid range");
-    slider(signal(20.0))
-        .label("Temperature")
-        .range(range)
-        .style(style().width(320))
+// example: multiple
+fn multiple() -> impl IntoView {
+    slider([signal(10.0), signal(20.0), signal(70.0)])
+        .label("Color stops")
+        .step(10.0)
 }
 // end example
 
 // example: vertical
 fn vertical() -> impl IntoView {
-    row((
-        slider(signal(40.0))
-            .label("Left")
-            .orientation(Orientation::Vertical),
-        slider(signal(70.0))
-            .label("Right")
-            .orientation(Orientation::Vertical),
+    let channel = |name, value| {
+        slider(signal(value))
+            .label(name)
+            .orientation(Orientation::Vertical)
+            .step(1.0)
+    };
+    row((channel("Bass", 50.0), channel("Treble", 25.0))).style(style().gap(24).height(160))
+}
+// end example
+
+// example: controlled
+fn controlled() -> impl IntoView {
+    let (low, high) = (signal(0.3), signal(0.7));
+    column((
+        row((
+            basic::label("Temperature"),
+            text(move || format!("{:.1}, {:.1}", low.get(), high.get())).style(
+                style()
+                    .font_size(14)
+                    .line_height(20.0 / 14.0)
+                    .color(basic::MUTED_FOREGROUND),
+            ),
+        ))
+        .style(
+            style()
+                .align_items(Align::Center)
+                .justify_content(Justify::SpaceBetween)
+                .gap(8),
+        ),
+        slider([low, high])
+            .label("Temperature")
+            .range(0.0..=1.0)
+            .step(0.1),
     ))
-    .style(style().gap(24).height(160))
+    .style(style().width(pct(100)).gap(12))
+}
+// end example
+
+// example: disabled
+fn disabled() -> impl IntoView {
+    slider(signal(50.0))
+        .label("Volume")
+        .step(1.0)
+        .disabled(true)
 }
 // end example

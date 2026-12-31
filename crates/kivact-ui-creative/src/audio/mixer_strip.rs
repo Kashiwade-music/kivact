@@ -110,7 +110,7 @@ pub fn mixer_strip(
 /// Render the caller-owned optional input-route selector.
 fn routing_control(
     routing: Option<(Value<Vec<String>>, Signal<usize>)>,
-) -> Option<kivact::ui::Select<usize>> {
+) -> Option<kivact::ui::Select<usize, Signal<Option<usize>>>> {
     routing.map(|(routes, route)| {
         let route_binding = route.optional();
         kivact::ui::select(

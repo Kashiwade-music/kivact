@@ -28,14 +28,15 @@
 //! - **Wrapped.** A text with two lines or more below (or with) a role that
 //!   expects one line (`single_line_roles`: Button, Tab, MenuItem,
 //!   MenuItemCheckBox, MenuItemRadio, Option, ComboBox, Switch, Link,
-//!   ColumnHeader), when its content has no line feed and it is not
-//!   clamped to two lines or more; the amount is the height of the lines
-//!   after the first.
+//!   ColumnHeader; not the header of a disclosure, which is a title), when
+//!   its content has no line feed, it is not clamped to two lines or more and
+//!   no box from the text to the role sets `text_wrap` to wrap; the amount is
+//!   the height of the lines after the first.
 //! - **OffCenter.** A single line whose boxes up to the visual parent all
 //!   center it vertically is not in the middle of the parent (the middle
 //!   of a line is half a capital above its baseline; the tolerance,
 //!   `center_tolerance`, is `max(1, 0.08 × font size)` by default, and gets
-//!   half a pixel on top for the whole-pixel layout). A box centers its
+//!   one pixel on top for the whole-pixel layout). A box centers its
 //!   child when it is a row without wrapping that aligns the child (by its
 //!   own `align_self` first) to the center, or a column that justifies to
 //!   the center with no other child in flow; a grid, and a child out of
@@ -43,7 +44,8 @@
 //! - **ClippedWithoutEllipsis.** A clipping ancestor cuts the line box of a
 //!   line that no ellipsis cut, across an axis it does not scroll (a text
 //!   input's horizontal one aside); the nearest such ancestor is
-//!   reported.
+//!   reported, unless a control with `expanded(false)` controls it: a
+//!   collapsed text is cut on purpose.
 //!
 //! Invariants:
 //! - Everything is compared in the layout space (the window's, before any

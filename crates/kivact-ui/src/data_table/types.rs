@@ -59,7 +59,7 @@ pub(super) type RowColor<R> = Rc<dyn Fn(&R) -> Option<Color>>;
 /// Names a row in text.
 pub(super) type RowName<R> = Rc<dyn Fn(&R) -> String>;
 
-/// How a [`data_table`](super::data_table) pages its rows, as its
+/// How a [`data_table`](crate::data_table())(super::data_table) pages its rows, as its
 /// [`toolbar`](DataTable::toolbar) and [`footer`](DataTable::footer) slots see
 /// it.
 #[derive(Clone, Copy)]
@@ -84,7 +84,7 @@ pub enum Paging {
     },
 }
 
-/// The live state of a [`data_table`] that its [`toolbar`](DataTable::toolbar)
+/// The live state of a [`data_table`](crate::data_table()) that its [`toolbar`](DataTable::toolbar)
 /// and [`footer`](DataTable::footer) slots build their views from. Every
 /// handle is reactive; the context is `Copy` and holds no copy of the rows.
 pub struct DataTableContext<R: 'static, K: 'static> {
@@ -95,9 +95,11 @@ pub struct DataTableContext<R: 'static, K: 'static> {
     /// The sorted column (by position) and direction. It is the caller's
     /// binding, or the table's own when the caller gave none.
     pub sort: Signal<Option<(usize, SortOrder)>>,
-    /// The caller's filter text, when the table has one.
+    /// The caller's filter text, when the table has one. A new text shows
+    /// the first page.
     pub filter: Option<Signal<String>>,
-    /// The caller's queries by column index, when supplied.
+    /// The caller's queries by column index, when supplied. New queries show
+    /// the first page.
     pub column_filters: Option<Signal<Vec<(usize, String)>>>,
     /// Committed typed values keyed by the column's original position.
     pub typed_column_filters:
@@ -114,7 +116,9 @@ impl<R: 'static, K: 'static> Clone for DataTableContext<R, K> {
     }
 }
 
-/// Cell spacing available to data table theme recipes.
+/// The spacing of the cells of a data table, chosen with
+/// `data_table(..).variant(DataTableDensity::Compact)`. Themes without
+/// densities ignore it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]
 pub enum DataTableDensity {
     Compact,
@@ -147,7 +151,7 @@ pub enum DataTableTreeIndent {
 }
 
 // xtask-allow(state): independent: each optional feature and the tree_expand_all flag is set only by its own by-value setter and taken once while into_view consumes the table; a feature whose base is absent (page_sizes without paging, expanded_rows without details, expand_all_control without tree) is ignored
-/// A table of the caller's rows, created by [`data_table`].
+/// A table of the caller's rows, created by [`data_table`](crate::data_table()).
 pub struct DataTable<R: 'static, K: 'static> {
     pub(super) root: Node,
     pub(super) rows: Value<Vec<R>>,

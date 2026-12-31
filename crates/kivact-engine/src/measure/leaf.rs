@@ -39,10 +39,10 @@
 //! - A rich text's spans have their families resolved and are converted to
 //!   Arvane spans each time it is measured, their colors not measured; a
 //!   plain text allocates none.
-//! - A measured width is the shaped width rounded up to whole pixels plus
-//!   half a pixel of slack: the layout rounds boxes to
-//!   pixels, and a box narrower than the shaped line would make the paint
-//!   (which shapes at the box) wrap it.
+//! - A text is as wide as its shaped line. The layout rounds boxes to
+//!   pixels, so a box can be up to a pixel narrower than the line; the paint
+//!   gives the line that pixel (`paint/text.rs`). An input is rounded up to
+//!   whole pixels plus half a pixel instead (`slack`).
 //! - Native fields measure from their editing rows (`text_input`).
 //!   Multiline fields can wrap to the available width and clamp the
 //!   preferred height to a range of visual rows. Unwrapped fields measure
@@ -149,13 +149,21 @@ impl<'a> Measure<'a> {
         }
         let extents = extents.as_mut().expect("invariant: set above");
         let single = extents.single?;
-        let Some(width) = max_width.filter(|w| narrows(&extents.style, *w, single.size)) else {
+        let Some(width) = max_width
+            .map(|width| width + LAYOUT_ERROR)
+            .filter(|w| narrows(&extents.style, *w, single.size))
+        else {
             return Some(text_leaf(single));
         };
         if let Some((_, size)) = extents.wrapped.iter().find(|(w, _)| *w == width) {
             return size.map(text_leaf);
         }
-        let size = self.engine.measure(text, &extents.style, Some(width)).ok();
+        let mut size = self.engine.measure(text, &extents.style, Some(width)).ok();
+        // A text narrower than the ellipsis measures as the ellipsis when it
+        // is cut; it never needs more room than its whole line.
+        if let Some(cut) = &mut size {
+            cut.size.width = cut.size.width.min(single.size.width);
+        }
         if extents.wrapped.len() == WRAPPED_PER_NODE {
             extents.wrapped.remove(0);
         }
@@ -167,10 +175,15 @@ impl<'a> Measure<'a> {
 /// Whether text in `style` whose one unwrapped line is `single` measures
 /// otherwise at `width`: it wraps, or is cut with an ellipsis.
 fn narrows(style: &kivact_types::ComputedTextStyle, width: f64, single: Size) -> bool {
-    (style.wrap == kivact_types::TextWrap::Wrap
+    (style.wrap != kivact_types::TextWrap::NoWrap
         || style.overflow == kivact_types::TextOverflow::Ellipsis)
         && width < single.width
 }
+
+/// How far (px) the layout, which counts in `f32`, can bring back a width it was
+/// given: a box as wide as its text plus a padding, less the padding again.
+/// Without it such a text would wrap in the layout and not when painted.
+const LAYOUT_ERROR: f64 = 0.01;
 
 /// Wrap widths kept per text node (a layout pass asks a few).
 const WRAPPED_PER_NODE: usize = 4;
@@ -186,11 +199,11 @@ fn slack(size: Size) -> Size {
     }
 }
 
-/// A text's size with slack and its first baseline from the top of its
+/// A text's size, as wide as its shaped line, and its first baseline from the top of its
 /// box.
 fn text_leaf(metrics: kivact_types::TextMetrics) -> LeafSize {
     LeafSize {
-        size: slack(metrics.size),
+        size: metrics.size,
         baseline: Some(Baseline::FromTop(metrics.baseline)),
     }
 }

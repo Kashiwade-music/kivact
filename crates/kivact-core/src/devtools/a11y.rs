@@ -213,6 +213,35 @@ fn has_name(semantics: &Semantics<FocusTarget>) -> bool {
         .is_some_and(|name| !name.is_empty())
 }
 
+/// Whether assistive technology finds a name for `id`: its own, the node that
+/// labels it, or, for a role named by its content, a text or image inside.
+fn is_named(
+    tree: &ViewNodes,
+    reader: &Reader,
+    id: NodeId,
+    semantics: &Semantics<FocusTarget>,
+) -> bool {
+    if has_name(semantics) || !semantics.labelled_by.is_empty() {
+        return true;
+    }
+    if !semantics.role.is_some_and(Role::is_named_by_content) {
+        return false;
+    }
+    let mut pending = reader.children(id);
+    while let Some(id) = pending.pop() {
+        let own = reader.semantics(id);
+        if own.as_ref().is_some_and(|own| own.hidden) {
+            continue;
+        }
+        let is_named_image = own.is_some_and(|own| own.role == Some(Role::Image) && has_name(&own));
+        if is_named_image || tree.content(id).is_some_and(|text| !text.is_empty()) {
+            return true;
+        }
+        pending.extend(reader.children(id));
+    }
+    false
+}
+
 fn finding(
     rule: p::AuditRule,
     node: NodeId,
@@ -340,7 +369,7 @@ fn audit_node(
     findings: &mut Vec<p::AuditFinding>,
 ) {
     let role = semantics.and_then(|semantics| semantics.role);
-    let named = semantics.is_some_and(has_name);
+    let named = semantics.is_some_and(|semantics| is_named(tree, reader, id, semantics));
     if let Some(role) = role
         && needs_name(role)
         && !named

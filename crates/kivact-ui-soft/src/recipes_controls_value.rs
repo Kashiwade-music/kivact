@@ -139,6 +139,7 @@ pub(crate) fn install(theme: Theme) -> Theme {
             ProgressTheme::default()
                 .track(progress_track)
                 .fill(progress_fill)
-                .label(progress_label),
+                .label(progress_label)
+                .value(progress_label),
         )
 }

@@ -2,7 +2,7 @@
 
 [日本語](../../jp/how-to-guide/collections.md)
 
-Use `ui::table` for a static table and `ui::data_table` when cells need grid navigation, sorting, or filtering. A static table exposes table, row-group, row, column-header, and cell roles. It does not add keyboard navigation or selection behavior.
+Use `ui::table` for a static table and `ui::data_table` when cells need grid navigation, sorting, or filtering. A static table exposes table, row-group, row, column-header, and cell roles. It does not add keyboard navigation or selection behavior. The rows share the columns: each is as wide as its widest cell, `.width(..)` on one cell fixes the width of its column, and `.caption(..)` adds a text under the table that names it.
 
 ```no_run
 use kivact::prelude::*;
@@ -12,12 +12,12 @@ use kivact::ui::{table, table_body, table_cell, table_footer, table_head, table_
 #[component]
 fn invoices() -> impl Element {
     table((
-        table_header((table_row((table_head("Invoice"), table_head("Amount"))),)),
-        table_body((table_row((
+        table_header(table_row((table_head("Invoice"), table_head("Amount")))),
+        table_body(table_row((
             table_cell("INV001"),
             table_cell("$250.00").align(TextAlign::End),
-        )),)),
-        table_footer((table_row((table_cell("One invoice").col_span(2usize),)),)),
+        ))),
+        table_footer(table_row(table_cell("One invoice").col_span(2usize))),
     )).name("Invoices")
 }
 ```

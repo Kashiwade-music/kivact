@@ -84,7 +84,7 @@ pub(crate) enum PropKind {
     Callback(Type),
     /// `View`: takes `IntoView`.
     View,
-    /// `Vec<View>`: takes `IntoChildren`.
+    /// `Vec<View>`: takes `IntoView`, split into its children.
     Children,
     /// `ViewFn`: takes `IntoViewFn<V>`, kept as `ViewFn<()>`.
     ViewFn,
@@ -95,14 +95,22 @@ pub(crate) enum PropKind {
     AsIs(Type),
     /// `Rc<dyn Fn(A, ..) -> T>`: takes `impl Fn(A, ..) -> T + 'static`; when
     /// `T` is literally `View`, takes `impl Fn(A, ..) -> V + 'static` with
-    /// `V: IntoView`.
-    Func {
-        args: Vec<Type>,
-        output: Type,
-        view: bool,
-    },
+    /// `V: IntoView`; when it is `Pin<Box<dyn Future<Output = T>>>`, takes
+    /// `impl Fn(A, ..) -> F + 'static` with `F: Future<Output = T> + 'static`.
+    Func { args: Vec<Type>, output: FuncOutput },
     /// Any other type `T`: takes `impl Into<T>`.
     Other(Type),
+}
+
+/// The result of a [`PropKind::Func`] prop's closure.
+pub(crate) enum FuncOutput {
+    /// `View`: the caller returns anything that is a view.
+    View,
+    /// `Pin<Box<dyn Future<Output = T>>>`: the caller returns a future (an
+    /// `async` block) of this `T`.
+    Future(Type),
+    /// The written type.
+    Written(Type),
 }
 
 /// Read `function` as the model of the builder it becomes.
@@ -466,12 +474,54 @@ fn kind(ty: &Type, params: &[Ident]) -> PropKind {
         "ViewFn" => PropKind::ViewFn,
         "Rc" => match inner.and_then(fn_signature) {
             Some((args, output)) => {
-                let view = is_named(&output, "View");
-                PropKind::Func { args, output, view }
+                let output = if is_named(&output, "View") {
+                    FuncOutput::View
+                } else if let Some(output) = boxed_future(&output) {
+                    FuncOutput::Future(output)
+                } else {
+                    FuncOutput::Written(output)
+                };
+                PropKind::Func { args, output }
             }
             None => other(),
         },
         _ => other(),
+    }
+}
+
+/// The `T` of a `Pin<Box<dyn Future<Output = T>>>`, or `None` for any other type.
+fn boxed_future(ty: &Type) -> Option<Type> {
+    let Type::TraitObject(object) = generic_argument(generic_argument(ty, "Pin")?, "Box")? else {
+        return None;
+    };
+    object.bounds.iter().find_map(|bound| {
+        let TypeParamBound::Trait(bound) = bound else {
+            return None;
+        };
+        let segment = bound.path.segments.last()?;
+        let PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+            return None;
+        };
+        (segment.ident == "Future").then_some(())?;
+        arguments.args.iter().find_map(|argument| match argument {
+            GenericArgument::AssocType(assoc) if assoc.ident == "Output" => Some(assoc.ty.clone()),
+            _ => None,
+        })
+    })
+}
+
+/// The `T` of a path type ending in `name<T>`.
+fn generic_argument<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    let segment = path.path.segments.last()?;
+    let PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    match arguments.args.first()? {
+        GenericArgument::Type(inner) if segment.ident == name => Some(inner),
+        _ => None,
     }
 }
 

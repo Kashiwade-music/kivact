@@ -147,14 +147,24 @@ pub struct TextMetrics {
     pub baseline: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-/// Textwrap.
+/// How a text wraps at the width of its box (CSS `text-wrap`). `true` stands
+/// for [`Wrap`](Self::Wrap) and `false` for [`NoWrap`](Self::NoWrap).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum TextWrap {
+    /// Each line takes as many words as fit.
     #[default]
-    /// Wrap.
     Wrap,
-    /// Nowrap.
+    /// The text stays on one line.
     NoWrap,
+    /// The lines get about the same length, for titles and short messages. A
+    /// text of more than six lines wraps as with [`Wrap`](Self::Wrap).
+    Balance,
+}
+
+impl From<bool> for TextWrap {
+    fn from(wraps: bool) -> Self {
+        if wraps { Self::Wrap } else { Self::NoWrap }
+    }
 }
 
 /// An OpenType feature setting (CSS `font-feature-settings: "tnum" 1`):

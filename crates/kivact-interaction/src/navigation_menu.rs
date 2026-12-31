@@ -17,6 +17,29 @@ pub enum NavOpen {
     Pinned(usize),
 }
 
+impl NavOpen {
+    /// The panel that is open.
+    fn key(self) -> Option<usize> {
+        match self {
+            Self::Closed => None,
+            Self::Hover(key) | Self::Pinned(key) => Some(key),
+        }
+    }
+}
+
+/// How the open panel came: over the closed menu, or in the place of another
+/// panel. A panel in the place of another one can slide in from its side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NavEntry {
+    /// The menu was closed.
+    #[default]
+    Opened,
+    /// In the place of a panel before it in the row.
+    Forward,
+    /// In the place of a panel after it in the row.
+    Backward,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum NavTimer {
     #[default]
@@ -24,10 +47,12 @@ enum NavTimer {
     Opening(usize),
     Leaving(usize),
 }
-/// One owner records the visible panel and the actual scheduled command identity.
+/// One owner records the visible panel, how it came, and the actual scheduled
+/// command identity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct NavMachineState {
     open: NavOpen,
+    entry: NavEntry,
     pending: NavTimer,
 }
 enum Event {
@@ -93,6 +118,13 @@ impl MachineTrait for Machine {
     }
 }
 fn publish(old: NavMachineState, next: NavMachineState) -> Step<NavMachineState, Event, Effect> {
+    let entry = match (old.open.key(), next.open.key()) {
+        (Some(from), Some(to)) if from < to => NavEntry::Forward,
+        (Some(from), Some(to)) if from > to => NavEntry::Backward,
+        (None, Some(_)) => NavEntry::Opened,
+        _ => old.entry,
+    };
+    let next = NavMachineState { entry, ..next };
     let step = Step::to(next);
     if matches!(old.open, NavOpen::Closed) != matches!(next.open, NavOpen::Closed) {
         step.with(Effect::Changed(!matches!(next.open, NavOpen::Closed)))
@@ -118,6 +150,7 @@ fn activate(state: NavMachineState, open: NavOpen) -> Step<NavMachineState, Even
             NavMachineState {
                 open,
                 pending: NavTimer::Idle,
+                ..state
             },
         ),
         state.pending,
@@ -171,8 +204,8 @@ fn schedule_open(
         publish(
             state,
             NavMachineState {
-                open: state.open,
                 pending: NavTimer::Opening(key),
+                ..state
             },
         ),
         state.pending,
@@ -197,8 +230,8 @@ fn schedule_leave(
         publish(
             state,
             NavMachineState {
-                open: state.open,
                 pending: NavTimer::Leaving(key),
+                ..state
             },
         ),
         state.pending,
@@ -228,6 +261,8 @@ fn remove_panel(state: NavMachineState, key: usize) -> Step<NavMachineState, Eve
 pub struct NavigationMenuApi {
     machine: MachineHandle<Machine>,
     open: Signal<bool>,
+    state: Value<NavOpen>,
+    entry: Value<NavEntry>,
     next_panel: OptionsCell<usize>,
 }
 
@@ -247,6 +282,8 @@ pub fn use_navigation_menu(open: Signal<bool>) -> NavigationMenuApi {
     NavigationMenuApi {
         machine,
         open,
+        state: memo(move || machine.get().open),
+        entry: memo(move || machine.get().entry),
         next_panel: OptionsCell::new(0),
     }
 }
@@ -257,7 +294,11 @@ impl NavigationMenuApi {
     }
     /// The current panel and its opening mode.
     pub fn state(self) -> Value<NavOpen> {
-        memo(move || self.machine.get().open)
+        self.state
+    }
+    /// How the open panel came.
+    pub fn entry(self) -> Value<NavEntry> {
+        self.entry
     }
     /// Show the first panel pinned. Nothing changes while a panel is open.
     pub fn show(self) {

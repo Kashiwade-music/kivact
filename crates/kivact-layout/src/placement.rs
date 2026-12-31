@@ -14,6 +14,9 @@
 //!   right edge opens leftwards).
 //! - An overlay without an anchor (or whose anchor is gone) is centered in
 //!   the window, whatever its placement.
+//! - An overlay that lines a node of its own up with a node outside
+//!   (`OverlayProps::line_up`) lies over its anchor instead: the start edges
+//!   and the vertical centres of the two nodes meet.
 //! - The result is then clamped into the window; an overlay larger than
 //!   the window is aligned to its top-left corner.
 
@@ -132,11 +135,7 @@ pub fn place_overlay(
         width: 0.0,
         height: 0.0,
     });
-    let offset = if props.offset.is_finite() {
-        props.offset
-    } else {
-        0.0
-    };
+    let offset = finite(props.offset);
     let (side, align) = match (fit.rtl, props.placement) {
         (true, Placement::Start) => (Placement::End, props.align),
         (true, Placement::End) => (Placement::Start, props.align),
@@ -153,6 +152,7 @@ pub fn place_overlay(
         size,
         viewport,
         offset,
+        align_offset: finite(props.align_offset),
     };
     let position = geometry.position(side, align);
     if align != OverlayAlign::Center
@@ -179,6 +179,52 @@ pub fn place_overlay(
     }
 }
 
+pub(crate) fn finite(length: f64) -> f64 {
+    if length.is_finite() { length } else { 0.0 }
+}
+
+/// Window-space origin of an overlay of `size` that lines `inside` (a node's
+/// box in the overlay's unscrolled content) up with `outside` (a node's
+/// window-space box), kept in the viewport.
+pub fn line_up_overlay(
+    props: &OverlayProps,
+    inside: Rect,
+    outside: Rect,
+    size: Size,
+    window: Size,
+) -> Point {
+    let (viewport, rtl) = match props.fit {
+        Some(fit) => (fit.viewport(window), fit.rtl),
+        None => (
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: window.width,
+                height: window.height,
+            },
+            false,
+        ),
+    };
+    // A node scrolled out of a list that does not show all of its content
+    // lines up from the list's last visible row.
+    let top = inside.y.min((size.height - inside.height).max(0.0));
+    let geometry = FitGeometry {
+        anchor: outside,
+        size,
+        viewport,
+        offset: 0.0,
+        align_offset: 0.0,
+    };
+    geometry.clamp(Point {
+        x: if rtl {
+            outside.right() - inside.right()
+        } else {
+            outside.x - inside.x
+        },
+        y: outside.y + (outside.height - inside.height) / 2.0 - top,
+    })
+}
+
 /// A size limit for a fitted tooltip whose full box would cover its anchor.
 pub fn anchor_clear_size(
     props: &OverlayProps,
@@ -188,16 +234,13 @@ pub fn anchor_clear_size(
 ) -> Option<Size> {
     let fit = props.fit.filter(|fit| fit.keep_anchor_clear)?;
     let viewport = fit.viewport(window);
-    let offset = if props.offset.is_finite() {
-        props.offset.max(0.0)
-    } else {
-        0.0
-    };
+    let offset = finite(props.offset).max(0.0);
     let geometry = FitGeometry {
         anchor,
         size,
         viewport,
         offset,
+        align_offset: finite(props.align_offset),
     };
     if !geometry.overlaps_anchor(place_overlay(props, Some(anchor), size, window)) {
         return None;
@@ -241,6 +284,8 @@ struct FitGeometry {
     size: Size,
     viewport: Rect,
     offset: f64,
+    /// The move along the side, inwards from an aligned edge.
+    align_offset: f64,
 }
 
 impl FitGeometry {
@@ -248,9 +293,9 @@ impl FitGeometry {
         let a = self.anchor;
         let s = self.size;
         let aligned = |start, length, size| match align {
-            OverlayAlign::Start => start,
-            OverlayAlign::End => start + length - size,
-            OverlayAlign::Center => start + (length - size) / 2.0,
+            OverlayAlign::Start => start + self.align_offset,
+            OverlayAlign::End => start + length - size - self.align_offset,
+            OverlayAlign::Center => start + (length - size) / 2.0 + self.align_offset,
         };
         match side {
             Placement::Above | Placement::Below => Point {

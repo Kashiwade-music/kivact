@@ -113,14 +113,14 @@ fn menu(dismissed: Count, other: Count) -> impl Element {
             overlay(
                 anchor,
                 Placement::Below,
-                column(({
+                column({
                     let label = ("コピー").into_value();
                     node()
                         .role(Role::Button)
                         .focusable(true)
                         .name(label)
                         .child(text(label))
-                },)),
+                }),
             )
             // A role exposes the menu (and its Dismiss) to assistive
             // technology.
@@ -378,4 +378,32 @@ fn at_least_anchor_width_on_a_point_overlay_is_reported() {
         "{}",
         errors[0].message()
     );
+}
+
+#[test]
+fn overlays_lined_up_with_each_other_are_placed_at_their_anchors() {
+    let screen = render(|| {
+        let (anchor, first, second) = (node_ref(), node_ref(), node_ref());
+        let layer = |own, other, id: &'static str| {
+            overlay(
+                anchor,
+                Placement::Below,
+                node().node_ref(own).style(style().size(40, 20)),
+            )
+            .line_up(own, other)
+            .test_id(id)
+        };
+        (
+            node()
+                .node_ref(anchor)
+                .test_id("anchor")
+                .style(style().size(60, 30)),
+            layer(first, second, "first"),
+            layer(second, first, "second"),
+        )
+    });
+    let rect = |id: &str| screen.get_by_test_id(id).rect().expect("laid out");
+    let below = rect("anchor").y + rect("anchor").height;
+    assert_eq!((rect("first").y, rect("second").y), (below, below));
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }

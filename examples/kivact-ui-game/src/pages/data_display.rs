@@ -237,12 +237,11 @@ fn progress_gauges() -> impl kivact::view::Element {
                             ..Default::default()
                         })
                         .variant(kivact::interaction::Tone::Info),
-                    row((g::mono("SLA").style(style().font_size(9).color(color::TEXT_MUTED)),))
-                        .style(
-                            style()
-                                .justify_content(Justify::Center)
-                                .align_items(Align::Center),
-                        ),
+                    row(g::mono("SLA").style(style().font_size(9).color(color::TEXT_MUTED))).style(
+                        style()
+                            .justify_content(Justify::Center)
+                            .align_items(Align::Center),
+                    ),
                 ))
             },
         ))
@@ -262,21 +261,21 @@ fn avatars() -> impl kivact::view::Element {
         list((
             line((
                 kivact::ui::avatar("KM")
-                    .fallback_content(|| text("KM"))
+                    .initials("KM")
                     .variant(g::AvatarVariant {
                         side: 40.,
                         color: rgb(0x1283f0),
                     })
                     .status(Some(kivact::interaction::Tone::Success)),
                 kivact::ui::avatar("SA")
-                    .fallback_content(|| text("SA"))
+                    .initials("SA")
                     .variant(g::AvatarVariant {
                         side: 32.,
                         color: rgb(0x0c1f36),
                     })
                     .status(Some(kivact::interaction::Tone::Warning)),
                 kivact::ui::avatar("TN")
-                    .fallback_content(|| text("TN"))
+                    .initials("TN")
                     .variant(g::AvatarVariant {
                         side: 24.,
                         color: rgb(0x12a06e),
@@ -291,7 +290,7 @@ fn avatars() -> impl kivact::view::Element {
                     .into_iter()
                     .map(|(name, color)| {
                         kivact::ui::avatar(name)
-                            .fallback_content(move || text(name))
+                            .initials(name)
                             .variant(g::AvatarVariant { side: 32., color })
                             .style(style().border(2, color::SURFACE))
                     })
@@ -302,7 +301,7 @@ fn avatars() -> impl kivact::view::Element {
             )),
             row((
                 kivact::ui::avatar("MS")
-                    .fallback_content(|| text("MS"))
+                    .initials("MS")
                     .variant(g::AvatarVariant {
                         side: 32.,
                         color: rgb(0x0a62c2),

@@ -163,7 +163,7 @@ fn button_sizes() -> kivact::ui::Card {
             wrap((
                 kivact::ui::button("Export")
                     .variant(kivact::ui::ButtonVariant::Secondary)
-                    .trailing(kivact::view::icon("download")),
+                    .end(kivact::view::icon("download")),
                 kivact::ui::tooltip(
                     "Add",
                     kivact::ui::button("Add")
@@ -172,9 +172,7 @@ fn button_sizes() -> kivact::ui::Card {
                         .icon(kivact::view::icon("plus"))
                         .style(style().background(color::ACCENT).color(Color::WHITE)),
                 )
-                .placement(kivact::view::Placement::Below)
-                .align(kivact::view::OverlayAlign::Center)
-                .offset(6.0),
+                .placement(kivact::view::Placement::Below.offset(6.0)),
                 kivact::ui::tooltip(
                     "Edit",
                     kivact::ui::button("Edit")
@@ -183,9 +181,7 @@ fn button_sizes() -> kivact::ui::Card {
                         .icon(kivact::view::icon("pencil"))
                         .style(style().background(color::SURFACE_ALT)),
                 )
-                .placement(kivact::view::Placement::Below)
-                .align(kivact::view::OverlayAlign::Center)
-                .offset(6.0),
+                .placement(kivact::view::Placement::Below.offset(6.0)),
                 kivact::ui::tooltip(
                     "Copy",
                     kivact::ui::button("Copy")
@@ -194,9 +190,7 @@ fn button_sizes() -> kivact::ui::Card {
                         .icon(kivact::view::icon("copy"))
                         .style(style().border(1, color::BORDER)),
                 )
-                .placement(kivact::view::Placement::Below)
-                .align(kivact::view::OverlayAlign::Center)
-                .offset(6.0),
+                .placement(kivact::view::Placement::Below.offset(6.0)),
                 kivact::ui::tooltip(
                     "More",
                     kivact::ui::button("More")
@@ -204,9 +198,7 @@ fn button_sizes() -> kivact::ui::Card {
                         .hide_label(true)
                         .icon(kivact::view::icon("dots")),
                 )
-                .placement(kivact::view::Placement::Below)
-                .align(kivact::view::OverlayAlign::Center)
-                .offset(6.0),
+                .placement(kivact::view::Placement::Below.offset(6.0)),
                 node()
                     .role(Role::Button)
                     .name("New")
@@ -298,7 +290,7 @@ fn button_groups(notify: Callback<(ui::Hue, String, String)>) -> kivact::ui::Car
                 kivact::ui::button("Show more")
                     .variant(kivact::ui::ButtonVariant::Ghost)
                     .size(kivact::ui::ControlSize::Small)
-                    .trailing(kivact::view::icon("arrow-right")),
+                    .end(kivact::view::icon("arrow-right")),
             )),
         ))
         .style(style().gap(16)),

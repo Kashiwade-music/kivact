@@ -1,65 +1,85 @@
-//! Catalog page of Label: a label for an input and a small form.
+//! Catalog page of Label: the label of a check box, an input and a text area.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("label", "Label", "Components", include_str!("label.rs"))
-        .description("A label that names an input. Pass a target, and pressing the label moves focus to the input.")
+        .description("The text that names a control. field and checkbox draw their own label; use basic::label in a layout of your own.")
         .usage("use kivact::prelude::*;\nuse kivact_ui_basic as basic;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
-            "with-input",
-            "With input",
-            "Share a NodeRef between the input and the label's target. Pressing the label moves focus to the input.",
+            "checkbox",
+            "With Checkbox",
+            "A check box draws its own label.",
+            with_checkbox,
+        ))
+        .example(Example::new(
+            "input",
+            "With Input",
+            "target takes the node of the control: a press on the label moves focus to it.",
             with_input,
         ))
         .example(Example::new(
-            "form",
-            "In a form",
-            "An example of a form in which each label and input pair is stacked. The labels are 12 px text with no extra line spacing.",
-            form,
+            "disabled",
+            "Disabled",
+            "A disabled label is drawn faint.",
+            disabled,
+        ))
+        .example(Example::new(
+            "textarea",
+            "With Textarea",
+            "The target can be any control.",
+            with_textarea,
         ))
 }
 
-// example: with-input
-fn with_input() -> impl IntoView {
-    let field = node_ref();
-    let email = signal(String::new());
-    column((
-        basic::label("Email address").target(field),
-        text_input(email)
-            .label("Email address")
-            .placeholder("you@example.com")
-            .with_node(|node| node.node_ref(field))
-            .style(style().width(280)),
-    ))
-    .style(style().gap(8))
+// example: checkbox
+fn with_checkbox() -> impl IntoView {
+    checkbox("Accept terms and conditions", signal(false))
 }
 // end example
 
-// example: form
-fn form() -> impl IntoView {
-    let first = node_ref();
-    let last = node_ref();
+// example: input
+fn with_input() -> impl IntoView {
+    let input = node_ref();
     column((
-        column((
-            basic::label("First name").target(first),
-            text_input(signal(String::new()))
-                .label("First name")
-                .with_node(|node| node.node_ref(first))
-                .style(style().width(280)),
-        ))
-        .style(style().gap(8)),
-        column((
-            basic::label("Last name").target(last),
-            text_input(signal(String::new()))
-                .label("Last name")
-                .with_node(|node| node.node_ref(last))
-                .style(style().width(280)),
-        ))
-        .style(style().gap(8)),
+        basic::label("Username").target(input),
+        text_input(signal(String::new()))
+            .label("Username")
+            .placeholder("Username")
+            .node_ref(input),
     ))
-    .style(style().gap(16))
+    .style(style().width(pct(100)).gap(8))
+}
+// end example
+
+// example: disabled
+fn disabled() -> impl IntoView {
+    let input = node_ref();
+    column((
+        basic::label("Disabled").target(input).disabled(true),
+        text_input(signal(String::new()))
+            .label("Disabled")
+            .placeholder("Disabled")
+            .disabled(true)
+            .node_ref(input),
+    ))
+    .style(style().width(pct(100)).gap(8))
+}
+// end example
+
+// example: textarea
+fn with_textarea() -> impl IntoView {
+    let input = node_ref();
+    column((
+        basic::label("Message").target(input),
+        text_area(signal(String::new()))
+            .label("Message")
+            .placeholder("Message")
+            .node_ref(input),
+    ))
+    .style(style().width(pct(100)).gap(8))
 }
 // end example

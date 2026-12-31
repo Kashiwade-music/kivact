@@ -60,6 +60,7 @@ pub(crate) mod sync_hook;
 pub(crate) mod tree;
 mod variant;
 pub(crate) mod window_view;
+mod with_popup;
 
 #[doc(inline)]
 pub use crate::view::flow::{
@@ -97,7 +98,7 @@ pub use mounted::is_mounted;
 #[doc(inline)]
 pub use part_data::{Availability, Focus};
 #[doc(inline)]
-pub use scroll_timeline::{ViewRange, scroll_progress, view_progress};
+pub use scroll_timeline::{ViewRange, scroll_overflow, scroll_progress, view_progress};
 #[doc(inline)]
 pub use share_error::ShareError;
 
@@ -123,6 +124,8 @@ pub use foreign_window::{ForeignWindow, foreign_window};
 pub(crate) use part::Part;
 #[doc(inline)]
 pub use window_view::{Window, window};
+#[doc(inline)]
+pub use with_popup::{WithPopup, with_popup};
 
 pub(crate) mod editing_data;
 pub(crate) mod ime_session;
@@ -131,7 +134,7 @@ mod children;
 mod edit_phase;
 pub(crate) mod elements;
 
-pub use children::{Children, IntoChildren};
+pub use children::Children;
 pub use edit_phase::EditPhase;
 pub use elements::{
     ImageFit, Node, Scroll, ScrollAxes, Span, SurfaceSize, Viewport, canvas, column, grid, icon,

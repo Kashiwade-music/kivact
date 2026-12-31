@@ -1,24 +1,99 @@
 //! Role: Resolve measured native carousel page navigation without retaining geometry.
-use kivact_core::geometry::Point;
+use kivact_core::geometry::{Point, Rect};
 use kivact_core::view::{NodeRef, ScrollBehavior};
 use kivact_interaction::Snap;
-pub(super) struct PageRequest {
+use kivact_macros::Prop;
+
+/// Where a carousel puts its current slide when several fit into the view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]
+pub enum CarouselAlign {
+    /// At the start of the view.
+    #[default]
+    Start,
+    /// In the middle of the view.
+    Center,
+    /// At the end of the view.
+    End,
+}
+
+/// The positions a translated track of equal slides can take, in slides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct TrackStops {
+    /// The slides before the aligned one in the view.
+    lead: f64,
+    /// The furthest offset of the track.
+    limit: f64,
+}
+
+impl TrackStops {
+    /// For `count` slides of which `visible` fit.
+    pub(super) fn new(align: CarouselAlign, count: usize, visible: f64) -> Self {
+        let lead = match align {
+            CarouselAlign::Start => 0.0,
+            CarouselAlign::Center => (visible - 1.0) / 2.0,
+            CarouselAlign::End => visible - 1.0,
+        };
+        Self {
+            lead,
+            limit: (count as f64 - visible).max(0.0),
+        }
+    }
+    /// The first and the last slide that moves the track: the slides outside
+    /// them are in view already.
+    pub(super) fn ends(self) -> (usize, usize) {
+        if self.limit <= 0.0 {
+            return (0, 0);
+        }
+        (
+            self.lead.floor() as usize,
+            (self.limit + self.lead).ceil() as usize,
+        )
+    }
+    /// The offset of the track with slide `at` aligned.
+    pub(super) fn offset(self, at: usize) -> f64 {
+        (at as f64 - self.lead).clamp(0.0, self.limit)
+    }
+}
+
+/// How far the view must scroll along its axis to align `slide`.
+pub(super) fn scroll_distance(slide: Rect, view: Rect, request: SlideAxis) -> f64 {
+    let (slide, view) = if request.vertical {
+        ((slide.y, slide.bottom()), (view.y, view.bottom()))
+    } else {
+        ((slide.x, slide.right()), (view.x, view.right()))
+    };
+    let low = slide.0 - view.0 - request.padding;
+    let high = slide.1 - view.1 + request.padding;
+    match (request.align, request.rtl && !request.vertical) {
+        (CarouselAlign::Center, _) => (slide.0 + slide.1 - view.0 - view.1) / 2.0,
+        (CarouselAlign::Start, false) | (CarouselAlign::End, true) => low,
+        (CarouselAlign::Start, true) | (CarouselAlign::End, false) => high,
+    }
+}
+
+/// The axis of a native scrolling viewport and where a slide rests on it.
+#[derive(Clone, Copy)]
+pub(super) struct SlideAxis {
     pub(super) vertical: bool,
     pub(super) rtl: bool,
+    pub(super) align: CarouselAlign,
+    pub(super) padding: f64,
+}
+
+pub(super) struct PageRequest {
+    pub(super) axis: SlideAxis,
     pub(super) next: bool,
     pub(super) looping: bool,
     pub(super) snap: Snap,
-    pub(super) padding: f64,
 }
 pub(super) fn page(viewport: NodeRef, slides: &[NodeRef], request: PageRequest) -> Option<usize> {
     let PageRequest {
-        vertical,
-        rtl,
+        axis,
         next,
         looping,
         snap,
-        padding,
     } = request;
+    let SlideAxis { vertical, rtl, .. } = axis;
     let view = viewport.rect().get_untracked()?;
     let current = viewport.scroll_offset().get_untracked();
     let offset = if vertical { current.y } else { current.x };
@@ -70,14 +145,7 @@ pub(super) fn page(viewport: NodeRef, slides: &[NodeRef], request: PageRequest) 
         .enumerate()
         .filter_map(|(index, reference)| {
             let rect = reference.rect().get_untracked()?;
-            let delta = if vertical {
-                rect.y - view.y - padding
-            } else if rtl {
-                rect.right() - view.right() + padding
-            } else {
-                rect.x - view.x - padding
-            };
-            let position = (offset + delta).clamp(0.0, limit);
+            let position = (offset + scroll_distance(rect, view, axis)).clamp(0.0, limit);
             (wrapped
                 || if forward {
                     position > offset + 1.0

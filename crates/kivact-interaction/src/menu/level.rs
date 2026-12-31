@@ -90,6 +90,7 @@ impl<K: kivact_core::state::ItemKey> Level<K> {
                             icon: None,
                             pressed_icon: None,
                             description: None,
+                            group: None,
                         })
                     })
                     .collect::<Vec<_>>()

@@ -41,10 +41,7 @@ impl Travel {
             return RelativeDrag::across(axis, distance);
         }
         if self.kind == NumericKind::Number {
-            return RelativeDrag {
-                axis,
-                per_pixel: self.step.get(),
-            };
+            return RelativeDrag::new(axis, self.step.get());
         }
         let extent = self.rect.get().map_or(UNPLACED_EXTENT, |rect| {
             if self.kind == NumericKind::Slider || horizontal {

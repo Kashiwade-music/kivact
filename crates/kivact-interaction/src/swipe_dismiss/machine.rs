@@ -9,12 +9,18 @@ use std::time::Duration;
 const AXIS_RATIO: f64 = 1.2;
 /// The recent motion the release speed is measured over.
 const VELOCITY_WINDOW: Duration = Duration::from_millis(100);
+/// How many milliseconds of its release speed carry a surface on to a resting place.
+const FLICK_REACH: f64 = 200.0;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Contact {
     pub(super) pointer: PointerId,
     origin: Point,
+    /// The travel before it is a swipe or not, by the part it pressed.
+    slop: f64,
     size: f64,
+    /// How far the surface was pulled at the press, by its resting place.
+    rest: f64,
     velocity: DragVelocity,
 }
 #[derive(Clone, PartialEq)]
@@ -42,15 +48,25 @@ impl Swipe {
     }
 }
 pub(super) enum Event {
-    Pointer(PointerEvent),
+    /// `slop` is the one of the part that heard it.
+    Pointer {
+        event: PointerEvent,
+        slop: f64,
+    },
     Protect(PointerId),
 }
 pub(super) enum Effect {
     Dismiss,
+    /// Rest in this place.
+    Settle(usize),
 }
 pub(super) struct Machine {
     pub(super) policy: SwipeDismissPolicy,
     pub(super) rect: Option<Rect>,
+    /// How far the surface is pulled in each resting place.
+    pub(super) rests: Vec<f64>,
+    /// The place it rests in.
+    pub(super) at: usize,
     pub(super) now: u64,
 }
 
@@ -59,9 +75,9 @@ impl MachineTrait for Machine {
     type Event = Event;
     type Effect = Effect;
     fn transition(&self, state: &Swipe, event: Event) -> Step<Swipe, Event, Effect> {
-        let event = match event {
+        let (event, slop) = match event {
             Event::Protect(pointer) => return Step::to(Swipe::Blocked { pointer }),
-            Event::Pointer(event) => event,
+            Event::Pointer { event, slop } => (event, slop),
         };
         if !self.policy.inputs.accepts(event.kind()) || matches!(state, Swipe::Released { .. }) {
             return Step::stay();
@@ -71,7 +87,7 @@ impl MachineTrait for Machine {
             return Step::to(Swipe::Rest);
         }
         if let PointerPhase::Down(press) = event.phase() {
-            return self.press(state, &event, press.button, pos);
+            return self.press(state, &event, press.button, pos, slop);
         }
         let (contact, promoted) = match state {
             Swipe::Pressed(contact) => (contact.clone(), false),
@@ -91,6 +107,7 @@ impl Machine {
         event: &PointerEvent,
         button: MouseButton,
         pos: Point,
+        slop: f64,
     ) -> Step<Swipe, Event, Effect> {
         if !event.is_primary() && event.kind() == PointerKind::Touch {
             return Step::to(Swipe::Rest);
@@ -107,7 +124,9 @@ impl Machine {
             return Step::to(Swipe::Pressed(Contact {
                 pointer: event.id(),
                 origin: pos,
+                slop,
                 size: extent(rect, self.policy.edge).max(1.0),
+                rest: self.rests.get(self.at).copied().unwrap_or(0.0),
                 velocity,
             }));
         }
@@ -121,12 +140,14 @@ impl Machine {
         pos: Point,
     ) -> Step<Swipe, Event, Effect> {
         let delta = Point::new(pos.x - contact.origin.x, pos.y - contact.origin.y);
-        let travel = toward(self.policy.edge, delta).max(0.0);
+        // Away from the edge it goes as far as its widest resting place.
+        let room = contact.rest - self.rests.iter().copied().fold(contact.rest, f64::min);
+        let travel = toward(self.policy.edge, delta).max(-room);
         contact.velocity.record(self.now, pos);
         match event.phase() {
             PointerPhase::Move => {
                 if !promoted {
-                    match intent(delta, self.policy.edge, self.policy.slop) {
+                    match intent(delta, self.policy.edge, contact.slop, room > 0.0) {
                         Intent::Pending => return Step::to(Swipe::Pressed(contact)),
                         Intent::Reject => return Step::to(Swipe::Rest),
                         Intent::Promote => {}
@@ -139,19 +160,41 @@ impl Machine {
             }
             PointerPhase::Up(_) => {
                 let speed = toward(self.policy.edge, contact.velocity.pixels_per_ms(self.now));
-                if promoted && self.policy.dismisses(travel, contact.size, speed) {
-                    Step::to(Swipe::Released {
+                if !promoted {
+                    return Step::to(Swipe::Rest);
+                }
+                match self.landing(&contact, travel, speed) {
+                    Some(place) if place == self.at => Step::to(Swipe::Rest),
+                    Some(place) => Step::to(Swipe::Rest).with(Effect::Settle(place)),
+                    None => Step::to(Swipe::Released {
                         travel,
                         size: contact.size,
                     })
-                    .with(Effect::Dismiss)
-                } else {
-                    Step::to(Swipe::Rest)
+                    .with(Effect::Dismiss),
                 }
             }
             PointerPhase::Cancel => Step::to(Swipe::Rest),
             _ => Step::stay(),
         }
+    }
+    /// The resting place a release `travel` px from the current one goes to;
+    /// `None` when it dismisses.
+    fn landing(&self, contact: &Contact, travel: f64, speed: f64) -> Option<usize> {
+        if self.rests.len() < 2 {
+            // Only what the resting place shows can still be pulled away.
+            let shown = contact.size - contact.rest;
+            let dismissed = self.policy.dismisses(travel, shown, speed);
+            return (!dismissed).then_some(self.at);
+        }
+        let end = contact.rest + travel + speed * FLICK_REACH;
+        let away = |pulled: f64| (pulled - end).abs();
+        let (place, pulled) = self
+            .rests
+            .iter()
+            .copied()
+            .enumerate()
+            .min_by(|a, b| away(a.1).total_cmp(&away(b.1)))?;
+        (away(pulled) <= away(contact.size)).then_some(place)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +226,9 @@ fn extent(rect: Rect, edge: Edge) -> f64 {
         Edge::Left | Edge::Right => rect.width,
     }
 }
-pub(super) fn intent(delta: Point, edge: Edge, slop: f64) -> Intent {
+/// Whether a contact that moved by `delta` swipes the surface; `both_ways`
+/// when it can also be pulled away from the edge.
+pub(super) fn intent(delta: Point, edge: Edge, slop: f64, both_ways: bool) -> Intent {
     let (along, across) = split(edge, delta);
     if across.abs() > slop && across.abs() > along.abs() {
         return Intent::Reject;
@@ -191,7 +236,7 @@ pub(super) fn intent(delta: Point, edge: Edge, slop: f64) -> Intent {
     if along.abs() <= slop || along.abs() <= across.abs() * AXIS_RATIO {
         return Intent::Pending;
     }
-    if along * sign(edge) > 0.0 {
+    if both_ways || along * sign(edge) > 0.0 {
         Intent::Promote
     } else {
         Intent::Reject
@@ -206,31 +251,35 @@ mod tests {
     #[test]
     fn intent_and_flick_thresholds_match_the_edge() {
         assert_eq!(
-            intent(Point::new(0.0, 8.0), Edge::Bottom, 8.0),
+            intent(Point::new(0.0, 8.0), Edge::Bottom, 8.0, false),
             Intent::Pending
         );
         assert_eq!(
-            intent(Point::new(12.0, 10.0), Edge::Bottom, 8.0),
+            intent(Point::new(12.0, 10.0), Edge::Bottom, 8.0, false),
             Intent::Reject
         );
         assert_eq!(
-            intent(Point::new(10.0, 12.0), Edge::Bottom, 8.0),
+            intent(Point::new(10.0, 12.0), Edge::Bottom, 8.0, false),
             Intent::Pending
         );
         assert_eq!(
-            intent(Point::new(10.0, 13.0), Edge::Bottom, 8.0),
+            intent(Point::new(10.0, 13.0), Edge::Bottom, 8.0, false),
             Intent::Promote
         );
         assert_eq!(
-            intent(Point::new(0.0, -12.0), Edge::Bottom, 8.0),
+            intent(Point::new(0.0, -12.0), Edge::Bottom, 8.0, false),
             Intent::Reject
         );
         assert_eq!(
-            intent(Point::new(0.0, -12.0), Edge::Top, 8.0),
+            intent(Point::new(0.0, -12.0), Edge::Top, 8.0, false),
             Intent::Promote
         );
         assert_eq!(
-            intent(Point::new(12.0, 0.0), Edge::Right, 8.0),
+            intent(Point::new(12.0, 0.0), Edge::Right, 8.0, false),
+            Intent::Promote
+        );
+        assert_eq!(
+            intent(Point::new(0.0, -12.0), Edge::Bottom, 8.0, true),
             Intent::Promote
         );
         let toast = SwipeDismissPolicy::toast(Edge::Bottom, 8.0);

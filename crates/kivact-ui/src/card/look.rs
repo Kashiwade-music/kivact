@@ -30,12 +30,32 @@ pub(crate) fn card_root(t: &Theme, s: &Look<CardState>) -> Style {
     }
 }
 
-pub(crate) fn card_region(t: &Theme, _: &Look<CardState>) -> Style {
+/// The padding of a region: the card's own gap, else the theme's.
+fn gap(t: &Theme, s: &CardState) -> f64 {
+    s.gap
+        .unwrap_or_else(|| t.get(&kivact_core::style::space::MD_VAR))
+}
+
+pub(crate) fn card_region(t: &Theme, s: &Look<CardState>) -> Style {
     style()
         .flex_direction(FlexDirection::Column)
         .gap(t.get(&kivact_core::style::space::SM_VAR))
-        .padding(t.get(&kivact_core::style::space::MD_VAR))
+        .padding(gap(t, s))
         .min_width(0)
+}
+
+pub(crate) fn card_header(t: &Theme, s: &Look<CardState>) -> Style {
+    let region = card_region(t, s);
+    if s.header_divider {
+        region.border_bottom(1, kivact_core::style::color::BORDER)
+    } else {
+        region
+    }
+}
+
+pub(crate) fn card_content(t: &Theme, s: &Look<CardState>) -> Style {
+    let region = card_region(t, s);
+    if s.flush { region.padding(0) } else { region }
 }
 
 pub(crate) fn card_media(_: &Theme, _: &Look<CardState>) -> Style {
@@ -56,6 +76,12 @@ pub struct CardState {
     pub disabled: bool,
     pub has_media: bool,
     pub has_footer: bool,
+    /// The padding and the gap the caller gave ([`Card::gap`](super::Card::gap)).
+    pub gap: Option<f64>,
+    /// Whether the content touches the card's edges ([`Card::flush`](super::Card::flush)).
+    pub flush: bool,
+    /// Whether a rule stands under the header ([`Card::header_divider`](super::Card::header_divider)).
+    pub header_divider: bool,
 }
 
 impl CardState {
@@ -106,9 +132,9 @@ recipe_table! {
     /// Recipes for each region of a card.
     CardTheme {
         root(root_recipe): CardState = card_root,
-        header(header_recipe): CardState = card_region,
+        header(header_recipe): CardState = card_header,
         media(media_recipe): CardState = card_media,
-        content(content_recipe): CardState = card_region,
+        content(content_recipe): CardState = card_content,
         footer(footer_recipe): CardState = card_region,
         overlay(overlay_recipe): CardState = card_overlay,
     }
@@ -119,7 +145,7 @@ recipe_table! {
 pub enum CardAction {
     /// A plain surface; nothing activates it.
     Plain,
-    /// Pressing activates it ([`Card::on_press`](super::Card::on_press)).
+    /// Pressing activates it (`.on_press(..)`).
     Press {
         /// The actual input state of the card's button part.
         input: kivact_core::custom::PartState,

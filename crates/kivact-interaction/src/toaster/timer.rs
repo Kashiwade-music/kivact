@@ -44,6 +44,11 @@ pub(super) enum Event {
         focused: Option<NodeToken>,
         engaged: bool,
     },
+    /// Other content: count its whole time from now on.
+    Restart {
+        left_ns: u64,
+        engaged: bool,
+    },
     Expire,
 }
 pub(super) enum Effect {
@@ -59,6 +64,9 @@ impl MachineTrait for Machine {
     type Effect = Effect;
     fn transition(&self, state: &State, event: Event) -> Step<State, Event, Effect> {
         let mut next = state.clone();
+        if let Event::Restart { left_ns, engaged } = event {
+            return self.restart(next, left_ns, engaged);
+        }
         let Event::Observe {
             inside,
             focused,
@@ -98,6 +106,22 @@ impl MachineTrait for Machine {
                 Step::to(next).after(Duration::from_nanos(*left_ns), Event::Expire)
             }
             _ => Step::to(next),
+        }
+    }
+}
+impl Machine {
+    fn restart(&self, mut next: State, left_ns: u64, engaged: bool) -> Step<State, Event, Effect> {
+        if next.timer == ToastTimer::Expired {
+            return Step::stay();
+        }
+        if self.timed && !engaged {
+            next.timer = ToastTimer::Running {
+                deadline_ns: self.now_ns.saturating_add(left_ns),
+            };
+            Step::to(next).after(Duration::from_nanos(left_ns), Event::Expire)
+        } else {
+            next.timer = ToastTimer::Paused { left_ns };
+            Step::to(next).cancel(Event::Expire)
         }
     }
 }

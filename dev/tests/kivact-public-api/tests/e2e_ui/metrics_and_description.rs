@@ -53,7 +53,7 @@ fn progress_ring_reports_its_value() {
     let ring = screen.get_by_role(Role::ProgressBar, "Upload");
     assert_eq!(ring.value_range().2, Some(0.9));
     ring.get_by_text("90%");
-    screen.assert_layout_clean();
+    screen.assert_layout();
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
 
@@ -98,7 +98,7 @@ fn stat_exposes_label_and_value() {
     let stat = screen.get_by_role(Role::Group, "Costs");
     assert_eq!(stat.value().as_deref(), Some("$90"));
     stat.get_by_text("-25%");
-    screen.assert_layout_clean();
+    screen.assert_layout();
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
 
@@ -127,7 +127,7 @@ fn heading_has_its_level() {
         screen.get_by_role(Role::Heading, "Details").level(),
         Some(2)
     );
-    screen.assert_layout_clean();
+    screen.assert_layout();
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
 
@@ -157,7 +157,7 @@ fn a_heading_variant_reaches_its_recipe() {
     });
     assert!(distance(at(&screen, "tinted"), 0xff0000) <= 8);
     assert!(distance(at(&screen, "plain"), 0x0000ff) <= 8);
-    screen.assert_layout_clean();
+    screen.assert_layout();
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
 
@@ -215,6 +215,6 @@ fn description_list_pairs_terms_and_details() {
         .get_by_role(Role::Group, "Maintainer");
     assert_eq!(detail.labelled_by()[0].text(), "Maintainer");
     detail.get_by_text("Ada");
-    screen.assert_layout_clean();
+    screen.assert_layout();
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }

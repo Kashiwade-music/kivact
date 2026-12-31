@@ -4,7 +4,7 @@ use crate::editors::node::gesture::Target;
 use crate::editors::node::gesture::{DragMode, State};
 use crate::editors::node::layout as geometry;
 use crate::editors::node::layout::{control, rect, socket};
-use crate::editors::node::model::{NodeControlValue, NodeData};
+use crate::editors::node::model::{NodeControlValue, NodeData, NodeSelection};
 use crate::editors::shared::targets::Scene;
 use crate::editors::shared::text::label;
 use kivact::draw::Draw;
@@ -175,7 +175,7 @@ pub(crate) fn editor(draw: &mut kivact::draw::Draw, size: Size, state: State) {
                     draw,
                     from,
                     to,
-                    if state.selected_link.get() == Some(link) {
+                    if state.selection.with(NodeSelection::link) == Some(link) {
                         crate::color::ACCENT
                     } else {
                         crate::color::DIM

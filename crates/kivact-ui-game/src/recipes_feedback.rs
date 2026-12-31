@@ -42,8 +42,9 @@ pub(crate) fn install(theme: Theme) -> Theme {
             ToastTheme::default()
                 .region(toast_region)
                 .toast(toast_card)
+                .content(toast_content)
                 .title(toast_title)
-                .body(toast_body)
+                .description(toast_description)
                 .icon(toast_icon)
                 .close(toast_close),
         );
@@ -270,17 +271,19 @@ fn toast_card(t: &Theme, state: &Look<ToastState>, _base: Style) -> Style {
         .enter(style().translate_x(40))
         .exit(style().translate_x(40).opacity(0.))
         .transition(TransitionProp::All, Transition::tween(260, Easing::EaseOut))
-        .flex_direction(FlexDirection::Row)
         .width(360)
         .padding_left(14)
         .padding_right(12)
         .padding_top(12)
         .padding_bottom(14)
-        .gap(12)
-        .align_items(Align::Start)
         .background(NAVY)
         .color(ON_DARK)
         .border_left(4, state.tone.color(t))
+}
+
+/// The icon, the texts and the buttons of a toast in a row.
+fn toast_content(_: &Theme, _: &Look<ToastState>, base: Style) -> Style {
+    base.gap(12)
 }
 
 /// The diamond of the tone, in the tone's color.
@@ -296,7 +299,7 @@ fn toast_title(_: &Theme, _: &Look<ToastState>, _base: Style) -> Style {
     style().font_weight(700).font_size(13).color(ON_DARK)
 }
 
-fn toast_body(_: &Theme, _: &Look<ToastState>, _base: Style) -> Style {
+fn toast_description(_: &Theme, _: &Look<ToastState>, _base: Style) -> Style {
     style().font_size(12).color(TOAST_TEXT)
 }
 

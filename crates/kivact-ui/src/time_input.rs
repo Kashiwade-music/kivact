@@ -3,5 +3,5 @@ pub(crate) mod look;
 pub(crate) mod parse;
 
 mod view;
-pub(crate) use view::time_field;
+pub(crate) use view::{TimeField, time_field};
 pub use view::{TimeInput, time_input};

@@ -1,254 +1,98 @@
-//! Role: The chat message component: one message bubble with its metadata.
+//! Role: The chat message component: one row of a conversation with its metadata.
 
-use super::look::{ChatAlign, ChatBubbleGroup, ChatMessageStatus, ChatReactionsSide, ChatSender};
-use crate::chat_message::look::ChatMessageState;
-use crate::chat_message::look::ChatMessageTheme;
+use super::context::ChatMessageContext;
+use super::look::{ChatAlign, ChatMessageState, ChatMessageStatus, ChatMessageTheme, ChatSender};
 use crate::layer::{with_base_recipe_style, with_recipe_style};
 use kivact_core::custom::Caller;
-use kivact_core::state::Value;
-use kivact_core::style::{Length, style};
-use kivact_core::view::{Node, Variants, View, node, text};
+use kivact_core::i18n::message;
+use kivact_core::state::{Value, memo, provide};
+use kivact_core::view::{Children, Node, View, node, text};
 use kivact_macros::component;
 
-/// A message attributed to `author`, with independent content, author and
-/// supporting slots.
+/// One message of a conversation around `children`: a
+/// [`chat_bubble`](crate::chat_bubble()), several of them, or any other view beside
+/// them (an attachment, a note).
 ///
-/// `content` is the body. `time`, `status`, `header`, `footer`, `metadata`,
-/// `media`, `icon`, `actions`, `reactions` and `avatar` fill their slots.
-/// `sender` sets the participant role, `align` places the message, `group`
-/// joins the body with neighboring messages from the same participant,
-/// `reactions_side` puts the reactions above or below the body, and
-/// `bubble_width` sets the inner bubble's width while the message row keeps
-/// its own.
+/// `author`, and `header` after it, form the row above the content; `time`,
+/// `status` and `footer` form the row below. `avatar` sits beside the message;
+/// give the messages without one `.avatar(())` to keep them in line with their
+/// neighbours. `sender` is the participant role, which also gives the side:
+/// `align` overrides it. The looks given with `.variant(..)` also reach the
+/// bubbles inside.
 #[component]
 pub fn chat_message(
-    author: Value<String>,
+    children: Children,
+    author: Option<Value<String>>,
     #[prop(default = ChatSender::Assistant)] sender: Value<ChatSender>,
-    status: Option<Value<ChatMessageStatus>>,
-    time: Option<Value<String>>,
-    content: Option<View>,
+    align: Option<Value<ChatAlign>>,
     avatar: Option<View>,
     header: Option<View>,
+    time: Option<Value<String>>,
+    status: Option<Value<ChatMessageStatus>>,
     footer: Option<View>,
-    metadata: Option<View>,
-    media: Option<View>,
-    icon: Option<View>,
-    actions: Option<View>,
-    reactions: Option<View>,
-    align: Option<Value<ChatAlign>>,
-    #[prop(default = ChatBubbleGroup::Single)] group: ChatBubbleGroup,
-    #[prop(default = ChatReactionsSide::Bottom)] reactions_side: Value<ChatReactionsSide>,
-    bubble_width: Option<Value<Length>>,
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
-    let actionable = caller.has_press();
     let has_avatar = avatar.is_some();
-    let slots = Slots {
-        author,
-        time,
-        status,
-        content,
-        header,
-        footer,
-        metadata,
-        media,
-        icon,
-        actions,
-        reactions,
-    };
-    let state = message_state(
-        sender,
-        align,
-        group,
-        reactions_side,
-        &slots,
+    let has_header = author.is_some() || header.is_some();
+    let has_footer = time.is_some() || status.is_some() || footer.is_some();
+    let state = memo(move || ChatMessageState {
+        sender: sender.get(),
+        status: status.map(|status| status.get()),
+        align: align.map_or_else(
+            || match sender.get() {
+                ChatSender::User => ChatAlign::End,
+                ChatSender::Assistant | ChatSender::System => ChatAlign::Start,
+            },
+            |align| align.get(),
+        ),
+        has_header,
+        has_footer,
         has_avatar,
-        actionable,
-    );
-    let body = message_body(slots, &variants, state);
-    let body = match bubble_width {
-        Some(width) => body.style(move || style().width(width.get())),
-        None => body,
+    });
+    let part = {
+        let variants = variants.clone();
+        move |view: Node, recipe: fn(&ChatMessageTheme) -> &crate::recipe::Recipe<_>| {
+            with_recipe_style(view, recipe, &variants, move || state.get())
+        }
     };
-    let mut root = node();
-    if actionable {
-        root = root.part(kivact_interaction::use_button().control());
-    }
-    let avatar = message_slot(
-        avatar,
-        |r: &ChatMessageTheme| r.avatar_recipe(),
-        &variants,
+    let header = has_header.then(|| {
+        let author = author.map(|author| part(text(author), |r| r.author_recipe()));
+        part(node().child((author, header)), |r| r.header_recipe())
+    });
+    let footer = has_footer.then(|| {
+        let time = time.map(|time| part(text(time), |r| r.time_recipe()));
+        let status = status.map(|status| part(text(status_text(status)), |r| r.status_recipe()));
+        part(node().child((time, status, footer)), |r| r.footer_recipe())
+    });
+    let context = ChatMessageContext {
         state,
-    );
+        variants: variants.clone(),
+    };
+    let content = provide(context, move || children.into_views());
+    let avatar = avatar.map(|avatar| part(node().child(avatar), |r| r.avatar_recipe()));
+    let body = part(node().child((header, content, footer)), |r| r.body_recipe());
     with_base_recipe_style(
-        root,
+        node(),
         |r: &ChatMessageTheme| r.root_recipe(),
         &variants,
-        state,
+        move || state.get(),
     )
     .child((avatar, body))
 }
 
-/// The slots of a message, as its body gives them over.
-struct Slots {
-    author: Value<String>,
-    time: Option<Value<String>>,
-    status: Option<Value<ChatMessageStatus>>,
-    content: Option<View>,
-    header: Option<View>,
-    footer: Option<View>,
-    metadata: Option<View>,
-    media: Option<View>,
-    icon: Option<View>,
-    actions: Option<View>,
-    reactions: Option<View>,
-}
-
-/// The facts the recipes read: the role, the place and the slots of the message.
-fn message_state(
-    sender: Value<ChatSender>,
-    align: Option<Value<ChatAlign>>,
-    group: ChatBubbleGroup,
-    reactions_side: Value<ChatReactionsSide>,
-    slots: &Slots,
-    has_avatar: bool,
-    actionable: bool,
-) -> impl Fn() -> ChatMessageState + Copy + 'static {
-    let status = slots.status;
-    let has_header = slots.header.is_some();
-    let has_footer = slots.footer.is_some();
-    let has_reactions = slots.reactions.is_some();
-    move || ChatMessageState {
-        sender: sender.get(),
-        status: status.map(|s| s.get()),
-        align: align.map(|v| v.get()).unwrap_or_else(|| {
-            if sender.get() == ChatSender::User {
-                ChatAlign::End
-            } else {
-                ChatAlign::Start
-            }
-        }),
-        group,
-        reactions_side: reactions_side.get(),
-        has_reactions,
-        actionable,
-        has_header,
-        has_footer,
-        has_avatar,
+/// The localized text of `status`.
+fn status_text(status: Value<ChatMessageStatus>) -> impl Fn() -> String + 'static {
+    let sending = message("chat_message.sending", "Sending");
+    let sent = message("chat_message.sent", "Sent");
+    let delivered = message("chat_message.delivered", "Delivered");
+    let read = message("chat_message.read", "Read");
+    let failed = message("chat_message.error", "Failed");
+    move || match status.get() {
+        ChatMessageStatus::Sending => sending.get(),
+        ChatMessageStatus::Sent => sent.get(),
+        ChatMessageStatus::Delivered => delivered.get(),
+        ChatMessageStatus::Read => read.get(),
+        ChatMessageStatus::Error => failed.get(),
     }
-}
-
-/// The text, the slots and the bubble of a message, as its body.
-fn message_body(
-    slots: Slots,
-    variants: &Variants,
-    state: impl Fn() -> ChatMessageState + Copy + 'static,
-) -> Node {
-    let author = with_recipe_style(
-        text(slots.author).hidden(move || slots.author.with(String::is_empty)),
-        |r: &ChatMessageTheme| r.author_recipe(),
-        variants,
-        state,
-    );
-    let time = slots.time.map(|t| {
-        with_recipe_style(
-            text(t),
-            |r: &ChatMessageTheme| r.time_recipe(),
-            variants,
-            state,
-        )
-    });
-    let status = render_status(slots.status, variants, state);
-    let header = message_slot(
-        slots.header,
-        |r: &ChatMessageTheme| r.header_recipe(),
-        variants,
-        state,
-    );
-    let media = message_slot(
-        slots.media,
-        |r: &ChatMessageTheme| r.media_recipe(),
-        variants,
-        state,
-    );
-    let icon = message_slot(
-        slots.icon,
-        |r: &ChatMessageTheme| r.icon_recipe(),
-        variants,
-        state,
-    );
-    let content = message_slot(
-        slots.content,
-        |r: &ChatMessageTheme| r.content_recipe(),
-        variants,
-        state,
-    );
-    let metadata = message_slot(
-        slots.metadata,
-        |r: &ChatMessageTheme| r.metadata_recipe(),
-        variants,
-        state,
-    );
-    let actions = message_slot(
-        slots.actions,
-        |r: &ChatMessageTheme| r.actions_recipe(),
-        variants,
-        state,
-    );
-    let footer = message_slot(
-        slots.footer,
-        |r: &ChatMessageTheme| r.footer_recipe(),
-        variants,
-        state,
-    );
-    let reactions = message_slot(
-        slots.reactions,
-        |r: &ChatMessageTheme| r.reactions_recipe(),
-        variants,
-        state,
-    );
-    with_recipe_style(
-        node().child((
-            author, header, media, icon, content, time, status, metadata, actions, footer,
-            reactions,
-        )),
-        |r: &ChatMessageTheme| r.body_recipe(),
-        variants,
-        state,
-    )
-}
-
-fn render_status(
-    status: Option<Value<ChatMessageStatus>>,
-    variants: &Variants,
-    state: impl Fn() -> ChatMessageState + Copy + 'static,
-) -> Option<Node> {
-    let status = status?;
-    let sending = kivact_core::i18n::message("chat_message.sending", "Sending");
-    let sent = kivact_core::i18n::message("chat_message.sent", "Sent");
-    let delivered = kivact_core::i18n::message("chat_message.delivered", "Delivered");
-    let read = kivact_core::i18n::message("chat_message.read", "Read");
-    let failed = kivact_core::i18n::message("chat_message.error", "Failed");
-    Some(with_recipe_style(
-        text(move || match status.get() {
-            ChatMessageStatus::Sending => sending.get(),
-            ChatMessageStatus::Sent => sent.get(),
-            ChatMessageStatus::Delivered => delivered.get(),
-            ChatMessageStatus::Read => read.get(),
-            ChatMessageStatus::Error => failed.get(),
-        }),
-        |r: &ChatMessageTheme| r.status_recipe(),
-        variants,
-        state,
-    ))
-}
-
-fn message_slot(
-    view: Option<View>,
-    recipe: fn(&ChatMessageTheme) -> &crate::recipe::Recipe<ChatMessageState>,
-    variants: &Variants,
-    state: impl Fn() -> ChatMessageState + Copy + 'static,
-) -> Option<Node> {
-    view.map(|view| with_recipe_style(node().child(view), recipe, variants, state))
 }

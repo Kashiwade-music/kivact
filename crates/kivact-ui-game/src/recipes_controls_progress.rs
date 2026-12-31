@@ -24,7 +24,8 @@ pub(crate) fn install(theme: Theme) -> Theme {
             ProgressTheme::default()
                 .track(progress_track)
                 .fill(progress_fill)
-                .label(progress_label),
+                .label(progress_label)
+                .value(progress_label),
         )
         .with(
             DisclosureTheme::default()
@@ -217,8 +218,5 @@ fn disclosure_indicator(_: &Theme, state: &Look<DisclosureRecipeState>, _base: S
 }
 
 fn disclosure_content(_: &Theme, _: &Look<DisclosureRecipeState>, _base: Style) -> Style {
-    style()
-        .enter_size(kivact::view::Orientation::Vertical)
-        .exit_size(kivact::view::Orientation::Vertical)
-        .flex_direction(FlexDirection::Column)
+    style().flex_direction(FlexDirection::Column)
 }

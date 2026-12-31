@@ -4,7 +4,7 @@ use super::data::ScalarState;
 use super::edit_state::{Edit, Shared, register_focus};
 use super::ops::ScalarOps;
 use super::range::follow_range;
-use super::track::{Grip, Target};
+use super::track::{Grip, Target, ThumbValues};
 use crate::axis::Axis;
 use crate::drag::DragApi;
 use crate::policy::scalar::{ScalarRange, ScalarRangeError, ScalarStep};
@@ -79,8 +79,8 @@ pub fn use_scalar(
 ) -> ScalarApi {
     let binding = value;
     let range = range.into_value();
-    let snapshot = memo(move || [binding.get(), 0.0]);
-    let shared = Shared::new(snapshot, move |[start, _]| binding.set(start));
+    let snapshot = memo(move || ThumbValues::from([binding.get()]));
+    let shared = Shared::new(snapshot, move |values: ThumbValues| binding.set(values[0]));
     let scalar = ScalarApi {
         ops: ScalarOps::new(binding, range),
         edit: Edit::new(shared, 0, None),

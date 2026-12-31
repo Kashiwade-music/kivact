@@ -33,7 +33,7 @@ fn inspector() -> impl Element {
     let x = signal(120.0);
     ui::panel(
         "Inspector",
-        column((ui::property_row(
+        column(ui::property_row(
             "X",
             ui::number("X", x)
                 .range(kivact::interaction::ScalarRange::new(-1000.0, 1000.0).expect("valid range"))
@@ -41,7 +41,7 @@ fn inspector() -> impl Element {
                 .precision(1)
                 .unit(" px")
                 .label_visible(false),
-        ),)).role(kivact::view::Role::List)
+        )).role(kivact::view::Role::List)
         .style(style().gap(6).padding(10)),
     )
     .style(style().width(280))

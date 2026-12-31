@@ -41,6 +41,7 @@ fn is_default_handlers(handlers: &Handlers) -> bool {
         file,
         key_up,
         pointer,
+        unhandled_pointer,
         secondary_context,
         wheel,
         ime,
@@ -53,6 +54,7 @@ fn is_default_handlers(handlers: &Handlers) -> bool {
         layout,
     } = handlers;
     activate.is_none()
+        && unhandled_pointer.is_none()
         && secondary_context.is_none()
         && text.is_none()
         && selection.is_none()
@@ -93,7 +95,9 @@ pub(super) fn write(
         editing,
     } = first;
     let listen_file = !handlers.file.is_empty();
-    let listen_pointer = !handlers.pointer.is_empty() || handlers.secondary_context.is_some();
+    let listen_pointer = !handlers.pointer.is_empty()
+        || handlers.unhandled_pointer.is_some()
+        || handlers.secondary_context.is_some();
     let listen_wheel = !handlers.wheel.is_empty();
     {
         let writer = cx.rt.running_effect();

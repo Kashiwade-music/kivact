@@ -81,8 +81,10 @@ fn multi_selector_filters_and_commits_in_the_touch_sheet() {
                 selected,
             )
             .label("Teams")
-            .chips()
-            .presentation(kivact::ui::SelectPresentation::BottomSheet)
+            .layout(kivact::ui::ComboboxLayout::Chips {
+                removable: true,
+                presentation: kivact::ui::SelectPresentation::BottomSheet,
+            })
             .style(style().width(280));
             (selected, field)
         },

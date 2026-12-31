@@ -9,5 +9,5 @@ These guides solve one goal each with `kivact-ui-basic`. Every page starts with 
 | [Apply, switch and customize the theme](theme-and-tokens.md) | Give an app the Basic look, switch light and dark at run time, read and change colors, adjust a recipe, choose fonts and use the Lucide icons |
 | [Show dialogs, sheets, popovers, menus and toasts](overlays.md) | Put a dialog, a confirmation, a sheet, a drawer, a popover, a hover card, a menu or a toast above the page |
 | [Build navigation](navigation.md) | Add a sidebar shell, tabs, a breadcrumb, a menu bar, a navigation menu and pagination |
-| [Display data](data-display.md) | Show a table, a sortable data table, a chart, badges, avatars and code blocks |
-| [Build forms](forms.md) | Label and validate fields, group them, add input addons, and use the combobox, date picker, calendar and one-time code |
+| [Display data](data-display.md) | Show a table, a sortable data table, a chart, badges, avatars, code blocks, conversations and prose |
+| [Build forms](forms.md) | Label and validate fields, group them, add input addons, and use the combobox, date picker, calendar, one-time code and questionnaire |

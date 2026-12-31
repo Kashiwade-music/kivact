@@ -202,6 +202,22 @@ impl Node {
         Element::on_pointer(self, f)
     }
 
+    /// Handle a pointer event that neither this node nor anything inside it
+    /// handled: a gesture of a whole surface, such as the swipe of a drawer.
+    /// An event otherwise reaches only the nearest node with a pointer
+    /// handler, a button for example. `No` offers it to the nodes further
+    /// out. A handler that [captures](PointerEvent::capture) the pointer
+    /// takes the gesture over, and the node that had it gets a `Cancel`.
+    /// Enter and leave are not offered. This replaces the existing handler.
+    pub fn on_unhandled_pointer<F, R>(mut self, f: F) -> Self
+    where
+        F: Fn(PointerEvent) -> R + 'static,
+        R: HandlerResult,
+    {
+        self.common.handlers.unhandled_pointer = Some(kivact_runtime::Handler::from_fn(f));
+        self
+    }
+
     /// Handle an unconsumed secondary pointer release in node-local coordinates.
     /// This replaces the existing secondary context handler.
     pub fn on_secondary_context<F, R>(mut self, f: F) -> Self
@@ -648,11 +664,11 @@ impl Node {
         self
     }
 
-    /// Whether a value is required.
+    /// Whether a value is required. A component that puts its control inside
+    /// its root reads it with [`Authored::required`](crate::view::Authored::required).
     #[track_caller]
     pub fn required(mut self, value: impl IntoValue<bool>) -> Self {
-        self.common
-            .semantic(value.into_prop(), |s, value| s.required = Some(value));
+        self.common.set_required(value.into_prop());
         self
     }
 
@@ -686,7 +702,8 @@ impl Node {
     /// Name a node that describes this one (`aria-describedby`), for
     /// text such as a dialog's message or a field's hint. Call it again
     /// to add more; they keep the call order. A reference that is not
-    /// bound to a mounted node is left out, and returns when it is.
+    /// bound to a mounted node is left out, and returns when it is. A box
+    /// without a role stands for the texts and controls inside it.
     /// Core resolves the references when the node mounts and publishes
     /// the relation again whenever a target mounts or is disposed, so a
     /// removed, moved or re-roled target leaves no stale relation (an

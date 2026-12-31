@@ -1,163 +1,342 @@
-//! Catalog page of Data Table: `kivact::ui::data_table` in the Lyra theme.
-use kivact::ui::Paging;
-use kivact::ui::{DataColumn, data_table};
+//! Catalog page of Data Table: rows that are sorted, filtered, selected and paged.
 
 use catalog_shell::{Example, Page, PreviewAlign};
+use kivact::i18n::{FractionDigits, Grouping, NumberStyle};
+use kivact::interaction::SortOrder;
 use kivact::prelude::*;
+use kivact::ui::{DataColumn, data_table};
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("data-table", "Data Table", "Components", include_str!("data_table.rs"))
-        .description("The standard kivact::ui::data_table drawn in the Lyra theme. Rows can be of any type and are identified by a key. Filtering, selection, sorting and paging appear only when the app passes their state as signals. Parts such as the Columns menu are built in the toolbar slot.")
-        .usage("use kivact::prelude::*;\nuse kivact::ui::Paging;\nuse kivact_ui_basic as basic;")
-        .align(PreviewAlign::Start)
+        .description("The standard kivact::ui::data_table in the Lyra look. The rows can be of any type; a key identifies each one. Sorting, filtering, selection and paging appear when the app passes the state for them, so the app can read and set it at any time.")
+        .usage("use kivact::prelude::*;\nuse kivact::ui::{DataColumn, data_table};\nuse kivact_ui_basic as basic;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
             "payments",
-            "Payments",
-            "The shadcn example, combining selection, sort, page, row_actions, a filter field and a Columns menu built in the toolbar slot (it switches the visible columns with the same signal).",
-            payments,
-        ))
+            "Data Table",
+            "Everything together: a filter field and a Columns menu in the toolbar, check boxes, sorted columns, a menu on each row and pages.",
+            payments_table,
+        ).wide())
         .example(Example::new(
-            "simple",
-            "Simple",
-            "Pass only selection and sort for a small table with no filter and no paging.",
-            simple,
-        ))
+            "basic",
+            "Basic Table",
+            "A column has a title and the text of a row's cell. cell(..) draws a cell another way, and numeric(true) puts it at the end.",
+            basic_table,
+        ).wide())
+        .example(Example::new(
+            "actions",
+            "Row Actions",
+            "row_actions adds a last column. Here it is a menu for the row.",
+            row_actions,
+        ).wide())
+        .example(Example::new(
+            "pagination",
+            "Pagination",
+            "page(page, 5) shows five rows and the buttons that turn the page. page_sizes lets the reader choose how many.",
+            pagination,
+        ).wide())
+        .example(Example::new(
+            "sorting",
+            "Sorting",
+            "A column with compare(..) or sortable() sorts when its header is pressed. sort(..) is optional: with it the table starts sorted.",
+            sorting,
+        ).wide())
+        .example(Example::new(
+            "filtering",
+            "Filtering",
+            "filter(query) shows a field over the table. A row stays when the filter of one of its columns matches.",
+            filtering,
+        ).wide())
+        .example(Example::new(
+            "visibility",
+            "Visibility",
+            "visible(..) shows or hides a column. The toolbar is the place for a menu of the columns.",
+            visibility,
+        ).wide())
+        .example(Example::new(
+            "selection",
+            "Row Selection",
+            "selection(keys) adds a check box to each row and one for the page. The app reads the chosen keys from the same signal.",
+            selection,
+        ).wide())
 }
 
 // example: payments
+fn payments_table() -> impl IntoView {
+    let columns = Columns::new();
+    let page = signal(0);
+    data_table(payments(), |payment: &Payment| payment.id, columns.list())
+        .row_label(|payment: &Payment| payment.email.to_owned())
+        .filter(signal(String::new()))
+        .selection(signal(Vec::new()))
+        .page(page, 5)
+        .toolbar(move |table| {
+            let search = table.filter.map(|query| {
+                text_input(query)
+                    .label("Filter emails")
+                    .placeholder("Filter emails...")
+                    .style(style().max_width(384).flex_grow(1))
+            });
+            row((search, columns.menu())).style(
+                style()
+                    .width(pct(100))
+                    .padding_y(16)
+                    .gap(8)
+                    .justify_content(Justify::SpaceBetween),
+            )
+        })
+        .row_actions(48.0, payment_menu)
+}
+// end example
+
+// example: basic
+fn basic_table() -> impl IntoView {
+    data_table(
+        payments(),
+        |payment: &Payment| payment.id,
+        vec![
+            DataColumn::new("Status", |payment: &Payment| payment.status.to_owned()),
+            DataColumn::new("Email", |payment: &Payment| payment.email.to_owned()),
+            DataColumn::new("Amount", |payment: &Payment| dollars(payment.amount))
+                .numeric(true)
+                .cell(|payment: &Payment| {
+                    text(dollars(payment.amount)).style(style().font_weight(500))
+                }),
+        ],
+    )
+}
+// end example
+
+// example: actions
+fn row_actions() -> impl IntoView {
+    data_table(
+        payments(),
+        |payment: &Payment| payment.id,
+        vec![
+            DataColumn::new("Status", |payment: &Payment| payment.status.to_owned()),
+            DataColumn::new("Email", |payment: &Payment| payment.email.to_owned()),
+        ],
+    )
+    .row_actions(48.0, payment_menu)
+}
+
+/// The menu of one payment.
+fn payment_menu(payment: Value<Payment>) -> impl IntoView {
+    #[derive(Clone, PartialEq, Eq, Hash)]
+    enum Action {
+        CopyId,
+        ViewCustomer,
+        ViewDetails,
+    }
+    let entries = vec![
+        MenuEntry::heading("Actions"),
+        MenuEntry::item(Action::CopyId, "Copy payment ID"),
+        MenuEntry::separator(),
+        MenuEntry::item(Action::ViewCustomer, "View customer"),
+        MenuEntry::item(Action::ViewDetails, "View payment details"),
+    ];
+    let toaster = kivact::interaction::use_toaster();
+    menu("Actions", entries)
+        .on_activate(move |action: Action| {
+            let payment = payment.get_untracked();
+            let told = match action {
+                Action::CopyId => format!("Payment {}", payment.id),
+                Action::ViewCustomer => payment.email.to_owned(),
+                Action::ViewDetails => dollars(payment.amount),
+            };
+            toaster.push(kivact::interaction::Toast::new(told));
+        })
+        .attach(
+            button("Open menu")
+                .hide_label(true)
+                .icon(icon("ellipsis"))
+                .variant(ButtonVariant::Ghost),
+        )
+}
+// end example
+
+// example: pagination
+fn pagination() -> impl IntoView {
+    let size = signal(5);
+    data_table(
+        payments(),
+        |payment: &Payment| payment.id,
+        vec![
+            DataColumn::new("Email", |payment: &Payment| payment.email.to_owned()),
+            DataColumn::new("Amount", |payment: &Payment| dollars(payment.amount)).numeric(true),
+        ],
+    )
+    .page(signal(0), size)
+    .page_sizes(size, vec![5, 10])
+}
+// end example
+
+// example: sorting
+fn sorting() -> impl IntoView {
+    let by_amount = signal(Some((1, SortOrder::Descending)));
+    data_table(
+        payments(),
+        |payment: &Payment| payment.id,
+        vec![
+            DataColumn::new("Email", |payment: &Payment| payment.email.to_owned()).sortable(),
+            DataColumn::new("Amount", |payment: &Payment| dollars(payment.amount))
+                .compare(|a, b| a.amount.total_cmp(&b.amount))
+                .numeric(true),
+        ],
+    )
+    .sort(by_amount)
+}
+// end example
+
+// example: filtering
+fn filtering() -> impl IntoView {
+    data_table(
+        payments(),
+        |payment: &Payment| payment.id,
+        vec![
+            DataColumn::new("Email", |payment: &Payment| payment.email.to_owned())
+                .filter(|payment, query| payment.email.contains(&query.to_lowercase())),
+            DataColumn::new("Status", |payment: &Payment| payment.status.to_owned())
+                .filter(|payment, query| payment.status.contains(&query.to_lowercase())),
+        ],
+    )
+    .filter(signal("example".to_owned()))
+}
+// end example
+
+// example: visibility
+fn visibility() -> impl IntoView {
+    let columns = Columns::new();
+    data_table(payments(), |payment: &Payment| payment.id, columns.list()).toolbar(move |_| {
+        row(columns.menu()).style(
+            style()
+                .width(pct(100))
+                .padding_y(16)
+                .justify_content(Justify::End),
+        )
+    })
+}
+
+/// Which of the three columns of the payments are shown.
+#[derive(Clone, Copy)]
+struct Columns {
+    shown: Signal<[bool; 3]>,
+}
+
+impl Columns {
+    fn new() -> Self {
+        Self {
+            shown: signal([true; 3]),
+        }
+    }
+
+    fn list(self) -> Vec<DataColumn<Payment>> {
+        let is_shown = move |index: usize| move || self.shown.with(|shown| shown[index]);
+        vec![
+            DataColumn::new("Status", |payment: &Payment| payment.status.to_owned())
+                .visible(is_shown(0)),
+            DataColumn::new("Email", |payment: &Payment| payment.email.to_owned())
+                .sortable()
+                .filter(|payment, query| payment.email.contains(&query.to_lowercase()))
+                .visible(is_shown(1)),
+            DataColumn::new("Amount", |payment: &Payment| dollars(payment.amount))
+                .numeric(true)
+                .cell(|payment: &Payment| {
+                    text(dollars(payment.amount)).style(style().font_weight(500))
+                })
+                .visible(is_shown(2)),
+        ]
+    }
+
+    /// A button that opens a menu with a check for each column.
+    fn menu(self) -> impl IntoView {
+        let entries = memo(move || {
+            let shown = self.shown.get();
+            ["Status", "Email", "Amount"]
+                .into_iter()
+                .zip(shown)
+                .enumerate()
+                .map(|(index, (title, is_shown))| {
+                    MenuEntry::checkbox(index, title, is_shown).keep_open(true)
+                })
+                .collect::<Vec<_>>()
+        });
+        menu("Columns", entries)
+            .on_activate(move |index: usize| {
+                self.shown.update(|shown| shown[index] = !shown[index]);
+            })
+            .attach(
+                button("Columns")
+                    .variant(ButtonVariant::Outline)
+                    .end(icon("chevron-down")),
+            )
+    }
+}
+// end example
+
+// example: selection
+fn selection() -> impl IntoView {
+    let chosen = signal(vec![2_u32]);
+    let amount = move || {
+        let total: f64 = payments()
+            .iter()
+            .filter(|payment| chosen.with(|keys| keys.contains(&payment.id)))
+            .map(|payment| payment.amount)
+            .sum();
+        format!("Total of the selection: {}", dollars(total))
+    };
+    column((
+        data_table(
+            payments(),
+            |payment: &Payment| payment.id,
+            vec![
+                DataColumn::new("Email", |payment: &Payment| payment.email.to_owned()),
+                DataColumn::new("Amount", |payment: &Payment| dollars(payment.amount))
+                    .numeric(true),
+            ],
+        )
+        .selection(chosen),
+        basic::muted(amount),
+    ))
+    .style(style().width(pct(100)))
+}
+// end example
+
 #[derive(Clone, PartialEq)]
 struct Payment {
     id: u32,
+    amount: f64,
     status: &'static str,
     email: &'static str,
-    amount: f64,
 }
 
-fn payment_rows() -> Vec<Payment> {
-    let payment = |id, status, email, amount| Payment {
+fn payments() -> Vec<Payment> {
+    let payment = |id, amount, status, email| Payment {
         id,
+        amount,
         status,
         email,
-        amount,
     };
     vec![
-        payment(1, "success", "ken99@example.com", 316.0),
-        payment(2, "success", "abe45@example.com", 242.0),
-        payment(3, "processing", "monserrat44@example.com", 837.0),
-        payment(4, "failed", "silas22@example.com", 874.0),
-        payment(5, "failed", "carmella@example.com", 721.0),
-        payment(6, "pending", "dora71@example.com", 99.0),
-        payment(7, "success", "zed@example.com", 15.0),
+        payment(1, 316.0, "Success", "ken99@example.com"),
+        payment(2, 242.0, "Success", "abe45@example.com"),
+        payment(3, 837.0, "Processing", "monserrat44@example.com"),
+        payment(4, 874.0, "Success", "silas22@example.com"),
+        payment(5, 721.0, "Failed", "carmella@example.com"),
+        payment(6, 99.0, "Pending", "dora71@example.com"),
+        payment(7, 1204.5, "Success", "zed@example.com"),
     ]
 }
 
-// xtask-allow(state): independent: sort is written by the column headers through the data table's sort binding, which also resets page to 0; page is then moved only by the pager, so every sort can be shown on every page
-fn payments() -> impl IntoView {
-    let data = payment_rows();
-    let query = signal(String::new());
-    let selected = signal(Vec::<u32>::new());
-    let sort = signal(None);
-    let page = signal(0_usize);
-    let visible = signal(vec![true; 3]);
-    let copied = signal(String::new());
-    let columns = vec![
-        DataColumn::new("Status", |p: &Payment| p.status.to_string())
-            .visible(move || visible.with(|v| v[0])),
-        DataColumn::new("Email", |p: &Payment| p.email.to_string())
-            .compare(|a, b| a.email.cmp(b.email))
-            .filter(|p: &Payment, q: &str| p.email.contains(q))
-            .visible(move || visible.with(|v| v[1])),
-        DataColumn::new("Amount", |p: &Payment| format!("${:.2}", p.amount))
-            .compare(|a, b| a.amount.total_cmp(&b.amount))
-            .numeric(true)
-            .width(110.0)
-            .visible(move || visible.with(|v| v[2])),
-    ];
-    let table = data_table(data, |p: &Payment| p.id, columns)
-        .row_label(|p: &Payment| p.email.to_string())
-        .filter(query)
-        .selection(selected)
-        .sort(sort)
-        .page(page, 5)
-        .toolbar(move |context| {
-            let query = context.filter.expect("the table has a filter");
-            let first_page = match context.paging {
-                Paging::Local { page, .. } => Some(page),
-                Paging::Remote { page, .. } => Some(page),
-                Paging::Off => None,
-            };
-            let filter = text_input(binding(query, move |text: String| {
-                query.set(text);
-                if let Some(page) = first_page {
-                    page.set(0);
-                }
-            }))
-            .label("Filter emails...")
-            .placeholder("Filter emails...")
-            .style(style().max_width(384).width(pct(100)));
-            let titles = ["Status", "Email", "Amount"];
-            let entries = memo(move || {
-                let shown = visible.get();
-                titles
-                    .iter()
-                    .enumerate()
-                    .map(|(i, title)| MenuEntry::checkbox(i, *title, shown[i]).keep_open(true))
-                    .collect::<Vec<_>>()
-            });
-            let columns_menu = menu("Columns", entries)
-                .on_activate(move |index: usize| {
-                    visible.update(|shown| shown[index] = !shown[index]);
-                })
-                .attach(
-                    button("Columns")
-                        .variant(ButtonVariant::Outline)
-                        .trailing(icon("chevron-down")),
-                );
-            row((filter, node().style(style().flex_grow(1)), columns_menu))
-                .style(style().align_items(Align::Center).gap(8).padding_y(16))
-        })
-        .row_actions(40.0, move |row: Value<Payment>| {
-            let id = row.with(|p| p.id);
-            let entries = vec![MenuEntry::item(id, "Copy payment ID")];
-            menu("Actions", entries)
-                .on_activate(move |id: u32| {
-                    copied.set(format!("Copied payment {id}"));
-                })
-                .attach(
-                    button("Open menu")
-                        .hide_label(true)
-                        .icon(icon("ellipsis"))
-                        .variant(ButtonVariant::Ghost),
-                )
-        });
-    column((table, basic::muted(move || copied.get()))).style(style().width(560))
+/// "$1,204.50".
+fn dollars(amount: f64) -> String {
+    let cents = NumberStyle {
+        fraction_digits: FractionDigits::Range { min: 2, max: 2 },
+        grouping: Grouping::Locale,
+    };
+    let number = kivact::i18n::use_locale()
+        .get()
+        .format_number(amount, cents);
+    format!("${number}")
 }
-// end example
-
-// example: simple
-fn simple() -> impl IntoView {
-    #[derive(Clone, PartialEq)]
-    struct Member {
-        name: &'static str,
-        role: &'static str,
-    }
-    let member = |name, role| Member { name, role };
-    let data = vec![
-        member("Ada Lovelace", "Engineer"),
-        member("Grace Hopper", "Admiral"),
-        member("Alan Turing", "Mathematician"),
-        member("Edsger Dijkstra", "Professor"),
-    ];
-    let selected = signal(Vec::<&'static str>::new());
-    let sort = signal(None);
-    let columns = vec![
-        DataColumn::new("Name", |m: &Member| m.name.to_string()).compare(|a, b| a.name.cmp(b.name)),
-        DataColumn::new("Role", |m: &Member| m.role.to_string()),
-    ];
-    data_table(data, |m: &Member| m.name, columns)
-        .selection(selected)
-        .sort(sort)
-        .style(style().width(460))
-}
-// end example

@@ -58,20 +58,61 @@ pub(crate) fn shape_static_text(
     engine: &mut arvane_text::TextEngine,
     area_width: f64,
 ) -> Option<kivact_types::ShapedTextSnapshot> {
+    shape_text(host, id, engine, area_width, false)
+}
+
+/// The boxes of the bytes `range` of the text of the text node `id`, one per
+/// line they are on (more where the writing direction changes), from the top
+/// left of the node. Empty for a node without such text or without a layout.
+pub(crate) fn text_rects(
+    host: &Model,
+    engine: &mut arvane_text::TextEngine,
+    id: NodeId,
+    range: Range<usize>,
+) -> Vec<Rect> {
+    let Some(node) = host.node(id).filter(|node| {
+        node.kind() == crate::contract::NodeType::Text && host.slots.editors[node.index.0].is_none()
+    }) else {
+        return Vec::new();
+    };
+    let Some(bounds) = host.rect(id) else {
+        return Vec::new();
+    };
+    let area = visual::text_box(host, id);
+    let Some(shaped) = shape_text(host, id, engine, area.width, true) else {
+        return Vec::new();
+    };
+    kivact_editing::TextGeometry::new(&shaped, node.content().unwrap_or(""))
+        .rects(range)
+        .into_iter()
+        .map(|rect| Rect {
+            x: area.x - bounds.x + rect.x,
+            y: area.y - bounds.y + rect.y,
+            ..rect
+        })
+        .collect()
+}
+
+fn shape_text(
+    host: &Model,
+    id: NodeId,
+    engine: &mut arvane_text::TextEngine,
+    area_width: f64,
+    carets: bool,
+) -> Option<kivact_types::ShapedTextSnapshot> {
     let node = host.node(id)?;
     let mut style = crate::lower::assets::text_style(engine, &host.text_props(id));
     style.color = kivact_types::ComputedTextStyle::default().color;
     style.decoration.color = None;
     let width = Some(area_width.max(0.0) + 1.0);
-    let content = node.content().unwrap_or("");
-    if node.spans().is_empty() {
-        engine.shape_glyphs(content, &style, width).ok()
+    let spans = crate::measure::leaf::rich_spans(engine, node.spans(), &style);
+    let text = arvane_protocol::RichText {
+        text: node.content().unwrap_or(""),
+        spans: &spans,
+    };
+    if carets {
+        engine.shape(text, &style, width).ok()
     } else {
-        let spans = crate::measure::leaf::rich_spans(engine, node.spans(), &style);
-        let text = arvane_protocol::RichText {
-            text: content,
-            spans: &spans,
-        };
         engine.shape_glyphs(text, &style, width).ok()
     }
 }

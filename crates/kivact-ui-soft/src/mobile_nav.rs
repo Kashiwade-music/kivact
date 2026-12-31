@@ -232,7 +232,11 @@ pub fn mobile_nav(
     let drawer = mobile.drawer_ref().unwrap_or_else(node_ref);
     let fallback = kivact::i18n::message("soft.mobile_nav.navigation", "Navigation");
     let label = name.or(header).unwrap_or(fallback);
-    let behavior = use_dialog(open, DialogMode::Drawer(Edge::Right));
+    let mode = DialogMode::Drawer {
+        edge: Edge::Right,
+        modal: true,
+    };
+    let behavior = use_dialog(open, mode);
     node().child(show(behavior.is_open(), move || {
         let right = match side.get() {
             DrawerSide::Start => rtl(),

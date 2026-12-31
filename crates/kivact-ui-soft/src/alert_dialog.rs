@@ -41,10 +41,7 @@ pub struct AlertDialog {
 /// Create a 400-pixel alert modal with cancel focused initially and no close affordance.
 pub fn alert_dialog(title: impl IntoText, open: Signal<bool>) -> AlertDialog {
     AlertDialog {
-        dialog: dialog(title, open)
-            .mode(DialogKind::AlertModal)
-            .width(Length::from(400))
-            .closable(false),
+        dialog: dialog(title, open).kind(DialogKind::AlertModal),
         open,
         action_label: None,
         on_press: None,
@@ -63,7 +60,8 @@ impl AlertDialog {
 
     /// Set the dialog width; defaults to 400 pixels.
     pub fn width(mut self, width: impl IntoValue<Length>) -> Self {
-        self.dialog = self.dialog.width(width);
+        let width = width.into_value();
+        self.dialog = self.dialog.style(move || style().width(width.get()));
         self
     }
 

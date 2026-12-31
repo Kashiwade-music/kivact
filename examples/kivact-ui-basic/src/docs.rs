@@ -15,6 +15,7 @@ mod aspect_ratio;
 mod attachment;
 mod avatar;
 mod badge;
+mod blocks;
 mod breadcrumb;
 mod bubble;
 mod button;
@@ -27,6 +28,7 @@ mod checkbox;
 mod code_block;
 mod collapsible;
 mod combobox;
+mod combobox_countries;
 mod command;
 mod context_menu;
 mod data_table;
@@ -44,6 +46,7 @@ mod input_otp;
 mod item;
 mod kbd;
 mod label;
+mod link;
 mod marker;
 mod menubar;
 mod message;
@@ -64,6 +67,7 @@ mod sheet;
 mod sidebar;
 mod skeleton;
 mod slider;
+mod sonner;
 mod spinner;
 mod switch;
 mod table;
@@ -76,7 +80,7 @@ mod tooltip;
 mod trace;
 mod typography;
 
-/// Every page in alphabetical order.
+/// Every page: the components in alphabetical order, then the blocks.
 pub fn pages() -> Vec<Page> {
     vec![
         accordion::page(),
@@ -115,6 +119,7 @@ pub fn pages() -> Vec<Page> {
         item::page(),
         kbd::page(),
         label::page(),
+        link::page(),
         marker::page(),
         menubar::page(),
         message::page(),
@@ -135,6 +140,7 @@ pub fn pages() -> Vec<Page> {
         sidebar::page(),
         skeleton::page(),
         slider::page(),
+        sonner::page(),
         spinner::page(),
         switch::page(),
         table::page(),
@@ -146,5 +152,9 @@ pub fn pages() -> Vec<Page> {
         tooltip::page(),
         trace::page(),
         typography::page(),
+        blocks::logins(),
+        blocks::signups(),
+        blocks::sidebars(),
+        blocks::dashboards(),
     ]
 }

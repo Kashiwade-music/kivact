@@ -229,7 +229,7 @@ fn a_knob_opens_its_text_field_with_enter() {
     screen.get_by_role(Role::TextBox, "Mix").type_text("80");
     screen.press_key(Key::Escape);
     assert_eq!(value.get_untracked(), 25.0);
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]

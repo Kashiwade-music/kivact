@@ -260,7 +260,7 @@ fn sections() -> impl Element {
 }
 ```
 
-The bodies stay mounted while a section is collapsed or reordered, so a field keeps its focus and state. `Ctrl` (or `Cmd`) plus a click on a heading opens only that section and collapses the others. Inside a section, `ui::property_row(label, control)` lines up labels in a column; give it `.leading(..)` and `.trailing(..)` slots for a state button or an action. For one titled box without grouping, use `ui::panel(title, content)`; for two resizable panes, the standard `kivact::ui::split(sizes, (first, second))` is drawn like the dock's dividers.
+The bodies stay mounted while a section is collapsed or reordered, so a field keeps its focus and state. `Ctrl` (or `Cmd`) plus a click on a heading opens only that section and collapses the others. Inside a section, `ui::property_row(label, control)` lines up labels in a column; give it `.start(..)` and `.end(..)` slots for a state button or an action. For one titled box without grouping, use `ui::panel(title, content)`; for two resizable panes, the standard `kivact::ui::split(sizes, (first, second))` is drawn like the dock's dividers.
 
 ## Let the user search for a command or an item
 

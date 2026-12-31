@@ -14,23 +14,25 @@
 //! | [`dialog`] | the title, drawn unless hidden, and the dialog's name | shared interaction parts |
 //! | [`tooltip`] | the tip's text; the trigger is the second argument | shared interaction parts |
 //! | [`icon_button`] | the icon, then the label, which names the button and is its tooltip | `Role::Button` with a tooltip |
+//! | [`link`], [`link_text`] | the visible text, also the name; the pieces of a paragraph with links in it | `Role::Link`; click and Enter activate it |
 //! | [`stepper`] | the steps; the current step is a `Signal<usize>` that presses write | `Role::List`, `on_edit` |
 //! | [`tabs`] | the assistive name of the tab list; not drawn | shared interaction parts |
 //! | [`radio_group`] | the assistive name of the group; not drawn (each radio draws its item's label) | [`use_list`](kivact_interaction::use_list) with the radio policy |
-//! | [`slider`], [`range_slider`] | the assistive name; not drawn | [`use_scalar`](kivact_interaction::use_scalar) and [`use_range_scalar`](kivact_interaction::use_range_scalar) |
+//! | [`slider`] | the assistive name; not drawn | [`use_scalar`](kivact_interaction::use_scalar) and [`use_range_scalar`](kivact_interaction::use_range_scalar) |
 //! | [`splitter`] | the assistive name of the separator; not drawn | [`use_splitter`](kivact_interaction::use_splitter) |
 //! | [`split`] | none; it takes the panes and their fractions, and names its handles "Resize" | [`use_splitter`](kivact_interaction::use_splitter), one per pair of panes |
 //! | [`toggle_button`] | the visible label, also the name | [`use_toggle_button`](kivact_interaction::use_toggle_button) |
 //! | [`progress`] | none; it takes the value (`None` is indeterminate), and the caller names it | `Role::ProgressBar` with a range of 0 to 1 |
 //! | [`sparkline`] | none; it takes the values, and is decorative until [`Sparkline::label`] names it | no role without a label; `Role::Image` with one, and a description of its values |
 //! | [`disclosure`] | the title of the trigger, also its name | [`use_disclosure`](kivact_interaction::use_disclosure) |
-//! | [`toast_region`] | none; it takes the [`ToasterApi`] | [`ToasterApi`]'s regions and items |
-//! | [`command_palette`] | none; it takes the open state and the commands, and names its search field with the message `palette.search` | [`use_command_palette`](kivact_interaction::use_command_palette) |
+//! | [`toast_region`] | none; it takes the [`ToasterApi`](kivact_interaction::ToasterApi) | [`ToasterApi`](kivact_interaction::ToasterApi)'s regions and items |
+//! | [`command_palette`] | none; it takes the commands, and names its search field with the message `palette.search` | [`use_command_palette`](kivact_interaction::use_command_palette) |
 //! | [`tag_input`] | the assistive name of the text input; not drawn | [`use_text_edit`](kivact_interaction::use_text_edit) |
 //! | [`number_input`] | the assistive name of the field; not drawn | [`use_scalar`](kivact_interaction::use_scalar) as a spin button |
 //! | [`list`] | the assistive name of the list; not drawn | [`use_list`](kivact_interaction::use_list) with the default policy and typeahead |
 //! | [`data_table`] | the rows; the first argument is not text, the grid's name is the message `data_table.label` | [`use_data_table_model`](kivact_interaction::use_data_table_model) and [`use_data_table`](kivact_interaction::use_data_table) |
 //! | [`text_input`], [`text_area`] | the value's signal; named with `.label(..)` | [`text_edit`](kivact_interaction::use_text_edit) with native editing and IME |
+//! | [`file_input`] | the signal of the chosen path; named with `.label(..)` | `Role::Button`, which opens the native file dialog |
 //! | [`field`] | the visible label, which also names the control | a visible label, hint and error wired to any control: `labelled_by`, `described_by` and `invalid` |
 //!
 //! A first argument that is "not drawn" names the control for assistive
@@ -38,7 +40,7 @@
 //!
 //! A component with an `on_edit` method (the toggles, choosers, sliders,
 //! splitters, lists, tabs and text and number fields) reports each edit to
-//! it ([`EditPhase`]) and writes the value from before a canceled drag back.
+//! it ([`EditPhase`](kivact_core::view::EditPhase)) and writes the value from before a canceled drag back.
 //! The calendar, the date and time inputs, pagination, the carousel, the
 //! disclosures and the data table write their values without reporting
 //! edits.
@@ -72,7 +74,7 @@
 //!    the component shows the item's icon, label, description and marks.
 //!
 //! Without a recipe in the theme, the defaults of [`theme`] are used.
-//! [`Recipe<S>`] is a function from theme and part state to [`Style`](kivact_core::style::Style).
+//! [`Recipe<S>`](theme::Recipe) is a function from theme and part state to [`Style`](kivact_core::style::Style).
 //! Native text fields accept style properties and retain their existing editing identity;
 //! their leaf renderer does not support `Style::paint`.
 //! What you set on a component yourself (`.style(..)`, `.name(..)`,
@@ -131,6 +133,8 @@ mod date_parts;
 
 mod button;
 mod command_palette;
+mod control_scope;
+mod control_semantics;
 mod control_size;
 mod data_table;
 mod disclosure;
@@ -140,6 +144,7 @@ mod layer;
 mod list;
 mod look_common;
 mod number_input;
+mod presence;
 mod progress;
 mod recipe;
 pub use control_size::{ControlSize, provide_control_size};
@@ -161,11 +166,11 @@ pub use data_table::{
     Paging, data_table,
 };
 pub use disclosure::{Disclosure, DisclosureMotion, disclosure};
-pub use field::{Field, field};
+pub use field::{ControlSide, Field, FieldOrientation, FieldVariant, field};
 pub use list::{List, list};
 pub use number_input::{NumberInput, number_input};
 pub use progress::{Progress, ProgressMotion, progress};
-pub use split::{Split, split};
+pub use split::{Split, SplitPane, SplitPanes, split, split_pane};
 pub use tag_input::{TagInput, tag_input};
 pub use text_input::{TextInput, text_area, text_input};
 pub use toggle::{Checkbox, Switch, checkbox, switch};
@@ -175,6 +180,7 @@ pub use tree::{Tree, TreeRows, tree, tree_rows};
 
 mod dialog;
 mod menu;
+mod menubar;
 mod radio_group;
 mod select;
 mod slider;
@@ -182,11 +188,12 @@ mod splitter;
 mod tabs;
 mod toast;
 mod tooltip;
-pub use dialog::{Dialog, DialogKind, dialog};
+pub use dialog::{Dialog, DialogKind, dialog, dialog_close};
 pub use menu::{Menu, menu};
+pub use menubar::{Menubar, menubar};
 pub use radio_group::{RadioGroup, radio_group};
 pub use select::{Select, SelectSheetOption, select};
-pub use slider::{RangeSlider, Slider, range_slider, slider};
+pub use slider::{Slider, SliderValues, slider};
 pub use splitter::{Splitter, splitter};
 pub use tabs::{TabOverflow, Tabs, tabs};
 pub use toast::{ToastRegion, toast_region};
@@ -218,14 +225,16 @@ mod carousel;
 pub use carousel::{Carousel, carousel};
 
 mod dropzone;
-pub use disclosure::group::{DisclosureGroup, disclosure_group};
+mod file_input;
+pub use disclosure::group::{DisclosureGroup, DisclosureItem, disclosure_group};
 pub use dropzone::{Dropzone, dropzone};
+pub use file_input::{FileFilters, FileInput, file_input};
 
 mod hover_card;
 pub use hover_card::{FocusTrigger, HoverCard, hover_card};
 
 mod combobox;
-pub use combobox::{Combobox, ComboboxMode, combobox};
+pub use combobox::{Combobox, ComboboxLayout, combobox};
 pub use select::presentation::SelectPresentation;
 mod button_group;
 mod toggle_group;
@@ -245,8 +254,8 @@ mod empty_state;
 mod input_group;
 pub use alert::{Alert, alert};
 pub use card::{Card, card};
+pub use control_scope::use_input_group_state;
 pub use empty_state::{EmptyState, empty_state};
-pub use input_group::context::use_input_group_state;
 pub use input_group::{InputGroup, input_addon, input_group};
 mod badge;
 mod skeleton;
@@ -263,8 +272,10 @@ pub use avatar::{Avatar, avatar};
 pub use avatar_group::{AvatarGroup, avatar_group};
 
 mod kbd;
-pub use kbd::{Kbd, KbdCombo, kbd, kbd_combo};
+pub use kbd::{Kbd, KbdCombo, KbdKey, kbd, kbd_combo, kbd_key};
 mod item_list;
+mod pane_limits;
+mod row_group;
 mod table;
 pub use crate::item_list::ItemListMarker;
 pub use crate::item_list::ItemPosition;
@@ -283,38 +294,51 @@ pub use navigation_menu::link::{NavigationMenuLink, navigation_menu_link};
 mod pagination;
 mod stepper;
 pub use breadcrumb::{Breadcrumb, breadcrumb};
-pub use navigation_menu::{NavigationMenu, navigation_menu};
-pub use pagination::{Pagination, pagination};
+pub use navigation_menu::{NavigationItem, NavigationMenu, navigation_menu};
+pub use pagination::{IntoPageCount, PageCount, PagedItems, Pagination, pagination};
 pub use stepper::{IndicatorContent, StepIndicator, Stepper, StepperItem, stepper};
 
 mod description_list;
 mod heading;
+mod link;
 mod stat;
 pub use description_list::{Description, DescriptionList, description, description_list};
 pub use heading::{Heading, heading};
+pub use link::{
+    Link, LinkSpan, LinkText, LinkTextPart, LinkTextParts, LinkUnderline, link, link_span,
+    link_text,
+};
 pub use stat::{Stat, stat};
 
 mod sparkline;
 pub use sparkline::{Sparkline, sparkline};
 
+mod chat_bubble;
 mod chat_composer;
 mod chat_message;
 mod chat_thread;
 mod code_block;
 mod typing_indicator;
+pub use crate::chat_bubble::BubbleVariant;
+pub use crate::chat_bubble::ChatBubbleGroup;
+pub use crate::chat_bubble::ChatReactionsSide;
 pub use crate::chat_composer::ComposerStatus;
 pub use crate::chat_composer::ComposerStatusPosition;
 pub use crate::chat_message::ChatAlign;
-pub use crate::chat_message::ChatBubbleGroup;
 pub use crate::chat_message::ChatMessageStatus;
-pub use crate::chat_message::ChatMessageVariant;
-pub use crate::chat_message::ChatReactionsSide;
 pub use crate::chat_message::ChatSender;
-pub use crate::code_block::CodeCollapse;
+pub use crate::chat_message::use_chat_message_state;
+pub use crate::code_block::{CodeCollapse, CodeLineMark};
+pub use chat_bubble::{ChatBubble, chat_bubble};
 pub use chat_composer::{ChatComposer, chat_composer};
 pub use chat_message::{ChatMessage, chat_message};
-pub use chat_thread::{ChatThread, chat_thread};
-pub use code_block::{CodeBlock, Highlighter, code_block, highlighter, rust_tokens};
+pub use chat_thread::{
+    ChatThread, ChatThreadItem, chat_thread, chat_thread_item, use_chat_thread_context,
+};
+pub use code_block::{
+    CodeBlock, CopyButton, DiffLines, Highlighter, code_block, copy_button, diff_lines,
+    highlighter, rust_tokens, syntax_highlighter,
+};
 pub use typing_indicator::{TypingIndicator, typing_indicator};
 
 pub use crate::card::CardAction;
@@ -322,7 +346,7 @@ pub use crate::stat::Trend;
 pub use crate::toolbar::ToolbarEdge;
 
 pub use crate::alert::AlertVariant;
-pub use crate::carousel::CarouselMode;
+pub use crate::carousel::{CarouselAlign, CarouselMode};
 pub use crate::progress::ProgressVariant;
 pub use crate::stepper::CollapsedSteps;
 pub use crate::stepper::StepIndicatorKind;
@@ -338,10 +362,10 @@ pub use variant_marks::{Slant, Striped};
 
 mod sidebar;
 pub use sidebar::{
-    Sidebar, SidebarCollapsible, SidebarFrame, SidebarGroup, SidebarHandle, SidebarInput,
-    SidebarMenu, SidebarMenuButton, SidebarMenuButtonSize, SidebarMenuSkeleton,
-    SidebarMenuSubButton, SidebarProvider, SidebarResize, SidebarSeparator, SidebarSide,
-    SidebarTrigger, sidebar, sidebar_group, sidebar_input, sidebar_menu, sidebar_menu_button,
-    sidebar_menu_skeleton, sidebar_menu_sub_button, sidebar_provider, sidebar_separator,
-    sidebar_trigger, use_sidebar,
+    Sidebar, SidebarAction, SidebarChevron, SidebarCollapsible, SidebarGroup, SidebarHandle,
+    SidebarInput, SidebarMenu, SidebarMenuButton, SidebarMenuButtonVariant, SidebarMenuSkeleton,
+    SidebarMenuSubButton, SidebarPopup, SidebarProvider, SidebarResize, SidebarSeparator,
+    SidebarSide, SidebarTrigger, SidebarVariant, sidebar, sidebar_action, sidebar_group,
+    sidebar_input, sidebar_menu, sidebar_menu_button, sidebar_menu_skeleton,
+    sidebar_menu_sub_button, sidebar_provider, sidebar_separator, sidebar_trigger, use_sidebar,
 };

@@ -1,9 +1,15 @@
 //! Role: Normalize literal and typed shortcuts to localized keyboard key caps.
-use crate::kbd::look::KbdKeyState;
 use kivact_core::platform::CommandKey;
 use kivact_core::state::Value;
 use kivact_core::view::Key;
 use std::collections::HashMap;
+
+/// What a key cap shows, and how it is read.
+#[derive(Clone, PartialEq)]
+pub(super) struct KeyName {
+    pub(super) glyph: String,
+    pub(super) label: String,
+}
 
 pub(super) struct KeyNames {
     words: HashMap<&'static str, Value<String>>,
@@ -40,13 +46,13 @@ impl KeyNames {
             .expect("invariant: normalized key has a localized word")
             .get()
     }
-    pub(super) fn literal(&self, token: &str, command: CommandKey) -> KbdKeyState {
+    pub(super) fn literal(&self, token: &str, command: CommandKey) -> KeyName {
         let token = token.trim();
         let lower = token.to_ascii_lowercase();
         let (glyph, name) = match lower.as_str() {
             "mod" if command == CommandKey::Command => ("⌘", "command"),
             "mod" => {
-                return KbdKeyState {
+                return KeyName {
                     glyph: self.word("control_short"),
                     label: self.word("control"),
                 };
@@ -64,30 +70,30 @@ impl KeyNames {
             "right" | "arrowright" => ("→", "right"),
             "plus" => ("+", "plus"),
             "escape" | "esc" => {
-                return KbdKeyState {
+                return KeyName {
                     glyph: self.word("escape_short"),
                     label: self.word("escape"),
                 };
             }
             "space" => {
-                return KbdKeyState {
+                return KeyName {
                     glyph: self.word("space"),
                     label: self.word("space"),
                 };
             }
             _ => {
-                return KbdKeyState {
+                return KeyName {
                     glyph: token.to_uppercase(),
                     label: token.to_uppercase(),
                 };
             }
         };
-        KbdKeyState {
+        KeyName {
             glyph: glyph.into(),
             label: self.word(name),
         }
     }
-    pub(super) fn typed(&self, key: Key, command: CommandKey) -> KbdKeyState {
+    pub(super) fn typed(&self, key: Key, command: CommandKey) -> KeyName {
         let token = match key {
             Key::Char('+') => "plus".into(),
             Key::Char(c) => c.to_string(),

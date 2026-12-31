@@ -1,7 +1,6 @@
 //! Role: Verify APG orientation semantics on scalar and themed slider thumbs.
-use kivact::interaction::{RangeThumb, use_range_scalar, use_scalar};
+use kivact::interaction::{use_range_scalar, use_scalar};
 use kivact::prelude::*;
-use kivact::ui::range_slider;
 use kivact::view::Orientation;
 use kivact_public_api_tests::support::mount;
 
@@ -12,13 +11,10 @@ fn slider_vertical_thumbs_expose_orientation() {
         // Build the thumb first: its semantic orientation follows attachment
         // of the track, even when no track existed at thumb construction.
         let thumb = node().part(scalar.thumb()).name("Raw volume");
-        let range = use_range_scalar(signal(20.0), signal(80.0), 0.0..=100.0);
-        let low = node()
-            .part(range.thumb(RangeThumb::Low))
-            .name("Raw minimum");
-        let high = node()
-            .part(range.thumb(RangeThumb::High))
-            .name("Raw maximum");
+        let range = use_range_scalar([signal(20.0), signal(80.0)], 0.0..=100.0);
+        let [low, high] = range.thumbs();
+        let low = node().part(low.thumb()).name("Raw minimum");
+        let high = node().part(high.thumb()).name("Raw maximum");
         let horizontal = use_scalar(signal(40.0), 0.0..=100.0);
         (
             (),
@@ -35,7 +31,7 @@ fn slider_vertical_thumbs_expose_orientation() {
                     .label("Themed volume")
                     .orientation(Orientation::Vertical)
                     .style(style().height(160)),
-                range_slider(signal(20.0), signal(80.0))
+                slider([signal(20.0), signal(80.0)])
                     .label("Themed range")
                     .orientation(Orientation::Vertical)
                     .style(style().height(160)),

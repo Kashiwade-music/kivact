@@ -1,15 +1,15 @@
 //! Role: Apply theme recipe styles before caller overrides without extra nodes.
 use crate::recipe::Recipe;
 use kivact_core::style::{ThemeExtension, use_theme};
+use kivact_core::view::Element;
 use kivact_core::view::Variants;
-use kivact_core::view::{Element, Node};
 use std::rc::Rc;
 
-/// The looks a node carries from its authors, with the `inherited` looks of its
-/// group under them: an inherited value of a type wins over the node's own.
-pub(crate) fn own_and_inherited(root: &Node, inherited: &Variants) -> Variants {
-    let mut looks = root.authored().variants();
-    looks.merge(inherited);
+/// The looks of a part: its `own` over those it `inherited` from the group or
+/// the component around it.
+pub(crate) fn over_inherited(own: &Variants, inherited: &Variants) -> Variants {
+    let mut looks = inherited.clone();
+    looks.merge(own);
     looks
 }
 

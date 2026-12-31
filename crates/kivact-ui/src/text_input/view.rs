@@ -1,5 +1,6 @@
 //! Role: The text input and text area builders and their editing state.
 
+use crate::button_group::look::ButtonGroupMemberKind;
 use crate::text_input::look::TextAreaTheme;
 use crate::text_input::look::TextInputTheme;
 use kivact_core::style::use_theme;
@@ -10,8 +11,8 @@ use kivact_core::view::{Composition, EditPhase, InputPurpose, Key, NodeRef, node
 use kivact_interaction::{use_text_area, use_text_edit};
 use kivact_macros::component;
 
+use crate::control_semantics::ControlSemantics;
 use crate::control_size::{ControlSize, default_control_size};
-use crate::helpers::report_unnamed;
 use crate::text_input::look::TextInputState;
 
 /// A single-line text input with the theme's field look.
@@ -26,7 +27,7 @@ use crate::text_input::look::TextInputState;
 /// a bordered, rounded field that draws a focus ring. Text is edited
 /// natively (caret, selection, IME, clipboard), with `Role::TextBox`. With
 /// `multiline(true)` the field is a text area (see [`text_area`]).
-/// [`Element`] modifiers apply to the native field.
+/// [`Element`](kivact_core::view::Element) modifiers apply to the native field.
 ///
 /// ```no_run
 /// use kivact::prelude::*;
@@ -41,8 +42,10 @@ use crate::text_input::look::TextInputState;
 /// }
 /// ```
 ///
-/// Setters: `wrap` and `rows` (text areas), `forward_keys` (keys the handlers
-/// get), `size` (the metrics, default medium), `placeholder`, `purpose` (the
+/// Setters: `wrap` (default true: long lines of a text area break at its
+/// width) and `rows` (the fewest and the most rows of a text area), `forward_keys` (keys the handlers
+/// get), `size` (the metrics, by default those of the
+/// group around it), `placeholder`, `purpose` (the
 /// keyboard), `read_only`, `max_length`, `on_submit` (Enter), `on_edit` (the
 /// [`EditPhase`]s), `return_focus` (where the focus goes when the draft ends)
 /// and `on_composition_change`. `multiline` (default false) makes a text area.
@@ -54,7 +57,7 @@ use crate::text_input::look::TextInputState;
 ///
 /// - Enter commits: `on_commit` runs with the text, and the draft ends
 ///   when it returns `()` or `Ok`. An `Err` is reported and the draft stays
-///   open. A field marked [`invalid`](Element::invalid) does not commit; it
+///   open. A field marked [`invalid`](kivact_core::view::Element::invalid) does not commit; it
 ///   stays as it is.
 /// - Escape cancels: the text from before the draft is written back to the
 ///   binding.
@@ -107,23 +110,26 @@ pub fn text_input(
     on_composition_change: Option<Callback<Composition>>,
     #[caller] caller: Caller,
 ) -> impl Element {
-    let named = label.is_some() || caller.name().is_some() || !caller.labelled_by().is_empty();
     let what = if multiline { "text_area" } else { "text_input" };
-    report_unnamed(named, what, caller.at());
-    let invalid = caller.invalid().unwrap_or_else(|| false.into_value());
+    let semantics = ControlSemantics::of(&caller, label).beside_caller(what, &caller);
+    let invalid = (caller.invalid().or(semantics.invalid)).unwrap_or_else(|| false.into_value());
     let look = caller.variants();
-    let size = size.unwrap_or_else(|| default_control_size().into_value());
+    let size = size.unwrap_or_else(default_control_size);
     let grows = multiline && rows.is_some();
     let mut editing = if multiline {
         use_text_area(value)
     } else {
         use_text_edit(value)
     };
-    if let Some(on) = wrap {
-        editing = editing.wrap(on);
+    if multiline {
+        editing = editing.wrap(wrap.unwrap_or_else(|| true.into_value()));
     }
     if let Some(rows) = rows {
         editing = editing.rows(rows);
+    } else if multiline {
+        let theme = use_theme().get_untracked();
+        let min = *theme.ext::<TextAreaTheme>().min_rows_value();
+        editing = editing.rows(min..=usize::MAX);
     }
     if let Some(keys) = forward_keys {
         editing = editing.forward_keys(keys);
@@ -157,14 +163,17 @@ pub fn text_input(
     }
     let part = editing.control();
     let input = part.state();
-    let mut field = node().part(part);
-    if let Some(label) = label {
-        field = field.name(label);
-    }
+    let mut field = semantics.give_to(node().part(part));
     if grows {
         field = field.style(kivact_core::style::style().height(kivact_core::style::auto()));
     }
-    field.base_style(move || {
+    // As in a browser, a field does not take the alignment of the text around
+    // it, such as the centered text of an empty state.
+    let field = field.base_style(|| {
+        kivact_core::style::style().text_align(kivact_core::style::TextAlign::Start)
+    });
+    let joined_look = look.clone();
+    let field = field.base_style(move || {
         let theme = use_theme().get();
         let state = crate::recipe::Look::of(
             TextInputState {
@@ -185,7 +194,8 @@ pub fn text_input(
                 .root_recipe()
                 .style(&theme, &state)
         }
-    })
+    });
+    crate::button_group::joined(field, &joined_look, ButtonGroupMemberKind::Field)
 }
 
 /// A controlled native multiline input with the theme's text-area recipe:

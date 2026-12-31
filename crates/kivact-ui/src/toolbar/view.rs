@@ -6,7 +6,7 @@ use crate::layer::with_base_recipe_style;
 use crate::provide_control_size;
 use crate::toolbar::look::{ToolbarState, ToolbarTheme};
 use kivact_core::custom::Caller;
-use kivact_core::state::{IntoValue, Value};
+use kivact_core::state::Value;
 use kivact_core::style::{Align, FlexDirection, Justify, style};
 use kivact_core::view::{
     Children, Orientation, ReadingDirection, Role, View, node, row, use_direction,
@@ -35,7 +35,7 @@ pub fn toolbar(
     let variants = caller.variants();
     let vertical = orientation == Orientation::Vertical;
     let rtl = use_direction() == ReadingDirection::Rtl;
-    let size = size.unwrap_or_else(|| default_control_size().into_value());
+    let size = size.unwrap_or_else(default_control_size);
     let centered = center.is_some();
     let make = move |children: Option<Vec<View>>, justify, column| {
         row(children).base_style(move || {
@@ -55,7 +55,7 @@ pub fn toolbar(
                 .grid_column(column)
         })
     };
-    let regions = provide_control_size(size.get(), move || {
+    let regions = provide_control_size(size, move || {
         (
             make(
                 start.map(Children::into_views),

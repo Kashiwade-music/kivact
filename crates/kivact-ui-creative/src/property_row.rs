@@ -19,8 +19,8 @@ use kivact::view::{Element, Role, View, node, row, text};
 /// shows the full label on hover and focus in a tooltip (also when the label
 /// is not clipped). `row_height` is the least height of the row in logical
 /// pixels (at least 20). The value takes the rest of the row. Two slots hold
-/// other controls: `leading` between the label and the value, such as a
-/// [`property_state_button`], and `trailing` after the value, such as a
+/// other controls: `start` between the label and the value, such as a
+/// [`property_state_button`], and `end` after the value, such as a
 /// connection or an action button. The row owns no state; the controls it
 /// holds do.
 ///
@@ -31,15 +31,15 @@ use kivact::view::{Element, Role, View, node, row, text};
 /// fn opacity() -> impl IntoView {
 ///     let opacity = signal(1.0);
 ///     ui::property_row("Opacity", ui::value_slider("Opacity", opacity).label_visible(false))
-///         .leading(ui::property_state_button("Opacity", ui::PropertyState::Plain))
+///         .start(ui::property_state_button("Opacity", ui::PropertyState::Plain))
 /// }
 /// ```
 #[component]
 pub fn property_row(
     label: Value<String>,
     value: View,
-    leading: Option<View>,
-    trailing: Option<View>,
+    start: Option<View>,
+    end: Option<View>,
     #[prop(default = 90.0)] label_width: Value<f64>,
     #[prop(default = 24.0)] row_height: Value<f64>,
 ) -> impl Element {
@@ -70,13 +70,11 @@ pub fn property_row(
                     .style(style().color(MUTED)),
             ),
     )
-    .placement(kivact::view::Placement::Below)
-    .align(kivact::view::OverlayAlign::Center)
-    .offset(6.0);
+    .placement(kivact::view::Placement::Below.offset(6.0));
     let detail = row((
-        leading,
+        start,
         node().style(style().flex_grow(1).min_width(0)).child(value),
-        trailing,
+        end,
     ))
     .style(
         style()
@@ -176,8 +174,5 @@ pub fn property_state_button(label: Value<String>, state: Value<PropertyState>) 
                 );
             }
         });
-    tooltip(state_name, trigger)
-        .placement(kivact::view::Placement::Below)
-        .align(kivact::view::OverlayAlign::Center)
-        .offset(6.0)
+    tooltip(state_name, trigger).placement(kivact::view::Placement::Below.offset(6.0))
 }

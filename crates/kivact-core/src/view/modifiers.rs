@@ -207,6 +207,16 @@ impl Common {
             .input = SemanticInput::Invalid(source);
     }
     #[track_caller]
+    pub(crate) fn set_required(&mut self, source: kivact_runtime::Prop<bool>) {
+        self.semantic(source.clone(), |s, v| {
+            s.required = Some(v);
+        });
+        self.semantics
+            .last_mut()
+            .expect("invariant: semantic appends a patch")
+            .input = SemanticInput::Required(source);
+    }
+    #[track_caller]
     pub(crate) fn set_checked(&mut self, source: kivact_runtime::Prop<bool>) {
         self.semantic(source.clone(), |s, v| {
             s.checked = Some(kivact_types::CheckedState::from_bool(v));

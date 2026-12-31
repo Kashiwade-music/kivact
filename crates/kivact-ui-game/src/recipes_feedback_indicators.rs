@@ -14,8 +14,8 @@ use kivact::style::{
     Align, Color, Justify, Position, Style, Theme, linear_gradient, pct, radius, style,
 };
 use kivact::ui::theme::{
-    AvatarGroupTheme, AvatarState, AvatarTheme, BadgeState, BadgeTheme, Look, SkeletonState,
-    SkeletonTheme,
+    AvatarGroupOverflowState, AvatarGroupTheme, AvatarState, AvatarTheme, BadgeState, BadgeTheme,
+    Look, SkeletonState, SkeletonTheme,
 };
 use kivact::ui::{ControlSize, SkeletonShape};
 
@@ -123,7 +123,11 @@ pub(crate) fn avatar_status(t: &Theme, s: &Look<AvatarState>, _base: Style) -> S
         .background(s.status.unwrap_or_default().color(t))
 }
 
-pub(crate) fn avatar_overflow(t: &Theme, _: &Look<usize>, _base: Style) -> Style {
+pub(crate) fn avatar_overflow(
+    t: &Theme,
+    _: &Look<AvatarGroupOverflowState>,
+    _base: Style,
+) -> Style {
     style()
         .size(32, 32)
         .align_items(Align::Center)

@@ -73,7 +73,7 @@ fn dropdown_menu(
                 "delete" => scene.show(Overlay::Delete),
                 _ => {}
             })
-            .offset(0.)
+            .placement(kivact::view::Placement::Below)
             .attach(
                 kivact::ui::button("Actions ▾")
                     .variant(kivact::ui::Slant)
@@ -142,13 +142,9 @@ fn tooltip_anchors() -> impl kivact::view::Element {
                 "Save  Ctrl+S",
                 g::tool_button("Save").test_id("game-tooltip-save"),
             )
-            .placement(kivact::view::Placement::Below)
-            .align(kivact::view::OverlayAlign::Center)
-            .offset(6.),
+            .placement(kivact::view::Placement::Below.offset(6.)),
             kivact::ui::tooltip("Reload", g::tool_button("Reload"))
-                .placement(kivact::view::Placement::Below)
-                .align(kivact::view::OverlayAlign::Center)
-                .offset(6.),
+                .placement(kivact::view::Placement::Below.offset(6.)),
             kivact::ui::tooltip(
                 "Permission: administrators only",
                 kivact::ui::button("Locked")
@@ -157,9 +153,7 @@ fn tooltip_anchors() -> impl kivact::view::Element {
                     .icon(kivact::view::icon("lock"))
                     .variant(kivact::ui::ButtonVariant::Secondary),
             )
-            .placement(kivact::view::Placement::Below)
-            .align(kivact::view::OverlayAlign::Center)
-            .offset(6.),
+            .placement(kivact::view::Placement::Below.offset(6.)),
         )),
     )
 }
@@ -168,13 +162,13 @@ fn user_popover(scene: Demo, user_open: kivact::state::Signal<bool>) -> impl kiv
     specimen(
         "OVL-05",
         "User popover",
-        (kivact::ui::dialog("User details", user_open)
-            .mode(kivact::ui::DialogKind::Popover)
+        kivact::ui::dialog("User details", user_open)
+            .kind(kivact::ui::DialogKind::Popover)
             .content(move || {
                 list((
                     row((
                         kivact::ui::avatar("MS")
-                            .fallback_content(|| text("MS"))
+                            .initials("MS")
                             .variant(g::AvatarVariant {
                                 side: 44.,
                                 color: rgb(0x0a62c2),
@@ -210,7 +204,7 @@ fn user_popover(scene: Demo, user_open: kivact::state::Signal<bool>) -> impl kiv
                     .child(
                         row((
                             kivact::ui::avatar("MS")
-                                .fallback_content(|| text("MS"))
+                                .initials("MS")
                                 .variant(g::AvatarVariant {
                                     side: 32.,
                                     color: rgb(0x0a62c2),
@@ -224,6 +218,6 @@ fn user_popover(scene: Demo, user_open: kivact::state::Signal<bool>) -> impl kiv
                         ))
                         .style(style().gap(10).align_items(Align::Center)),
                     ),
-            ),),
+            ),
     )
 }

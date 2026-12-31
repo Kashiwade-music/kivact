@@ -9,6 +9,8 @@ pub(super) struct State {
     follow: Follow,
     // Cache of measured inputs, distinct from the requested offset in Follow.
     sample: Option<Sample>,
+    /// The last placement that was carried out.
+    placed: Option<u64>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Follow {
@@ -39,9 +41,25 @@ pub(super) struct Sample {
 pub(super) enum Event {
     Observe(Sample),
     Jump(f64),
+    /// Leave the end and glide to an offset.
+    GoTo(f64),
+    /// Put a place of the content at the start of the view, once for each
+    /// ticket. A later ticket replaces an earlier one.
+    Place {
+        ticket: u64,
+        offset: f64,
+        motion: Motion,
+    },
+}
+/// How the view gets to a place.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Motion {
+    Jump,
+    Glide,
 }
 pub(super) enum Effect {
     Scroll(f64),
+    Glide(f64),
 }
 pub(super) struct Machine {
     pub reattach: f64,
@@ -51,6 +69,7 @@ impl Default for State {
         Self {
             follow: Follow::Following { expected: None },
             sample: None,
+            placed: None,
         }
     }
 }
@@ -73,6 +92,25 @@ impl MachineTrait for Machine {
                     },
                 };
                 Some(end)
+            }
+            Event::GoTo(offset) => {
+                next.follow = Follow::Detached { offset };
+                return Step::to(next).with(Effect::Glide(offset));
+            }
+            Event::Place { ticket, .. } if state.placed.is_some_and(|last| ticket <= last) => {
+                return Step::stay();
+            }
+            Event::Place {
+                ticket,
+                offset,
+                motion,
+            } => {
+                next.placed = Some(ticket);
+                next.follow = Follow::Detached { offset };
+                return Step::to(next).with(match motion {
+                    Motion::Jump => Effect::Scroll(offset),
+                    Motion::Glide => Effect::Glide(offset),
+                });
             }
             Event::Observe(sample) => self.observe(&mut next, sample),
         };

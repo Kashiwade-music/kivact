@@ -70,7 +70,7 @@ fn a_plot_is_a_focusable_image_described_by_its_series_and_range() {
     let text = screen.find_by_role(Role::Image, "Frequency").description();
     assert!(text.contains("Left, Right"), "{text}");
     assert!(text.contains("Hz") && text.contains("dB"), "{text}");
-    screen.assert_layout_clean();
+    screen.assert_layout();
 }
 
 #[test]

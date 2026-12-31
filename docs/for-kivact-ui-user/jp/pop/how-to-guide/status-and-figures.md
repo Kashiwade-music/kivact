@@ -47,20 +47,19 @@ use kivact::prelude::*;
 use kivact_ui_pop as pop;
 #[component]
 fn customer() -> impl Element {
-    kivact::ui::item_list((
+    kivact::ui::item_list(
         kivact::ui::item_row("Haruka Sato").description("Team plan")
-            .media(kivact::ui::avatar("HS").fallback_content(||text("HS"))
+            .media(kivact::ui::avatar("HS").initials("HS")
                 .variant(pop::AvatarSize(48.0))
                 .variant(pop::AvatarHue(330.0))
                 .status_content(pop::avatar_decorations().size(48.0).hue(330.0).halo(true).online(true)))
-            .actions(kivact::ui::button("Open")),
-    ))
+            .actions(kivact::ui::button("Open")))
 }
 ```
 
 `item_row` はリストの項目を公開し、`.media(..)`、`.description(..)`、`.actions(..)` のスロットを持ちます。アイコンのタイルは `.media(icon("user")).variant(pop::Hue::Blue)` で作れます。
 
-`AvatarSize` と `AvatarHue` は、アバターのピクセル直径と連続した色相角を設定します。`pop::avatar_decorations()` は halo の環と online の点を描きます。`.status_content(..)` に取り付けてください。イニシャルは `.fallback_content(|| text("HS"))` で渡します。標準のアバターの画像、形、意味を持つ状態の指定も使えます。
+`AvatarSize` と `AvatarHue` は、アバターのピクセル直径と連続した色相角を設定します。`pop::avatar_decorations()` は halo の環と online の点を描きます。`.status_content(..)` に取り付けてください。イニシャルは `.initials("HS")` で渡します。標準のアバターの画像、形、意味を持つ状態の指定も使えます。
 
 ## パンくずと工程
 

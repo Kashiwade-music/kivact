@@ -1,18 +1,20 @@
 //! Role: The radio group component and its option rendering over the keyed list parts.
 
+use crate::control_scope::control_disabled;
 use crate::control_size::{ControlSize, default_control_size};
+use crate::field::ControlSide;
 use crate::layer::{with_base_recipe_style, with_recipe_style};
-use crate::radio_group::look::RadioGroupTheme;
+use crate::radio_group::look::{RadioGroupTheme, RadioGroupVariant};
 use crate::toggle::look::{CheckControl, CheckableState};
 use kivact_core::custom::Caller;
-use kivact_core::state::{Callback, IntoValue, Signal, Value, binding};
-use kivact_core::style::use_theme;
+use kivact_core::state::{Callback, IntoValue, Signal, Value, binding, memo};
+use kivact_core::style::{style, use_theme};
 use kivact_core::view::Variants;
 use kivact_core::view::{
     EditPhase, IntoView, Node, Orientation, ReadingDirection, Role, View, for_each, icon, node,
     show, use_direction,
 };
-use kivact_interaction::{EditSession, ListItem, ListOptions, Selection, use_list};
+use kivact_interaction::{EditSession, ListApi, ListItem, ListOptions, Selection, use_list};
 use kivact_macros::component;
 use std::rc::Rc;
 
@@ -39,9 +41,11 @@ type ItemNode<K> = Rc<dyn Fn(Node, Value<ListItem<K>>, Value<CheckableState>) ->
 /// itself, its keys, its semantics, its indicator and its recipes stay the
 /// component's; a look without an indicator gives it no size. `.item_node(..)`
 /// adds modifiers to the complete canonical target. `.size(..)` gives the
-/// size (default `ControlSize::Medium`) to the item and indicator recipes in
+/// size (by default the size of the group around it) to the item and indicator recipes in
 /// `CheckableState::size`. `.orientation(..)` lays the options out in a
-/// column (the default) or a row.
+/// column (the default) or a row, and `.control_side(..)` puts the indicator
+/// before the text (the default) or at the end of the row. With
+/// `.variant(RadioGroupVariant::Card)` every option is a bordered card.
 ///
 /// ```no_run
 /// use kivact::prelude::*;
@@ -83,6 +87,7 @@ pub fn radio_group<K: kivact_core::state::ItemKey>(
     items: Value<Vec<ListItem<K>>>,
     selected: Signal<Option<K>>,
     #[prop(default = Orientation::Vertical)] orientation: Orientation,
+    #[prop(default = ControlSide::Start)] control_side: ControlSide,
     size: Option<Value<ControlSize>>,
     on_edit: Option<Callback<EditPhase>>,
     item: Option<Rc<dyn Fn(Value<ListItem<K>>, Value<CheckableState>) -> View>>,
@@ -92,7 +97,7 @@ pub fn radio_group<K: kivact_core::state::ItemKey>(
     let root = node().role(Role::RadioGroup).name(label);
     let variants = caller.variants();
     let invalid = caller.invalid();
-    let size = size.unwrap_or_else(|| default_control_size().into_value());
+    let size = size.unwrap_or_else(default_control_size);
     let edit = EditSession::new(move |initial: Option<K>| selected.set(initial));
     if let Some(on_edit) = on_edit {
         edit.on_edit(move |phase| on_edit.call(phase));
@@ -101,23 +106,20 @@ pub fn radio_group<K: kivact_core::state::ItemKey>(
         edit.once(selected.get(), || selected.set(next));
     });
     let group = use_list(items, Selection::Single(chosen), ListOptions::radio());
-    let looks = variants.clone();
-    let slot = item;
-    let modify = item_node;
+    let options = Options {
+        group,
+        size,
+        disabled: control_disabled(&caller),
+        invalid,
+        control_side,
+        looks: variants.clone(),
+        slot: item,
+        modify: item_node,
+    };
     let rows = for_each(
         items,
         |item| item.key().clone(),
-        move |item| {
-            radio_option(
-                group,
-                item,
-                size,
-                invalid,
-                &looks,
-                slot.as_ref(),
-                modify.as_ref(),
-            )
-        },
+        move |item| radio_option(&options, item),
     );
     let reversed =
         orientation == Orientation::Horizontal && use_direction() == ReadingDirection::Rtl;
@@ -136,33 +138,77 @@ pub fn radio_group<K: kivact_core::state::ItemKey>(
     root.orientation(orientation).child(rows)
 }
 
+/// What every option of one group is built from.
+struct Options<K: kivact_core::state::ItemKey> {
+    group: ListApi<K>,
+    size: Value<ControlSize>,
+    disabled: Option<Value<bool>>,
+    invalid: Option<Value<bool>>,
+    control_side: ControlSide,
+    looks: Variants,
+    slot: Option<OptionFn<K>>,
+    modify: Option<ItemNode<K>>,
+}
+
 /// Render one radio option from its shared navigation and selection part.
 fn radio_option<K: kivact_core::state::ItemKey>(
-    group: kivact_interaction::ListApi<K>,
+    options: &Options<K>,
     item: Value<ListItem<K>>,
-    size: Value<ControlSize>,
-    invalid: Option<Value<bool>>,
-    looks: &Variants,
-    slot: Option<&OptionFn<K>>,
-    modify: Option<&ItemNode<K>>,
 ) -> View {
-    let key = item.with_untracked(|item| item.key().clone());
-    let member = group.item(key);
+    let (size, invalid, disabled) = (options.size, options.invalid, options.disabled);
+    let member = options
+        .group
+        .item(item.with_untracked(|item| item.key().clone()));
     let state = member.state();
-    let check = kivact_core::state::memo(move || {
+    let framed = options.looks.get::<RadioGroupVariant>() == Some(RadioGroupVariant::Card);
+    let check = memo(move || {
         let state = state.get();
         CheckableState {
             input: state.input,
             control: CheckControl::Radio {
                 selected: state.selected,
+                described: item.with(|item| item.description().is_some()),
             },
             size: size.get(),
             invalid: invalid.is_some_and(|invalid| invalid.get()),
+            shows_label: true,
+            framed,
         }
     });
-    let lines = looks.clone();
+    let mark = indicator(check, &options.looks).into_view();
+    let content = match &options.slot {
+        // It fills the row, so the indicator stands at the row's edge.
+        Some(slot) => node()
+            .style(style().flex_grow(1).min_width(0))
+            .child(slot(item, check))
+            .into_view(),
+        None => label(item, check, &options.looks),
+    };
+    let target = with_recipe_style(
+        node()
+            .part(member)
+            .role(Role::RadioButton)
+            // An option of a disabled group is drawn disabled itself.
+            .disabled(move || disabled.is_some_and(|disabled| disabled.get()))
+            .checked(move || state.get().selected),
+        |r: &RadioGroupTheme| r.item_recipe(),
+        &options.looks,
+        move || check.get(),
+    )
+    .child(match options.control_side {
+        ControlSide::Start => vec![mark, content],
+        ControlSide::End => vec![content, mark],
+    });
+    match &options.modify {
+        Some(modify) => modify(target, item, check).into_view(),
+        None => target.into_view(),
+    }
+}
+
+/// The circle of an option, holding the theme's `dot` icon while chosen.
+fn indicator(check: Value<CheckableState>, looks: &Variants) -> Node {
     let mark_looks = looks.clone();
-    let indicator = with_recipe_style(
+    with_recipe_style(
         node(),
         |r: &RadioGroupTheme| r.indicator_recipe(),
         looks,
@@ -180,39 +226,30 @@ fn radio_option<K: kivact_core::state::ItemKey>(
                 move || check.get(),
             )
         },
-    ));
-    let content = match slot {
-        Some(slot) => slot(item, check),
-        None => (
-            crate::helpers::item_icon(move || item.get().icon().cloned()),
-            crate::helpers::label_and_description(
-                move || item.get().label(),
-                move || item.get().description(),
-                move |line| {
-                    with_recipe_style(
-                        line,
-                        |r: &RadioGroupTheme| r.description_recipe(),
-                        &lines,
-                        move || check.get(),
-                    )
-                },
-            ),
-        )
-            .into_view(),
-    };
-    let target = with_recipe_style(
-        node()
-            .part(member)
-            .role(Role::RadioButton)
-            .checked(move || state.get().selected),
-        |r: &RadioGroupTheme| r.item_recipe(),
-        looks,
-        move || check.get(),
+    ))
+}
+
+/// An option's icon and its label over its description.
+fn label<K: kivact_core::state::ItemKey>(
+    item: Value<ListItem<K>>,
+    check: Value<CheckableState>,
+    looks: &Variants,
+) -> View {
+    let lines = looks.clone();
+    (
+        crate::helpers::item_icon(move || item.get().icon().cloned()),
+        crate::helpers::label_and_description(
+            move || item.get().label(),
+            move || item.get().description(),
+            move |line| {
+                with_recipe_style(
+                    line,
+                    |r: &RadioGroupTheme| r.description_recipe(),
+                    &lines,
+                    move || check.get(),
+                )
+            },
+        ),
     )
-    .child(indicator)
-    .child(content);
-    match modify {
-        Some(modify) => modify(target, item, check).into_view(),
-        None => target.into_view(),
-    }
+        .into_view()
 }

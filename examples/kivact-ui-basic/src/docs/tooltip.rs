@@ -1,117 +1,172 @@
-//! Catalog page of Tooltip: default, sides, icon buttons and keyboard shortcut.
+//! Catalog page of Tooltip: sides, icons, long and formatted content, a disabled button and keys.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
+use kivact::ui::{LinkUnderline, link};
 use kivact::view::Placement;
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("tooltip", "Tooltip", "Components", include_str!("tooltip.rs"))
-        .description("Shows a short note when the pointer rests on an element or it takes focus. It is the standard kivact::ui::tooltip in the Lyra look (inverted colors and an arrow pointing at the target), which wraps its target element.")
-        .usage("use kivact::prelude::*;\nuse kivact::view::Placement;\nuse kivact_ui_basic as basic;")
+        .description("A short label at a control while the pointer is on it or it has the focus.")
+        .usage("use kivact::prelude::*;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
-            "default",
-            "Default",
-            "Pass the text and the target to tooltip. It shows on hover or focus.",
-            default,
+            "basic",
+            "Basic",
+            "tooltip takes the label and the control. The label also describes the control to assistive technology.",
+            basic_tooltip,
         ))
         .example(Example::new(
             "sides",
             "Sides",
-            "placement chooses the side it shows on.",
+            "placement chooses the side of the control.",
             sides,
         ))
         .example(Example::new(
-            "icon-button",
-            "Icon button",
-            "An icon button that has only a name gets its meaning from the tooltip.",
-            icon_button,
+            "icon",
+            "With Icon",
+            "A button that shows only an icon says what it does in a tooltip.",
+            with_icon,
         ))
         .example(Example::new(
-            "shortcut",
-            "With keyboard shortcut",
-            "content replaces the text with kivact::ui::kbd key caps in a row.",
-            shortcut,
+            "long",
+            "Long Content",
+            "A long label breaks its lines at 320 px.",
+            long_content,
         ))
         .example(Example::new(
-            "text-shortcut",
-            "Shortcut text",
-            "shortcut writes the keys after the label as key caps, with no content.",
-            text_shortcut,
+            "disabled",
+            "Disabled",
+            "A disabled button still shows its tooltip, which can say why.",
+            disabled,
+        ))
+        .example(Example::new(
+            "keys",
+            "With Keyboard Shortcut",
+            "shortcut shows the keys after the label.",
+            with_shortcut,
+        ))
+        .example(Example::new(
+            "link",
+            "On Link",
+            "Any element can have a tooltip.",
+            on_link,
+        ))
+        .example(Example::new(
+            "formatted",
+            "Formatted Content",
+            "content shows a view instead of the label.",
+            formatted,
         ))
 }
 
-// example: default
-fn default() -> impl IntoView {
-    tooltip(
+/// `view` at the start of the preview, as wide as it is.
+fn at_start(view: impl IntoView) -> impl IntoView {
+    row(view)
+}
+
+// example: basic
+fn basic_tooltip() -> impl IntoView {
+    at_start(tooltip(
         "Add to library",
-        button("Hover").variant(ButtonVariant::Outline),
-    )
+        button("Show Tooltip").variant(ButtonVariant::Outline),
+    ))
 }
 // end example
 
 // example: sides
 fn sides() -> impl IntoView {
-    let side = |label: &'static str, placement: Placement| {
+    let side = |name: &'static str, placement: Placement| {
         tooltip(
-            format!("Add to {}", label.to_lowercase()),
-            button(label).variant(ButtonVariant::Outline),
+            "Add to library",
+            button(name).variant(ButtonVariant::Outline),
         )
         .placement(placement)
     };
     row((
-        side("Above", Placement::Above),
-        side("Below", Placement::Below),
-        side("Start", Placement::Start),
-        side("End", Placement::End),
+        side("Inline Start", Placement::Start),
+        side("Left", Placement::Start),
+        side("Top", Placement::Above),
+        side("Bottom", Placement::Below),
+        side("Right", Placement::End),
+        side("Inline End", Placement::End),
     ))
-    .style(style().gap(8))
+    .style(style().flex_wrap(true).gap(8))
 }
 // end example
 
-// example: icon-button
-fn icon_button() -> impl IntoView {
-    row((
-        tooltip(
-            "Settings",
-            button("Settings")
-                .variant(ButtonVariant::Outline)
-                .hide_label(true)
-                .icon(icon("settings")),
-        ),
-        tooltip(
-            "Notifications",
-            button("Notifications")
-                .variant(ButtonVariant::Outline)
-                .hide_label(true)
-                .icon(icon("bell")),
-        ),
-        tooltip(
-            "Delete",
-            button("Delete")
-                .variant(ButtonVariant::Outline)
-                .hide_label(true)
-                .icon(icon("trash-2")),
-        ),
+// example: icon
+fn with_icon() -> impl IntoView {
+    at_start(tooltip(
+        "Additional information",
+        button("Info")
+            .variant(ButtonVariant::Ghost)
+            .icon(icon("info"))
+            .hide_label(true),
     ))
-    .style(style().gap(8))
 }
 // end example
 
-// example: shortcut
-fn shortcut() -> impl IntoView {
-    tooltip("Save", button("Save").variant(ButtonVariant::Outline)).content(|| {
-        row((
-            text("Save"),
-            basic::kbd_group((kivact::ui::kbd("Ctrl"), kivact::ui::kbd("S"))),
+// example: long
+fn long_content() -> impl IntoView {
+    at_start(tooltip(
+        "To learn more about how this works, check out the docs. If you have any questions, please reach out to us.",
+        button("Show Tooltip").variant(ButtonVariant::Outline),
+    ))
+}
+// end example
+
+// example: disabled
+fn disabled() -> impl IntoView {
+    at_start(tooltip(
+        "This feature is currently unavailable",
+        button("Disabled")
+            .variant(ButtonVariant::Outline)
+            .disabled(true),
+    ))
+}
+// end example
+
+// example: keys
+fn with_shortcut() -> impl IntoView {
+    let save = button("Save")
+        .variant(ButtonVariant::Outline)
+        .size(ControlSize::Small)
+        .icon(icon("save"))
+        .hide_label(true);
+    at_start(tooltip("Save Changes", save).shortcut("S"))
+}
+// end example
+
+// example: link
+fn on_link() -> impl IntoView {
+    let learn_more = link("Learn more")
+        .underline(LinkUnderline::Hover)
+        .on_press(|| {})
+        .style(
+            style()
+                .font_size(14)
+                .line_height(20.0 / 14.0)
+                .color(basic::PRIMARY),
+        );
+    at_start(tooltip("Click to read the documentation", learn_more))
+}
+// end example
+
+// example: formatted
+fn formatted() -> impl IntoView {
+    let status = tooltip(
+        "Active, last updated 2 hours ago",
+        button("Status").variant(ButtonVariant::Outline),
+    )
+    .content(|| {
+        column((
+            text("Active").style(style().font_weight(600)),
+            text("Last updated 2 hours ago").style(style().opacity(0.8)),
         ))
-        .style(style().gap(8).align_items(kivact::style::Align::Center))
-    })
-}
-// end example
-
-// example: text-shortcut
-fn text_shortcut() -> impl IntoView {
-    tooltip("Undo", button("Undo")).shortcut("Ctrl+Z")
+        .style(style().gap(4))
+    });
+    at_start(status)
 }
 // end example

@@ -11,9 +11,13 @@ fn disclosure_group_single_keeps_one_item_open() {
         let selected = signal(Some("a"));
         (
             selected,
-            kivact::ui::disclosure_group(selected)
-                .panel("a", "Alpha", || text("Alpha content"))
-                .panel("b", "Beta", || text("Beta content")),
+            kivact::ui::disclosure_group(
+                [
+                    kivact::ui::DisclosureItem::new("a", "Alpha", || text("Alpha content")),
+                    kivact::ui::DisclosureItem::new("b", "Beta", || text("Beta content")),
+                ],
+                selected,
+            ),
         )
     });
     screen.get_by_role(Role::Button, "Beta").click();
@@ -62,7 +66,8 @@ fn drawer_closes_on_swipe() {
         (
             open,
             dialog("Drawer", open)
-                .mode(kivact::ui::DialogKind::Drawer(Edge::Bottom))
+                .kind(kivact::ui::DialogKind::Drawer(Edge::Bottom))
+                .drag_handle(true)
                 .content(|| text("Drawer body")),
         )
     });
@@ -168,5 +173,79 @@ fn focus_during_the_open_delay_opens_the_hover_card_at_once() {
         screen.query_by_role(Role::Dialog, "Preview").is_some(),
         "focus ends the delay"
     );
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn the_title_content_of_a_section_is_drawn_and_the_title_names_it() {
+    let (screen, open) = mount(|| {
+        let open = signal(false);
+        let section = kivact::ui::disclosure("Alpha", open, || text("Alpha content"))
+            .title_content(row((icon("clock"), text("Drawn title"))));
+        let group = kivact::ui::disclosure_group(
+            [
+                kivact::ui::DisclosureItem::new("b", "Beta", || text("Beta content"))
+                    .title_content(text("Drawn item")),
+            ],
+            signal(None::<&str>),
+        );
+        (open, column((section, group)))
+    });
+    for shown in ["Drawn title", "Drawn item"] {
+        assert!(screen.query_by_text(shown).is_some(), "{shown}");
+    }
+    assert!(screen.query_by_role(Role::Button, "Beta").is_some());
+    screen.get_by_role(Role::Button, "Alpha").click();
+    assert!(open.get_untracked());
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn a_copy_button_copies_confirms_and_can_be_disabled() {
+    let (screen, (disabled, copies)) = mount(|| {
+        let (disabled, copies) = (signal(true), signal(0));
+        let button = kivact::ui::copy_button("key-1")
+            .disabled(disabled)
+            .on_copy(move || copies.update(|count| *count += 1));
+        ((disabled, copies), button)
+    });
+    let copy = || screen.get_by_role(Role::Button, "Copy");
+    assert!(copy().is_disabled());
+    let at = copy().rect().expect("laid out").center();
+    screen.click_at(at.x, at.y);
+    assert_eq!((screen.clipboard(), copies.get_untracked()), (None, 0));
+    disabled.set(false);
+    screen.run_until_idle();
+    copy().click();
+    assert_eq!(screen.clipboard().as_deref(), Some("key-1"));
+    assert_eq!(copies.get_untracked(), 1);
+    assert!(screen.query_by_role(Role::Button, "Copied").is_some());
+    screen.advance(Duration::from_secs(3));
+    copy();
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn a_section_that_is_open_from_the_start_does_not_unfold() {
+    let (screen, open) = mount(|| {
+        let open = signal(true);
+        let content = || node().style(style().height(100).flex_shrink(0));
+        let section = kivact::ui::disclosure("Details", open, content).animated(true);
+        (open, section.test_id("section"))
+    });
+    let height = || {
+        let section = screen.get_by_test_id("section").rect();
+        section.expect("laid out").height
+    };
+    let whole = height();
+    assert!(whole > 100.0, "{whole}");
+    screen.advance(Duration::from_millis(50));
+    assert_eq!(height(), whole);
+    open.set(false);
+    screen.advance(Duration::from_secs(1));
+    let folded = height();
+    open.set(true);
+    screen.advance(Duration::from_millis(50));
+    assert!(folded < height() && height() < whole, "{}", height());
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }

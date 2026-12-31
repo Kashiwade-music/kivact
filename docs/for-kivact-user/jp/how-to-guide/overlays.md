@@ -21,7 +21,7 @@ fn app() -> impl IntoView {
         button("Delete note").on_press(move || open.set(true)),
         text(move || if deleted.get() { "Deleted" } else { "Kept" }),
         dialog("Delete this note?", open)
-            .mode(DialogKind::AlertModal)
+            .kind(DialogKind::AlertModal)
             .dismiss(DismissOn { escape: true, outside: false })
             .description("This cannot be undone.")
             .content(|| text("The note and its attachments will be removed."))
@@ -73,17 +73,19 @@ mod tests {
 ダイアログが自動で行うことです。
 
 - **フォーカス。** 開くとフォーカスがダイアログの中へ移ります(内容の最初のコントロール、または `.initial_focus(node_ref)` で指定したもの)。モーダルでは Tab が中に留まり、閉じるとフォーカスは開いたコントロールへ戻ります。
-- **閉じる操作。** Escape と外側のクリックで閉じます。変えるには `.dismiss(Dismiss { escape, outside })` を使います。ヘッダーの閉じるボタンは既定で付き、`.closable(false)` で外せます。モーダルは、画面のほかの部分へのポインター入力とキーボード入力をふさぎます。
+- **閉じる操作。** Escape と外側のクリックで閉じます。変えるには `.dismiss(DismissOn { escape, outside })` を使います。`Modal` と `Sheet` には隅に閉じるボタンが付き、`.closable(false)` で外せます。モーダルは、画面のほかの部分へのポインター入力とキーボード入力をふさぎます。
 - **アクセシビリティ。** タイトルがダイアログのアクセシブルな名前と見出しになります。`.hide_title(true)` は名前を保ったまま見出しを描かず、`.description(..)` は説明を加えます。
-- **幅。** `.width(480)` でテーマの幅を上書きします。
+- **見た目。** `.style(..)`、`.variant(..)`、`.test_id(..)` はパネルに付きます。`.style(style().width(480))` は、テーマの幅を上書きします。
 
 `DialogKind` で種類を選びます。
 
 | 種類 | 見た目 | 外側のクリック |
 | --- | --- | --- |
 | `Modal`(既定) | 中央のダイアログ | 閉じる |
-| `AlertModal` | 答えを求める中央のダイアログ(`Role::AlertDialog`) | `Dismiss` で許可しない限り閉じない |
-| `Drawer(Edge::Right)` | 端に固定されたシート(`Left`、`Right`、`Top`、`Bottom`) | 閉じる |
+| `AlertModal` | 答えを求める中央のダイアログ(`Role::AlertDialog`) | `DismissOn` で許可しない限り閉じない |
+| `Sheet(Edge::Right)` | 端に固定されたパネル(`Left`、`Right`、`Top`、`Bottom`) | 閉じる |
+| `Drawer(Edge::Bottom)` | スワイプで閉じるシート。`.snap_points(..)` で止まり、重ねられる | 閉じる |
+| `Popover` | トリガーの位置のパネル。ページは使えるまま | 閉じる |
 
 ### 内容は開くたびに作り直される
 
@@ -120,7 +122,7 @@ fn main() -> kivact::Result<()> {
 
 ### トリガーから開く、ポップオーバーにする
 
-`.attach(trigger)` は、トリガーでダイアログを開くようにして、トリガーとダイアログをまとめて返します。トリガーの隣に出る非モーダルのパネルには、ポップアップの振る舞いを使います。`use_popup(open)` はトリガーに Part を与え、`surface(placement, content)` はパネルをトリガーの位置に置きます。もう一度トリガーを押すと閉じます。
+`.attach(trigger)` は、トリガーでダイアログを開くようにして、トリガーとダイアログをまとめて返します。`.kind(DialogKind::Popover)` を付けると、`.placement(..)` で決めた側に出る、トリガーの隣の非モーダルのパネルになります。独自の見た目のパネルには、振る舞いだけを使います。`use_popup(open)` はトリガーに Part を与え、`surface(placement, content)` はパネルをトリガーの位置に置きます。もう一度トリガーを押すと閉じます。
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -164,11 +166,9 @@ fn main() -> kivact::Result<()> {
 }
 ```
 
-ツールチップには、どれも省略できる設定が 4 つあります。ヒントを出す位置と中身を調整するもので、トリガーではなくツールチップに付けます。
+ツールチップには、どちらも省略できる設定が 2 つあります。ヒントを出す位置と中身を調整するもので、トリガーではなくツールチップに付けます。
 
-- `.placement(side)`: ヒントを出すトリガーの側を決めます。既定は `Placement::Above` です。
-- `.align(align)`: トリガーの辺に沿ってヒントをそろえます。`OverlayAlign::Start`、`Center`、`End` から選びます。指定しなければ、オーバーレイの既定のそろえ方になります。
-- `.offset(px)`: トリガーとヒントの間の距離を論理ピクセルで指定します。既定は 4 です。
+- `.placement(side)`: ヒントを出すトリガーの側を決めます。既定は `Placement::Above` です。`side.align(align)` は、ヒントをトリガーの中央ではなく始まりか終わり(`OverlayAlign::Start`、`End`)にそろえ、`side.offset(px)` は両者の間の距離を論理ピクセルで指定します。既定は 4 です。
 - `.content(factory)`: 文字の代わりにリッチな内容を表示します。`factory` は表示のたびに、新しい所有者の中で実行されるので、内容は毎回まっさらな状態から始まります。
 
 ```rust,no_run
@@ -178,9 +178,7 @@ use kivact::view::{OverlayAlign, Placement};
 fn app() -> impl IntoView {
     row((
         tooltip("Save the document (Ctrl+S)", button("Save"))
-            .placement(Placement::Below)
-            .align(OverlayAlign::End)
-            .offset(8.0),
+            .placement(Placement::Below.align(OverlayAlign::End).offset(8.0)),
         tooltip("Open another file", button("Open"))
             .content(|| text("Opens a file from disk")),
     ))
@@ -274,7 +272,7 @@ fn main() -> kivact::Result<()> {
 }
 ```
 
-メニューが開く位置は `.placement(..)`、`.align(..)`、`.offset(px)`、`.at_least_anchor_width()` で決めます。
+メニューが開く位置は `.placement(..)` で決めます（例: `Placement::Below.align(OverlayAlign::End).offset(8.0)`）。`.width(px)` は幅を固定します。指定しなければ theme が決めます。
 
 ## トーストを表示する
 
@@ -294,7 +292,7 @@ fn app() -> impl IntoView {
         button("Save").on_press(move || {
             toasts.push(
                 Toast::new("Saved")
-                    .body("Your changes were written to disk.")
+                    .description("Your changes were written to disk.")
                     .tone(Tone::Success),
             );
         }),
@@ -339,6 +337,7 @@ mod tests {
 - トーストは既定で 5 秒表示されます。`.duration(Some(d))` で変え、`.duration(None)` にするとユーザーが閉じるまで残ります。ポインターがトーストの上にあるか、フォーカスが中にある間は、時間が止まります。
 - `Tone`(`Neutral`、`Info`、`Success`、`Warning`、`Danger`、`Accent`)はアイコンと読み上げ方を決めます。`Warning` と `Danger` はすぐに読み上げられ、ほかは控えめに読み上げられます。
 - `.action(label, f)` は、`f` を実行してトーストを閉じるボタンを 1 つ加えます。
+- `Toast::loading(title)` は進行中の作業のためのトーストです。スピナーを出し、そのまま残ります。`toasts.update(id, toast)` は、表示中のトーストの内容を替え、時間を最初から数え直します。
 - 同時に表示されるのは最大 3 つです(`toasts.max_visible(n)` で変更)。残りは待機します。`toasts.dismiss(id)` で途中で消せます。`id` は `push` が返した値です。
 - テーマが region をウィンドウの右下に置きます。region はアプリのルート付近に 1 つ置いてください。
 

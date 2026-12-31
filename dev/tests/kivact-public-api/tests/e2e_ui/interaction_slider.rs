@@ -4,7 +4,7 @@
 //! vertical, right to left, minus the thumb's length), each key press and
 //! track drag is one `EditPhase` edit, and Escape, an engine Cancel and the
 //! focus leaving the thumb restore the value from before the drag.
-//! `use_range_scalar` keeps its two thumbs from crossing.
+//! `use_range_scalar` keeps its thumbs from crossing.
 
 use kivact::view::{EditPhase, Node, Orientation};
 use std::cell::RefCell;
@@ -12,8 +12,8 @@ use std::rc::Rc;
 
 use kivact::interaction::ScalarRange;
 use kivact::interaction::{
-    RangeThumb, ScalarApi, ScalarMapping, ScalarState, ScalarStep, TouchSliderGesture,
-    use_range_scalar, use_scalar,
+    ScalarApi, ScalarMapping, ScalarState, ScalarStep, TouchSliderGesture, use_range_scalar,
+    use_scalar,
 };
 use kivact::prelude::*;
 use kivact::test::{MirrorMode, RenderOptions, Screen};
@@ -218,24 +218,15 @@ fn a_range_keeps_its_thumbs_apart_and_moves_the_nearest_one() {
     let (screen, (low, high)) = mount_with(real_window(), move || {
         let low = signal(20.0);
         let high = signal(60.0);
-        let price = use_range_scalar(low, high, range()).on_edit(observer(low, &seen));
+        let price = use_range_scalar([low, high], range()).on_edit(observer(low, &seen));
+        let [low_thumb, high_thumb] = price.thumbs();
         let track = node()
             .part(price.track(Orientation::Horizontal))
             .test_id("track")
             .style(style().size(TRACK, THUMB))
             .child((
-                thumb(
-                    "Low",
-                    price.thumb(RangeThumb::Low),
-                    Orientation::Horizontal,
-                    false,
-                ),
-                thumb(
-                    "High",
-                    price.thumb(RangeThumb::High),
-                    Orientation::Horizontal,
-                    false,
-                ),
+                thumb("Low", low_thumb.thumb(), Orientation::Horizontal, false),
+                thumb("High", high_thumb.thumb(), Orientation::Horizontal, false),
             ));
         ((low, high), track)
     });
@@ -382,20 +373,21 @@ fn a_range_body_keeps_positions_under_a_mapping() {
         let low = signal(100.0);
         let high = signal(1000.0);
         let hz = ScalarRange::new(20.0, 20_000.0).expect("invariant: finite range");
-        let ends = use_range_scalar(low, high, hz).mapping(ScalarMapping::logarithmic());
+        let ends = use_range_scalar([low, high], hz).mapping(ScalarMapping::logarithmic());
+        let [low_thumb, high_thumb] = ends.thumbs();
         let view = node()
             .part(ends.track(Orientation::Horizontal))
             .test_id("track")
             .style(style().size(TRACK, THUMB))
             .child(
                 node()
-                    .part(ends.thumb(RangeThumb::Low))
+                    .part(low_thumb.thumb())
                     .name("Low")
                     .style(style().size(THUMB, THUMB)),
             )
             .child(
                 node()
-                    .part(ends.thumb(RangeThumb::High))
+                    .part(high_thumb.thumb())
                     .name("High")
                     .style(style().size(THUMB, THUMB)),
             )

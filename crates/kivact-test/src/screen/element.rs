@@ -91,10 +91,13 @@ impl<'a> Locator<'a> {
         Some(r)
     }
 
-    /// Accessible name (or region name), as the host published it.
+    /// Accessible name (or region name), as assistive technology computes it
+    /// from the published tree: a button without a name is named by its text.
     pub fn name(&self) -> String {
-        if let Some(n) = self.published() {
-            return n.semantics.name.unwrap_or_default();
+        if let Some(n) = self.published()
+            && let Some(tree) = self.screen.host().semantics(self.screen.window)
+        {
+            return super::query::published_name(&tree, &n);
         }
         match self.region {
             Some(r) => self

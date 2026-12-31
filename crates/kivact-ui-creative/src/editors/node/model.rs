@@ -4,6 +4,37 @@ use kivact::draw::Pixels;
 use kivact::geometry::{Point, Size};
 use kivact::style::Color;
 
+/// What is selected in a node editor: nodes or one link, never both.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NodeSelection {
+    /// The nodes with these IDs; an empty list selects nothing.
+    Nodes(Vec<u64>),
+    /// One link between two sockets.
+    Link(NodeLink),
+}
+impl NodeSelection {
+    /// The IDs of the selected nodes; empty while a link is selected.
+    pub fn nodes(&self) -> &[u64] {
+        match self {
+            Self::Nodes(ids) => ids,
+            Self::Link(_) => &[],
+        }
+    }
+    /// The selected link, if a link is selected.
+    pub fn link(&self) -> Option<NodeLink> {
+        match self {
+            Self::Nodes(_) => None,
+            Self::Link(link) => Some(*link),
+        }
+    }
+}
+impl Default for NodeSelection {
+    /// Nothing selected.
+    fn default() -> Self {
+        Self::Nodes(Vec::new())
+    }
+}
+
 /// A labeled typed socket. Its index in the node's list is its identity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeSocket {

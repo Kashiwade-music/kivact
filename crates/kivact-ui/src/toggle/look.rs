@@ -151,6 +151,8 @@ pub enum CheckControl {
     Radio {
         /// Whether this option is chosen.
         selected: bool,
+        /// Whether the option shows a description under its label.
+        described: bool,
     },
 }
 
@@ -170,7 +172,16 @@ impl PartialEq for CheckControl {
                     ..
                 },
             ) => a == b && drag_a == drag_b,
-            (Self::Radio { selected: a }, Self::Radio { selected: b }) => a == b,
+            (
+                Self::Radio {
+                    selected: a,
+                    described: more_a,
+                },
+                Self::Radio {
+                    selected: b,
+                    described: more_b,
+                },
+            ) => a == b && more_a == more_b,
             _ => false,
         }
     }
@@ -187,12 +198,20 @@ pub struct CheckableState {
     pub input: PartState,
     /// Which control this is, with its checked state.
     pub control: CheckControl,
-    /// The size the caller chose with `.size(..)` (default `Medium`).
+    /// The size the caller chose with `.size(..)` (by default the size
+    /// of the group around it).
     pub size: ControlSize,
     /// Whether the caller marked the value invalid: `.invalid(..)` on the
     /// check box or switch, or on the radio group around a radio item
     /// (a `field` with an error sets it too).
     pub invalid: bool,
+    /// Whether the control draws its own label beside the indicator: not with
+    /// `.hide_label(true)`, nor where another node labels it (in a `field`).
+    pub shows_label: bool,
+    /// Whether a card around the control shows its focus
+    /// (`FieldVariant::Card`, `RadioGroupVariant::Card`), so that the
+    /// indicator does not show it again.
+    pub framed: bool,
 }
 
 impl CheckableState {
@@ -202,7 +221,7 @@ impl CheckableState {
         match self.control {
             CheckControl::CheckBox(checked) => checked,
             CheckControl::Switch { on, .. } => CheckedState::from_bool(on),
-            CheckControl::Radio { selected } => CheckedState::from_bool(selected),
+            CheckControl::Radio { selected, .. } => CheckedState::from_bool(selected),
         }
     }
 

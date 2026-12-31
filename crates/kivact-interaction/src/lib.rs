@@ -40,6 +40,7 @@
 mod announcer;
 mod axis;
 mod calendar;
+mod chat_thread;
 mod collection;
 mod combobox;
 mod delayed;
@@ -92,6 +93,7 @@ pub use calendar::{
     CalendarDayState, CalendarGridApi, CalendarOptions, CalendarSelection, CalendarSpan,
     DaySelection, use_calendar_grid,
 };
+pub use chat_thread::{ChatThreadApi, use_chat_thread};
 pub use combobox::{ComboboxApi, ComboboxOptions, KnownOptions, known_options, use_combobox};
 pub use delayed::{DelayedApi, DelayedPhase, Delays, use_delayed};
 pub use dialog::{DialogApi, DialogMode, DismissOn, use_dialog};
@@ -115,23 +117,28 @@ pub use menu::{
     MenuOrigin, MenuRow, PressOver, SubmenuTiming, use_menu,
 };
 pub use menubar::{MenubarApi, use_menubar};
-pub use palette::{Command, CommandGroup, CommandPaletteApi, filter_commands, use_command_palette};
+pub use palette::{
+    Command, CommandGroup, CommandListApi, CommandPaletteApi, filter_commands, use_command_list,
+    use_command_palette,
+};
 pub use policy::grid::GridMove;
 pub use policy::scalar::{ScalarRange, ScalarRangeError, ScalarStep};
 pub use policy::scalar_mapping::ScalarMapping;
 pub use popup::{PopupApi, PopupState, use_popup};
-pub use range_scalar::{RangeScalarApi, RangeThumb, use_range_scalar};
+pub use range_scalar::{RangeScalarApi, use_range_scalar};
 pub use reorder::Reorder;
 pub use reorder_drag::{ReorderDragApi, ReorderPlace, use_reorder_drag};
 pub use scalar::{
-    RelativeDrag, RelativeDragApi, ScalarApi, ScalarState, TouchSliderGesture, use_scalar,
+    Overshoot, RelativeDrag, RelativeDragApi, ScalarApi, ScalarState, TouchSliderGesture,
+    use_scalar,
 };
 pub use select::{SelectApi, use_select};
 pub use sheet_tap::{SheetTapApi, use_sheet_tap};
 pub use space_pan::{SpacePanApi, use_space_pan};
-pub use splitter::{SplitterApi, SplitterState, use_splitter};
+pub use splitter::{SplitterApi, SplitterSide, SplitterState, use_splitter};
 pub use swipe_dismiss::{
-    SwipeDismissApi, SwipeDismissPolicy, SwipeInputs, SwipePhase, use_swipe_dismiss,
+    SwipeDismissApi, SwipeDismissPolicy, SwipeInputs, SwipePhase, use_swipe_between,
+    use_swipe_dismiss,
 };
 pub use switch_drag::{Lift, SwitchDragApi, SwitchTrack, ThumbDrag, TrackInput, use_switch_drag};
 pub use table::{
@@ -194,4 +201,6 @@ mod hover_card;
 pub use hover_card::{HoverCardApi, HoverCardOpenedBy, HoverCardState, use_hover_card};
 mod navigation_menu;
 mod surface;
-pub use navigation_menu::{NavOpen, NavigationMenuApi, NavigationPanelApi, use_navigation_menu};
+pub use navigation_menu::{
+    NavEntry, NavOpen, NavigationMenuApi, NavigationPanelApi, use_navigation_menu,
+};

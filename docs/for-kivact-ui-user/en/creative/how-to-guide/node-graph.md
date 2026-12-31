@@ -137,7 +137,7 @@ Run it and drag a node. Drag from an output socket (right edge) to a compatible 
 | Draws nodes, sockets, links and the in-progress link | Store nodes and links, give each node a unique `id` |
 | Highlights targets with `can_connect` and reports `Connect` only if it returns `true` | Check the rules *again* in `apply`; `Connect` reaches you without duplicate or input-replacement handling |
 | Reports `Move`, `Connect`, `Disconnect`, `Delete`, `ToggleMute` and `Control` requests | Apply, constrain or ignore each one |
-| Keeps selection (`NodeState::selection`, `NodeState::link`) and pan/zoom (`NodeState::transform`) in signals it creates | Pass your own signals instead, to read or persist them |
+| Keeps selection (`NodeState::selection`) and pan/zoom (`NodeState::transform`) in signals it creates | Pass your own signals instead, to read or persist them |
 
 A few details that matter in practice:
 
@@ -173,7 +173,7 @@ For a node that is only labeled text, `NodeData::parameters(["ViewLayer"])` list
 
 ## Keep the view state
 
-`NodeState` is a `Copy` struct of three signals: `selection` (node ids), `link` (the selected link) and `transform` (a `ZoomPan` with the pan offset and scale). To restore the view when a document opens, create your own signals and build the struct with them:
+`NodeState` is a `Copy` struct of two signals: `selection` (a `NodeSelection`: the ids of the selected `Nodes`, or one selected `Link`) and `transform` (a `ZoomPan` with the pan offset and scale). To restore the view when a document opens, create your own signals and build the struct with them:
 
 ```rust,no_run
 use kivact::interaction::ZoomPan;
@@ -181,7 +181,7 @@ use kivact::prelude::*;
 use kivact_ui_creative as ui;
 
 let transform = signal(ZoomPan::default());
-let selection = signal(Vec::<u64>::new());
+let selection = signal(ui::NodeSelection::Nodes(vec![1, 2]));
 let state = ui::NodeState {
     transform,
     selection,

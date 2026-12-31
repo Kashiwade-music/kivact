@@ -271,8 +271,10 @@ impl NodeLayoutColumns {
         let overlay = taffy_id(slot);
         let floor = tree
             .overlay_width_anchor(slot)
-            .and_then(|anchor| self.computed_layout(tree, anchor))
-            .map_or(0.0, |layout| layout.size.width);
+            .and_then(|(anchor, extra)| Some((self.computed_layout(tree, anchor)?, extra)))
+            .map_or(0.0, |(layout, extra)| {
+                layout.size.width + crate::placement::finite(extra)
+            });
         let index = usize::from(overlay);
         let Some(fit) = tree.overlay_fit(slot) else {
             let values = &mut self.values;

@@ -1,22 +1,23 @@
-//! Role: Lyra recipes of the radio, slider, splitter, toggle, progress and disclosure.
+//! Role: Lyra recipes of the radio, slider and toggle.
 //!
-//! The looks of radio-group.tsx, slider.tsx, resizable.tsx's handle and grip,
-//! toggle.tsx, progress.tsx and accordion.tsx. The button, check and field
-//! recipes are in the `recipes_controls_*` modules, installed from here.
+//! The looks of radio-group.tsx, slider.tsx and toggle.tsx. The button, check
+//! and field recipes are in the `recipes_controls_*` modules, installed from
+//! here.
 
 use crate::color::{
-    BORDER, FOREGROUND, MUTED, MUTED_FOREGROUND, PRIMARY, PRIMARY_FOREGROUND, RING, SWITCH_THUMB,
+    DESTRUCTIVE, FOREGROUND, MUTED, MUTED_FOREGROUND, PRIMARY, PRIMARY_FOREGROUND, RING,
+    SLIDER_THUMB,
 };
-use crate::recipe_parts::{field_fill, toggle_style, wide_focus_ring, with_focus};
-use crate::variants::{DisclosureVariant, ToggleVariant};
+use crate::recipe_parts::{
+    ChoiceCard, ToggleLook, choice_card, disabled, invalid_edge, mark_box, toggle_style,
+    wide_focus_ring, with_invalid,
+};
+use crate::variants::ToggleVariant;
 use kivact::geometry::Rect;
-use kivact::style::{
-    Align, Cursor, FlexDirection, Justify, Position, Style, TextDecorationLine, Theme, pct, style,
-};
-use kivact::ui::ProgressVariant;
+use kivact::style::{Align, FlexDirection, Justify, Position, Style, Theme, ThemeMode, pct, style};
+use kivact::ui::RadioGroupVariant;
 use kivact::ui::theme::{
-    AxisState, CheckableState, DisclosureRecipeState, DisclosureTheme, Look, ProgressState,
-    ProgressTheme, RadioGroupTheme, SliderTheme, SplitTheme, SplitterTheme, ToggleButtonState,
+    AxisState, CheckControl, CheckableState, Look, RadioGroupTheme, SliderTheme, ToggleButtonState,
     ToggleButtonTheme,
 };
 use kivact::view::Orientation;
@@ -36,17 +37,52 @@ fn radio_list(_: &Theme, orientation: &Look<Orientation>, _base: Style) -> Style
     }
 }
 
-/// A row of the indicator and the label (`text-xs/snug`); the indicator
-/// shows the focus, so the row draws no ring of its own.
-fn radio_item(_: &Theme, _: &Look<CheckableState>, _base: Style) -> Style {
-    style()
+/// A row of the indicator and the label (`text-xs/snug`), centered on a label
+/// alone; the indicator shows the focus, so the row draws no ring of its own.
+fn radio_item(t: &Theme, s: &Look<CheckableState>, _base: Style) -> Style {
+    let row = style()
         .flex_direction(FlexDirection::Row)
-        .align_items(Align::Start)
+        .align_items(if is_described(s) {
+            Align::Start
+        } else {
+            Align::Center
+        })
         .gap(8.0)
         .font_size(12.0)
-        .line_height(1.375)
-        .color(FOREGROUND)
-        .focus_visible(style().outline_none())
+        // `FieldTitle` in a card is `leading-relaxed`.
+        .line_height(
+            if s.variant::<RadioGroupVariant>() == Some(RadioGroupVariant::Card) {
+                1.625
+            } else {
+                1.375
+            },
+        )
+        .color(if s.invalid { DESTRUCTIVE } else { FOREGROUND })
+        .disabled(disabled(t));
+    if s.variant::<RadioGroupVariant>() == Some(RadioGroupVariant::Card) {
+        choice_card(
+            t,
+            row,
+            ChoiceCard {
+                selected: s.is_checked(),
+                disabled: s.input.is_disabled(),
+                focus_visible: s.input.is_focus_visible(),
+            },
+        )
+    } else {
+        row.focus_visible(style().outline_none())
+    }
+}
+
+/// Whether a radio option has a description under its label.
+fn is_described(s: &CheckableState) -> bool {
+    matches!(
+        s.control,
+        CheckControl::Radio {
+            described: true,
+            ..
+        }
+    )
 }
 
 /// `size-4 rounded-full border border-input dark:bg-input/30`, filled with
@@ -56,46 +92,39 @@ fn radio_item(_: &Theme, _: &Look<CheckableState>, _base: Style) -> Style {
 /// The ring is the item's focus: it is drawn on the indicator, a part
 /// inside the focused item, so the recipe reads the item's state.
 fn radio_indicator(t: &Theme, s: &Look<CheckableState>, _base: Style) -> Style {
-    let dark = t.mode() == kivact::style::ThemeMode::Dark;
+    let dark = t.mode() == ThemeMode::Dark;
     let checked = s.is_checked();
-    let base = style()
+    let base = mark_box(dark, checked, true)
         .position(Position::Relative)
-        .size(16.0, 16.0)
-        .flex_shrink(0.0)
-        .border_radius(8.0)
+        // `mt-px` beside a label with a description.
+        .margin_top(if is_described(s) { 1.0 } else { 0.0 })
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
         .justify_content(Justify::Center)
-        .border(
-            1.0,
-            if checked {
-                PRIMARY
-            } else {
-                crate::color::INPUT
-            },
-        )
-        .color(PRIMARY_FOREGROUND)
-        .background(if checked { PRIMARY } else { field_fill(dark) });
-    if s.input.is_focus_visible() {
+        .color(PRIMARY_FOREGROUND);
+    if s.invalid {
+        let (border, ring) = invalid_edge(dark);
+        base.border_color(if checked { PRIMARY } else { border })
+            .outline(3.0, ring)
+    } else if s.input.is_focus_visible() && !s.framed {
         base.merge(&wide_focus_ring())
     } else {
         base
     }
 }
 
-/// `text-xs/relaxed text-muted-foreground` under the label.
+/// `text-xs leading-normal text-muted-foreground` under the label.
 fn radio_description(_: &Theme, _: &Look<CheckableState>, _base: Style) -> Style {
     style()
         .margin_top(2.0)
-        .line_height(1.625)
+        .line_height(1.5)
         .color(MUTED_FOREGROUND)
 }
 
-/// The thumb (`size-3`), the track's bar (`h-1`) and the slider's box
-/// across the track.
+/// The thumb (`size-3`) and the bar (`h-1`), which is the slider's box: the
+/// thumb is taller and stands out of it.
 const THUMB: f64 = 12.0;
 const BAR: f64 = 4.0;
-const ACROSS: f64 = 16.0;
 
 /// The bar of a track or range along its axis, centered across it.
 fn bar_rect(vertical: bool, width: f64, height: f64) -> Rect {
@@ -106,22 +135,20 @@ fn bar_rect(vertical: bool, width: f64, height: f64) -> Rect {
     }
 }
 
-/// `w-full` (vertical: `h-full min-h-40`), 16 px across, with the 4 px
-/// `bg-muted` bar in its middle; the whole slider is at half opacity
-/// while disabled.
+/// `w-full h-1 bg-muted` (vertical: `h-full min-h-40 w-1`); the whole slider
+/// is at half opacity while disabled. In a row it shrinks beside a label.
 fn slider_track(_: &Theme, s: &Look<AxisState>, _base: Style) -> Style {
-    let vertical = s.orientation == Orientation::Vertical;
     let base = style()
-        .flex_shrink(0.0)
         .border_radius(0.0)
-        .disabled(style().opacity(0.5))
-        .paint(move |d, size| {
-            d.fill_rect(bar_rect(vertical, size.width, size.height), MUTED);
-        });
-    if vertical {
-        base.width(ACROSS).height(pct(100.0)).min_height(160.0)
+        .background(MUTED)
+        .disabled(style().opacity(0.5));
+    if s.orientation == Orientation::Vertical {
+        base.width(BAR)
+            .flex_shrink(0.0)
+            .height(pct(100.0))
+            .min_height(160.0)
     } else {
-        base.width(pct(100.0)).height(ACROSS)
+        base.width(pct(100.0)).min_width(0.0).height(BAR)
     }
 }
 
@@ -129,7 +156,7 @@ fn slider_track(_: &Theme, s: &Look<AxisState>, _base: Style) -> Style {
 fn slider_range(_: &Theme, s: &Look<AxisState>, _base: Style) -> Style {
     let vertical = s.orientation == Orientation::Vertical;
     style().paint(move |d, size| {
-        // The range spans the track across its axis; its bar is the track's.
+        // The range is as tall as the thumb, which stands out of the track.
         d.fill_rect(bar_rect(vertical, size.width, size.height), PRIMARY);
     })
 }
@@ -144,204 +171,28 @@ fn slider_thumb(_: &Theme, _: &Look<AxisState>, _base: Style) -> Style {
         .height(THUMB)
         .border_radius(0.0)
         .border(1.0, RING)
-        .background(SWITCH_THUMB)
+        .background(SLIDER_THUMB)
         .hover(halo.clone())
         .active(halo.clone())
         .focus_visible(halo)
         .disabled(style().opacity(1.0))
 }
 
-/// A 1 px `bg-border` line in a 5 px hit area, in `--ring` while the focus
-/// is visible.
-///
-/// The line is local paint, which a state style cannot carry, so the
-/// recipe reads the handle's focus.
-fn splitter_handle(_: &Theme, s: &Look<AxisState>, _base: Style) -> Style {
-    /// The footprint of a handle in the flow (its 1 px line) and the hit
-    /// area around it (the handle's `after:` strip).
-    const LINE: f64 = 1.0;
-    const HIT: f64 = 5.0;
-    // Panes in a row are split by a vertical line.
-    let stacked = s.orientation == Orientation::Vertical;
-    let line = if s.input.is_focus_visible() {
-        RING
-    } else {
-        BORDER
-    };
-    let base = style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Center)
-        .justify_content(Justify::Center)
-        .flex_shrink(0.0)
-        .position(Position::Relative)
-        .z_index(10)
-        .focus_visible(style().outline_none())
-        .paint(move |d, size| {
-            let rect = if stacked {
-                Rect::new(0.0, (size.height - LINE) / 2.0, size.width, LINE)
-            } else {
-                Rect::new((size.width - LINE) / 2.0, 0.0, LINE, size.height)
-            };
-            d.fill_rect(rect, line);
-        });
-    if stacked {
-        base.width(pct(100.0))
-            .height(HIT)
-            .margin_y(-(HIT - LINE) / 2.0)
-            .cursor(Cursor::NsResize)
-    } else {
-        base.height(pct(100.0))
-            .width(HIT)
-            .margin_x(-(HIT - LINE) / 2.0)
-            .cursor(Cursor::EwResize)
-    }
-}
-
-/// A grip on a split handle (`withHandle`): a 4 x 24 bar across the line.
-fn split_grip(_: &Theme, s: &Look<AxisState>, _base: Style) -> Style {
-    let base = style()
-        .flex_shrink(0.0)
-        .border_radius(0.0)
-        .background(BORDER);
-    if s.orientation == Orientation::Vertical {
-        base.width(24.0).height(4.0)
-    } else {
-        base.width(4.0).height(24.0)
-    }
-}
-
 /// toggle.tsx: the toggle button of its variant, muted while pressed.
-fn toggle(_: &Theme, look: &Look<ToggleButtonState>, _base: Style) -> Style {
+fn toggle(t: &Theme, look: &Look<ToggleButtonState>, _base: Style) -> Style {
     let variant = look.variant::<ToggleVariant>().unwrap_or_default();
-    toggle_style(
-        variant == ToggleVariant::Outline,
-        look.size,
-        look.pressed,
-        look.leading_icon,
-        false,
-    )
-}
-
-/// progress.tsx: a 4 px `bg-muted` track that clips its `bg-primary` fill.
-/// A ring or another non-bar variant draws its own track.
-fn progress_track(t: &Theme, state: &Look<ProgressState>, base: Style) -> Style {
-    if state
-        .variant::<ProgressVariant>()
-        .is_some_and(|v| v != ProgressVariant::Bar)
-    {
-        return crate::recipes_metrics::track(t, state, base);
-    }
-    style()
-        .width(pct(100.0))
-        .height(4.0)
-        .min_width(0.0)
-        .background(MUTED)
-        .clip(true)
-}
-
-/// The fill is as wide as the value; an indeterminate bar's segment moves.
-/// A ring or another non-bar variant draws its own fill.
-fn progress_fill(t: &Theme, look: &Look<ProgressState>, base: Style) -> Style {
-    if look
-        .variant::<ProgressVariant>()
-        .is_some_and(|v| v != ProgressVariant::Bar)
-    {
-        return crate::recipes_metrics::fill(t, look, base);
-    }
-    let state = **look;
-    match state.value {
-        Some(value) => style()
-            .height(pct(100.0))
-            .width(pct(value * 100.0))
-            .background(PRIMARY),
-        None => style()
-            .width(pct(100.0))
-            .height(pct(100.0))
-            .paint(move |d, size| {
-                let (start, length) = state.sweep();
-                d.fill_rect(
-                    Rect::new(size.width * start, 0.0, size.width * length, size.height),
-                    PRIMARY,
-                );
-            }),
-    }
-}
-
-fn progress_label(_: &Theme, _: &Look<ProgressState>, _base: Style) -> Style {
-    style().font_size(12.0).font_weight(500).color(FOREGROUND)
-}
-
-/// accordion.tsx: each section ends in a rule, its trigger is
-/// `flex items-start justify-between py-2.5 text-xs font-medium hover:underline`
-/// and its content `text-xs` with a `pb-2.5` inset.
-fn disclosure_root(_: &Theme, _: &Look<DisclosureRecipeState>, _base: Style) -> Style {
-    style()
-        .flex_direction(FlexDirection::Column)
-        .width(pct(100.0))
-        .border_bottom(1.0, BORDER)
-}
-
-fn disclosure_trigger(t: &Theme, state: &Look<DisclosureRecipeState>, _base: Style) -> Style {
-    let s = style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Start)
-        .justify_content(Justify::SpaceBetween)
-        .gap(8.0)
-        .padding_y(10.0)
-        .border(1.0, kivact::style::Color::TRANSPARENT)
-        .border_radius(0.0)
-        .font_size(12.0)
-        .font_weight(500)
-        .color(FOREGROUND);
-    // `hover:underline`: a text decoration, which a state style cannot
-    // change, so it follows the trigger's state.
-    let s = if state.input.is_hovered() && !state.input.is_disabled() {
-        s.text_decoration(TextDecorationLine::UNDERLINE)
+    let s = toggle_style(ToggleLook {
+        outline: variant == ToggleVariant::Outline,
+        size: look.size,
+        pressed: look.pressed,
+        joined: false,
+    });
+    if look.invalid {
+        // `aria-invalid:border-destructive`; toggle.tsx gives the ring no width.
+        with_invalid(s, t.mode() == ThemeMode::Dark, 0.0)
     } else {
         s
-    };
-    with_focus(s, t)
-}
-
-/// The chevron: `chevron-down`, turned up while the section is open.
-fn disclosure_indicator(_: &Theme, state: &Look<DisclosureRecipeState>, _base: Style) -> Style {
-    style()
-        .size(16.0, 16.0)
-        .flex_shrink(0.0)
-        .color(MUTED_FOREGROUND)
-        .rotate(if state.open { 180.0 } else { 0.0 })
-}
-
-/// The detail of a trace: a muted column with a rule at its left edge, under
-/// the compact trigger of a [`DisclosureVariant::Trace`] disclosure.
-fn disclosure_trace(_: &Theme) -> Style {
-    style()
-        .flex_direction(FlexDirection::Column)
-        .min_width(0.0)
-        .margin_top(8.0)
-        .margin_bottom(4.0)
-        .margin_left(6.0)
-        .padding_left(15.0)
-        .padding_right(4.0)
-        .border_left(1.0, BORDER)
-        .line_height(1.625)
-        .color(MUTED_FOREGROUND)
-        .font_size(12.0)
-}
-
-fn disclosure_content(t: &Theme, state: &Look<DisclosureRecipeState>, _base: Style) -> Style {
-    match state.variant::<DisclosureVariant>() {
-        Some(DisclosureVariant::Plain) => return style(),
-        Some(DisclosureVariant::Trace) => return disclosure_trace(t),
-        None => (),
     }
-    style()
-        .enter_size(Orientation::Vertical)
-        .exit_size(Orientation::Vertical)
-        .flex_direction(FlexDirection::Column)
-        .font_size(12.0)
-        .color(FOREGROUND)
-        .padding_bottom(10.0)
 }
 
 /// Installs the controls: the button, the checkbox, the switch, the text
@@ -364,20 +215,5 @@ pub(crate) fn install(theme: Theme) -> Theme {
                 .range(slider_range)
                 .thumb(slider_thumb),
         )
-        .with(SplitterTheme::default().handle(splitter_handle))
-        .with(SplitTheme::default().grip(split_grip))
         .with(ToggleButtonTheme::default().root(toggle))
-        .with(
-            ProgressTheme::default()
-                .track(progress_track)
-                .fill(progress_fill)
-                .label(progress_label),
-        )
-        .with(
-            DisclosureTheme::default()
-                .root(disclosure_root)
-                .trigger(disclosure_trigger)
-                .indicator(disclosure_indicator)
-                .content(disclosure_content),
-        )
 }

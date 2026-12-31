@@ -1,383 +1,470 @@
-//! Role: Build the code block, its header, gutter, footer and copy behavior.
+//! Role: The code block component: its header, viewport, collapse and footer.
 
-use crate::code_block::look::CodeBlockState;
-use crate::code_block::look::CodeBlockTheme;
-use crate::code_block::look::CodeCollapse;
+use crate::code_block::highlighter::Highlighter;
+use crate::code_block::lines::{LineParts, Marks, line_parts};
+use crate::code_block::look::{CodeBlockState, CodeBlockTheme, CodeCollapse, CodeViewportState};
+use crate::disclosure::motion::content_motion;
 use crate::layer::{with_base_recipe_style, with_recipe_style};
-use kivact_core::custom::{Caller, Part, TextEditing, part};
-use kivact_core::state::IntoValue;
-use kivact_core::state::{Callback, Signal, Value, memo, signal};
-use kivact_core::style::{Length, StyledRange, style};
-use kivact_core::view::Variants;
+use crate::{ButtonVariant, ControlSize, provide_control_size};
+use kivact_core::custom::{Caller, EditLineLayout, Part, TextEditing, part};
+use kivact_core::geometry::{Edges, Size};
+use kivact_core::i18n::message;
+use kivact_core::motion::{Easing, Transition};
+use kivact_core::state::{Callback, IntoValue, Signal, Value, binding, memo, signal};
+use kivact_core::style::{Length, TransitionProp, style};
 use kivact_core::view::{
-    Element, IntoView, Node, Orientation, Role, ScrollAxes, View, node, node_ref, scroll, show,
-    text,
+    Children, Element, IntoView, Node, NodeRef, Role, ScrollAxes, Variants, View, icon, node,
+    node_ref, scroll, scroll_overflow, show, text, use_direction,
 };
-use kivact_interaction::{CopyFeedbackApi, DisclosureApi, use_copy_feedback, use_disclosure};
+use kivact_interaction::{DisclosureApi, use_disclosure};
 use kivact_macros::component;
-use std::time::Duration;
 
-/// The line-styling function a [`Highlighter`] holds.
-type HighlightRun = std::rc::Rc<dyn Fn(TextEditing, Value<Vec<u32>>, Value<bool>) -> TextEditing>;
-/// A line highlighter for [`CodeBlock::highlight`], built by [`highlighter`].
-pub struct Highlighter {
-    run: HighlightRun,
-}
-/// Style each line with a content source and cross-line parser state.
-/// The callback is pure and has the `TextEditing::line_styles` contract.
-#[track_caller]
-pub fn highlighter<T, S, F>(content: impl IntoValue<T>, f: F) -> Highlighter
-where
-    T: Clone + PartialEq + 'static,
-    S: PartialEq + Default + 'static,
-    F: Fn(&T, &str, &S) -> (Vec<StyledRange>, S) + 'static,
-{
-    let content = content.into_value();
-    let f = std::rc::Rc::new(f);
-    Highlighter {
-        run: std::rc::Rc::new(
-            move |editor: TextEditing, lines: Value<Vec<u32>>, diff: Value<bool>| {
-                let f = f.clone();
-                editor.line_styles(
-                    move || (content.get(), lines.get(), diff.get()),
-                    move |(content, lines, diff), line, state: &(S, usize)| {
-                        let (mut ranges, next) = f(content, line, &state.0);
-                        crate::code_block::editing::line_background(
-                            &mut ranges,
-                            line,
-                            state.1,
-                            lines,
-                            *diff,
-                        );
-                        (ranges, (next, state.1 + 1))
-                    },
-                )
-            },
-        ),
-    }
-}
-
-/// Display `code` with native selection and a copy button.
+/// Display `code` in a native text box the reader can select and copy from.
 ///
-/// `title` shows in the header and names the editor. `language` is a display-only
-/// label, shown while `language_label` is true; syntax coloring comes from `highlight`,
-/// which takes a [`highlighter`] (content source and cross-line parser state).
-/// `line_numbers` numbers the source lines from one, and `highlight_lines` emphasizes
-/// one-based source lines. `diff` colors added and removed lines. `copy_button` shows
-/// the whole-source copy action; `on_copy` observes copies, and the component always
-/// writes the source to the clipboard. `end_content` fills the trailing header slot and
-/// `footer` the footer. `wrap` soft-wraps at the editor width, and `max_height` scrolls
-/// beyond that height. `collapsible` allows collapsing with the header disclosure once the
-/// source has `collapsible_threshold` lines or more. `expanded` binds the expanded source
-/// to the application and defaults to expanded.
+/// The header shows `title` (which also names the block) with its `icon`, a
+/// `language` label and the `actions`: extra small ghost buttons by default,
+/// followed by a [`copy_button`](crate::copy_button()) for the whole code while
+/// `copy_button` is true. Without a title, an icon or a language there is no
+/// header, and the actions appear over the code while the pointer or the focus
+/// is inside the block. `on_copy` observes that button. `footer` goes below the
+/// code.
+///
+/// `highlight` colors the code, with `syntax_highlighter(rust_tokens)` or a
+/// [`highlighter`](crate::highlighter()) of your own.
+/// `line_numbers` numbers the lines from `start_line`. `highlight_lines`,
+/// `added_lines` and `removed_lines` mark lines, always counted from one;
+/// [`diff_lines`](crate::diff_lines) reads them from a diff.
+///
+/// `wrap` wraps long lines, and `max_height` scrolls the code beyond a height.
+/// `collapsible` lets the reader collapse code of `collapsible_threshold` lines
+/// or more: to the header, or with `collapsed_height` to that many px with a
+/// "Show more" button below. `open` is the state, true by default.
+///
+/// ```no_run
+/// use kivact::prelude::*;
+/// use kivact::ui::code_block;
+///
+/// fn install() -> impl IntoView {
+///     code_block("cargo add kivact").title("Terminal").icon(icon("terminal"))
+/// }
+/// ```
 #[component]
 pub fn code_block(
     code: Value<String>,
     title: Option<Value<String>>,
+    icon: Option<View>,
     language: Option<Value<String>>,
-    #[prop(default = true)] language_label: Value<bool>,
-    #[prop(default = false)] line_numbers: Value<bool>,
-    #[prop(default = Vec::<u32>::new())] highlight_lines: Value<Vec<u32>>,
-    #[prop(default = false)] diff: Value<bool>,
-    #[prop(default = true)] copy_button: Value<bool>,
+    actions: Option<Children>,
+    #[prop(default = true)] copy_button: bool,
     on_copy: Option<Callback<()>>,
-    end_content: Option<View>,
     footer: Option<View>,
+    highlight: Option<Highlighter>,
+    #[prop(default = false)] line_numbers: Value<bool>,
+    #[prop(default = 1u32)] start_line: Value<u32>,
+    #[prop(default = Vec::<u32>::new())] highlight_lines: Value<Vec<u32>>,
+    #[prop(default = Vec::<u32>::new())] added_lines: Value<Vec<u32>>,
+    #[prop(default = Vec::<u32>::new())] removed_lines: Value<Vec<u32>>,
     #[prop(default = false)] wrap: Value<bool>,
     max_height: Option<Value<Length>>,
-    #[prop(default = false)] collapsible: Value<bool>,
+    #[prop(default = false)] collapsible: bool,
     #[prop(default = 10usize)] collapsible_threshold: Value<usize>,
-    expanded: Option<Signal<bool>>,
-    highlight: Option<Highlighter>,
+    collapsed_height: Option<f64>,
+    open: Option<Signal<bool>>,
     #[caller] caller: Caller,
 ) -> impl Element {
-    let variants = caller.variants();
-    let expanded = expanded.unwrap_or_else(|| signal(true));
-    let can_collapse = memo(move || {
-        collapsible.get() && code.with(|s| s.split('\n').count() >= collapsible_threshold.get())
-    });
-    let disclosure = use_disclosure(kivact_core::state::binding(
-        move || !can_collapse.get() || expanded.get(),
-        move |on| expanded.set(on),
-    ));
-    let open = disclosure.is_open();
-    let duration = kivact_core::style::use_theme()
-        .with(|t| t.get(&crate::code_block::look::COPY_FEEDBACK_MS_VAR) as u64);
-    let feedback = use_copy_feedback(Duration::from_millis(duration));
-    let copied = feedback.is_copied();
-    let has_title = title.is_some();
-    let has_language = language.is_some();
-    let has_end = end_content.is_some();
+    let (root, editor, viewport, lines) = (node_ref(), node_ref(), node_ref(), node_ref());
+    let collapse = Collapse::new(
+        collapsible,
+        collapsed_height,
+        code,
+        collapsible_threshold,
+        open,
+    );
+    let has_header =
+        title.is_some() || icon.is_some() || language.is_some() || collapse.is_in_header();
+    let has_actions = copy_button || actions.is_some();
     let has_footer = footer.is_some();
+    let (hovered, focused) = (root.hovered(), root.focus_within());
+    let focus_visible = editor.focus_visible();
+    let (scrolled, rect, content) = (scroll_overflow(viewport), viewport.rect(), editor.rect());
+    let hidden = memo(move || {
+        let mut hidden = scrolled.get();
+        // Code cut at the collapsed height does not scroll down, so the scroller
+        // does not report it.
+        if let (CodeCollapse::Collapsed, Some(view), Some(code)) =
+            (collapse.state(), rect.get(), content.get())
+        {
+            hidden.bottom = (code.bottom() - view.bottom()).max(0.0);
+        }
+        hidden
+    });
+    let direction = use_direction();
     let state = memo(move || CodeBlockState {
+        direction,
         numbered: line_numbers.get(),
         wrapped: wrap.get(),
-        collapse: match (can_collapse.get(), open.get()) {
+        collapse: collapse.state(),
+        has_header,
+        has_footer: has_footer || collapse.is_in_footer(),
+        floating_actions: has_actions && !has_header,
+        engaged: hovered.get() || focused.get(),
+        focus_visible: focus_visible.get(),
+    });
+    let overflow = memo(move || Overflow {
+        hidden: hidden.get(),
+        size: rect.get().map_or(Size::default(), |rect| Size {
+            width: rect.width,
+            height: rect.height,
+        }),
+    });
+    let frame = Frame {
+        name: title.unwrap_or_else(|| message("code_block.label", "Code")),
+        state,
+        variants: caller.variants(),
+        collapse,
+        disclosure: use_disclosure(collapse.open),
+    };
+    let actions = has_actions.then(|| {
+        let copy = copy_button.then(|| {
+            let copy = crate::copy_button(code);
+            match on_copy {
+                Some(on_copy) => copy.on_copy(on_copy),
+                None => copy,
+            }
+        });
+        frame.actions(actions, copy.into_view())
+    });
+    let (header, floating) = if has_header {
+        (Some(frame.header(icon, language, actions)), None)
+    } else {
+        (None, actions)
+    };
+    let source = Source {
+        code,
+        highlight,
+        start_line,
+        marks: Marks {
+            highlighted: highlight_lines,
+            added: added_lines,
+            removed: removed_lines,
+        },
+        max_height,
+        editor,
+        lines,
+        viewport,
+        overflow,
+    };
+    let footer = (has_footer || collapse.is_toggle_below()).then(|| frame.footer(footer, viewport));
+    with_base_recipe_style(
+        node().node_ref(root),
+        |r: &CodeBlockTheme| r.root_recipe(),
+        &frame.variants,
+        move || state.get(),
+    )
+    .child((header, frame.body(source), footer, floating))
+}
+
+/// How a block collapses: whether it can, to what, and whether it is.
+#[derive(Clone, Copy)]
+struct Collapse {
+    /// The caller made the block collapsible.
+    enabled: bool,
+    /// The height a collapsed block keeps, or none to keep only the header.
+    height: Option<f64>,
+    /// The code is long enough to collapse.
+    can: Value<bool>,
+    /// Whether all the code shows: always while the block cannot collapse.
+    open: Signal<bool>,
+}
+
+impl Collapse {
+    #[track_caller]
+    fn new(
+        enabled: bool,
+        height: Option<f64>,
+        code: Value<String>,
+        threshold: Value<usize>,
+        open: Option<Signal<bool>>,
+    ) -> Self {
+        let opened = open.unwrap_or_else(|| signal(true));
+        let can =
+            memo(move || enabled && code.with(|code| code.split('\n').count()) >= threshold.get());
+        let open = binding(
+            move || !can.get() || opened.get(),
+            move |open| opened.set(open),
+        );
+        Self {
+            enabled,
+            height,
+            can,
+            open,
+        }
+    }
+
+    fn state(self) -> CodeCollapse {
+        match (self.can.get(), self.open.get()) {
             (false, _) => CodeCollapse::Fixed,
             (true, true) => CodeCollapse::Expanded,
             (true, false) => CodeCollapse::Collapsed,
-        },
-        copied: copied.get(),
-        has_header_content: has_title
-            || (has_language && language_label.get())
-            || copy_button.get()
-            || has_end,
-        has_footer,
-    });
-    let name = title.unwrap_or_else(|| kivact_core::i18n::message("code_block.label", "Code"));
-    let presentation = CodePresentation {
-        name,
-        state,
-        disclosure,
-        can_collapse,
-        feedback,
-    };
-    let copy = copy_control(&presentation, &variants, code, on_copy, copy_button);
-    let header_node = header(
-        &presentation,
-        &variants,
-        language,
-        language_label,
-        copy,
-        end_content,
-    );
-    let footer = footer.map(|v| {
-        with_recipe_style(
-            node().child(v),
-            |r: &CodeBlockTheme| r.footer_recipe(),
-            &variants,
-            move || state.get(),
-        )
-    });
-    let source = CodeSource {
-        code,
-        highlight,
-        highlight_lines,
-        diff,
-        max_height,
-    };
-    let viewport = source.render(&presentation, &variants);
-    with_base_recipe_style(
-        node(),
-        |r: &CodeBlockTheme| r.root_recipe(),
-        &variants,
-        move || state.get(),
-    )
-    .child((header_node, viewport, footer))
+        }
+    }
+
+    /// The title is the toggle.
+    fn is_in_header(self) -> bool {
+        self.enabled && self.height.is_none()
+    }
+
+    /// A "Show more" button below the code is the toggle.
+    fn is_toggle_below(self) -> bool {
+        self.enabled && self.height.is_some()
+    }
+
+    /// That button shows.
+    fn is_in_footer(self) -> bool {
+        self.is_toggle_below() && self.can.get()
+    }
 }
 
-/// Setup handles and read-only recipe projections, without another interaction owner.
-struct CodePresentation {
+/// What every part of the block needs: its name, facts and variants.
+struct Frame {
     name: Value<String>,
     state: Value<CodeBlockState>,
+    variants: Variants,
+    collapse: Collapse,
+    /// The behavior of a title that collapses the block.
     disclosure: DisclosureApi,
-    can_collapse: Value<bool>,
-    feedback: CopyFeedbackApi,
 }
-/// Inputs consumed together when constructing the one native source editor.
-struct CodeSource {
-    code: Value<String>,
-    highlight: Option<Highlighter>,
-    highlight_lines: Value<Vec<u32>>,
-    diff: Value<bool>,
-    max_height: Option<Value<Length>>,
-}
-fn copy_control(
-    presentation: &CodePresentation,
-    variants: &Variants,
-    code: Value<String>,
-    on_copy: Option<Callback<()>>,
-    shown: Value<bool>,
-) -> crate::Button {
-    let copied = presentation.feedback.is_copied();
-    let feedback = presentation.feedback;
-    let state = presentation.state;
-    let copied_label = kivact_core::i18n::message("code_block.copied", "Copied");
-    let copy_label = kivact_core::i18n::message("code_block.copy", "Copy");
-    let control = crate::button(move || {
-        if copied.get() {
-            copied_label.get()
-        } else {
-            copy_label.get()
-        }
-    })
-    .variant(crate::ButtonVariant::Ghost)
-    .icon(kivact_core::view::icon(move || {
-        kivact_core::style::Icon::named(if copied.get() { "check" } else { "copy" })
-    }))
-    .hide_label(true)
-    .hidden(move || !shown.get())
-    .on_press(move || {
-        feedback.copy(code.get_untracked());
-        if let Some(f) = on_copy {
-            f.call(())
-        }
-    });
-    with_recipe_style(
-        control,
-        |r: &CodeBlockTheme| r.copy_recipe(),
-        variants,
-        move || state.get(),
-    )
-}
-fn header(
-    presentation: &CodePresentation,
-    variants: &Variants,
-    language: Option<Value<String>>,
-    language_label: Value<bool>,
-    copy: crate::Button,
-    end_content: Option<View>,
-) -> Node {
-    let name = presentation.name;
-    let state = presentation.state;
-    let can_collapse = presentation.can_collapse;
-    let label = with_recipe_style(
-        text(name),
-        |r: &CodeBlockTheme| r.title_recipe(),
-        variants,
-        move || state.get(),
-    );
-    let trigger = with_recipe_style(
-        node()
-            .part(presentation.disclosure.trigger())
-            .name(name)
-            .child(text(name))
-            .hidden(move || !can_collapse.get()),
-        |r: &CodeBlockTheme| r.collapse_recipe(),
-        variants,
-        move || state.get(),
-    );
-    let language = language.map(|language| {
-        with_recipe_style(
-            text(language).hidden(move || !language_label.get()),
-            |r: &CodeBlockTheme| r.language_recipe(),
-            variants,
-            move || state.get(),
-        )
-    });
-    let copied = presentation.feedback.is_copied();
-    let copied_label = kivact_core::i18n::message("code_block.copied", "Copied");
-    let status = node()
-        .role(Role::Status)
-        .live_region(kivact_core::view::LiveRegion::Polite)
-        .name(move || {
-            if copied.get() {
-                copied_label.get()
-            } else {
-                String::new()
-            }
-        })
-        .style(style().size(0, 0));
-    let end = end_content.map(|v| {
-        with_recipe_style(
-            node().child(v),
-            |r: &CodeBlockTheme| r.end_content_recipe(),
-            variants,
-            move || state.get(),
-        )
-    });
-    with_recipe_style(
-        node()
-            .child((label, trigger, language, end, copy, status))
-            .hidden(move || !state.get().has_header()),
-        |r: &CodeBlockTheme| r.header_recipe(),
-        variants,
-        move || state.get(),
-    )
-}
-impl CodeSource {
-    fn render(self, presentation: &CodePresentation, variants: &Variants) -> View {
-        let state = presentation.state;
-        let name = presentation.name;
-        let disclosure = presentation.disclosure;
-        let variants = variants.clone();
-        let motion = kivact_core::style::use_theme().with(|t| {
-            t.ext::<crate::disclosure::look::DisclosureTheme>()
-                .motion_value()
-                .clone()
+
+impl Frame {
+    fn header(
+        &self,
+        icon: Option<View>,
+        language: Option<Value<String>>,
+        actions: Option<View>,
+    ) -> View {
+        let (name, state, collapse) = (self.name, self.state, self.collapse);
+        let label = text(name).style(style().single_line().min_width(0));
+        let icon = icon.map(|icon| {
+            with_recipe_style(
+                node().child(icon),
+                |r: &CodeBlockTheme| r.icon_recipe(),
+                &self.variants,
+                move || state.get(),
+            )
         });
+        let title = node().child((icon, label));
+        let title = if collapse.is_in_header() {
+            title
+                .part(self.disclosure.trigger())
+                .name(name)
+                .disabled(move || !collapse.can.get())
+        } else {
+            title
+        };
+        let title = with_recipe_style(
+            title,
+            |r: &CodeBlockTheme| r.title_recipe(),
+            &self.variants,
+            move || state.get(),
+        );
+        let language = language.map(|language| {
+            with_recipe_style(
+                text(language),
+                |r: &CodeBlockTheme| r.language_recipe(),
+                &self.variants,
+                move || state.get(),
+            )
+        });
+        with_recipe_style(
+            node().child((title, language, actions)),
+            |r: &CodeBlockTheme| r.header_recipe(),
+            &self.variants,
+            move || state.get(),
+        )
+        .into_view()
+    }
+
+    fn actions(&self, actions: Option<Children>, copy: View) -> View {
+        let state = self.state;
+        let views = provide_control_size(ControlSize::ExtraSmall, move || {
+            let mut views = actions.map(Children::into_views).unwrap_or_default();
+            views.push(copy);
+            views
+        });
+        with_recipe_style(
+            node().child(views),
+            |r: &CodeBlockTheme| r.actions_recipe(),
+            &self.variants,
+            move || state.get(),
+        )
+        .into_view()
+    }
+
+    /// The caller's footer and the "Show more" button, which controls `viewport`.
+    fn footer(&self, footer: Option<View>, viewport: NodeRef) -> Node {
+        let (state, collapse) = (self.state, self.collapse);
+        let toggle = collapse.is_toggle_below().then(|| {
+            let open = collapse.open;
+            let more = message("code_block.show_more", "Show more");
+            let less = message("code_block.show_less", "Show less");
+            let label = move || if open.get() { less.get() } else { more.get() };
+            let chevron = icon("chevron-down").style(move || {
+                let turned = if open.get() { 180.0 } else { 0.0 };
+                style().rotate(turned).transition(
+                    TransitionProp::Transform,
+                    Transition::tween(150.0, Easing::EaseInOut),
+                )
+            });
+            crate::button(label)
+                .variant(ButtonVariant::Ghost)
+                .size(ControlSize::ExtraSmall)
+                .icon(chevron)
+                .hidden(move || !collapse.can.get())
+                .on_press(move || open.update(|open| *open = !*open))
+                .with_node(move |node| node.expanded(open).controls(viewport))
+        });
+        with_recipe_style(
+            node()
+                .child((footer, toggle))
+                .hidden(move || !state.get().has_footer),
+            |r: &CodeBlockTheme| r.footer_recipe(),
+            &self.variants,
+            move || state.get(),
+        )
+    }
+
+    /// The code: always mounted, or, when it collapses to the header, only
+    /// while open.
+    fn body(&self, source: Source) -> View {
+        let (name, state, collapse) = (self.name, self.state, self.collapse);
+        let variants = self.variants.clone();
+        if !collapse.is_in_header() {
+            let keep = collapse.height;
+            return source.viewport(name, state, &variants, move || {
+                keep.filter(|_| state.get().collapse == CodeCollapse::Collapsed)
+            });
+        }
+        // Folding code always moves, also where the theme's sections do not.
+        let motion = content_motion(Some(true.into_value()));
+        let disclosure = self.disclosure;
         show(disclosure.is_open(), move || {
             node()
                 .part(disclosure.content())
                 .role(Role::Group)
                 .name(name)
-                .child(self.viewport(name, state, &variants))
-                .style(style().exit_size(Orientation::Vertical).transition(
-                    kivact_core::style::TransitionProp::Size,
-                    motion.transition.clone().unwrap_or_else(|| {
-                        kivact_core::motion::Transition::tween(
-                            motion.duration.as_secs_f64() * 1000.0,
-                            kivact_core::motion::Easing::EaseOut,
-                        )
-                    }),
-                ))
+                .child(source.viewport(name, state, &variants, || None))
+                .style(motion.clone())
         })
         .into_view()
     }
+}
+
+/// The code and what is drawn with it.
+struct Source {
+    code: Value<String>,
+    highlight: Option<Highlighter>,
+    start_line: Value<u32>,
+    marks: Marks,
+    max_height: Option<Value<Length>>,
+    editor: NodeRef,
+    /// The box around the numbers and the editor.
+    lines: NodeRef,
+    viewport: NodeRef,
+    overflow: Value<Overflow>,
+}
+
+/// What a scroll step changes; only the viewport follows it.
+#[derive(Clone, Copy, PartialEq)]
+struct Overflow {
+    /// The code hidden past each edge of the viewport.
+    hidden: Edges<f64>,
+    size: Size,
+}
+
+impl Source {
+    /// The scroller around the code. While `collapsed` gives a height, the code
+    /// is cut there instead of scrolling down.
     fn viewport(
         &self,
         name: Value<String>,
         state: Value<CodeBlockState>,
         variants: &Variants,
+        collapsed: impl Fn() -> Option<f64> + Copy + 'static,
     ) -> View {
+        let LineParts { bands, gutter } = line_parts(
+            self.editor,
+            self.lines,
+            self.code,
+            self.start_line,
+            self.marks,
+            variants,
+            state,
+        );
+        let lines = with_recipe_style(
+            node()
+                .node_ref(self.lines)
+                .child((bands, gutter, self.editor(name, state, variants))),
+            |r: &CodeBlockTheme| r.lines_recipe(),
+            variants,
+            move || state.get(),
+        );
+        let (max_height, overflow) = (self.max_height, self.overflow);
+        with_recipe_style(
+            scroll(lines).node_ref(self.viewport).axes(move || {
+                if collapsed().is_some() {
+                    ScrollAxes::Horizontal
+                } else {
+                    ScrollAxes::Both
+                }
+            }),
+            |r: &CodeBlockTheme| r.viewport_recipe(),
+            variants,
+            move || {
+                let Overflow { hidden, size } = overflow.get();
+                CodeViewportState {
+                    block: state.get(),
+                    hidden,
+                    size,
+                }
+            },
+        )
+        .style(move || match (collapsed(), max_height) {
+            (Some(height), _) => style().max_height(height),
+            (None, Some(height)) => style().max_height(height.get()),
+            (None, None) => style(),
+        })
+        .into_view()
+    }
+
+    fn editor(
+        &self,
+        name: Value<String>,
+        state: Value<CodeBlockState>,
+        variants: &Variants,
+    ) -> Node {
         let editing = TextEditing::new(self.code)
             .multiline()
             .read_only(true)
             .behavior(crate::code_block::editing::code_keys);
         let editing = match &self.highlight {
-            Some(highlight) => (highlight.run)(editing, self.highlight_lines, self.diff),
-            None => crate::code_block::editing::plain_highlight(
-                editing,
-                self.highlight_lines,
-                self.diff,
-            ),
+            Some(highlight) => highlight.apply(editing, self.code),
+            None => editing,
         };
-        let (editor, reference) = native_editor(editing, name, variants, state);
-        let gutter = crate::code_block::gutter::gutter(reference, self.code, variants, state);
-        let body = with_recipe_style(
-            node().child((editor, gutter)),
-            |r: &CodeBlockTheme| r.body_recipe(),
-            variants,
-            move || state.get(),
-        );
-        let max_height = self.max_height;
+        let editing = editing.line_layout(move || EditLineLayout {
+            wrap: state.get().wrapped,
+            rows: Some((1, usize::MAX)),
+        });
+        let editor = Part::new(part(|input| input).state(), move |node| {
+            node.role(Role::TextBox)
+                .focusable(true)
+                .name(name)
+                .text_editing(editing)
+        });
         with_recipe_style(
-            scroll(body).axes(ScrollAxes::Both),
-            |r: &CodeBlockTheme| r.viewport_recipe(),
-            variants,
-            move || state.get(),
-        )
-        .style(move || match max_height {
-            Some(height) => style().max_height(height.get()),
-            None => style(),
-        })
-        .into_view()
-    }
-}
-fn native_editor(
-    editing: TextEditing,
-    name: Value<String>,
-    variants: &Variants,
-    state: Value<CodeBlockState>,
-) -> (Node, kivact_core::view::NodeRef) {
-    let editing = editing.line_layout(move || kivact_core::custom::EditLineLayout {
-        wrap: state.get().wrapped,
-        rows: Some((1, usize::MAX)),
-    });
-    let reference = node_ref();
-    let editor = Part::new(part(|s| s).state(), move |node| {
-        node.role(Role::TextBox)
-            .focusable(true)
-            .name(name)
-            .text_editing(editing)
-    });
-    (
-        with_recipe_style(
-            node().part(editor).node_ref(reference),
+            node().part(editor).node_ref(self.editor),
             |r: &CodeBlockTheme| r.code_recipe(),
             variants,
             move || state.get(),
-        ),
-        reference,
-    )
+        )
+    }
 }

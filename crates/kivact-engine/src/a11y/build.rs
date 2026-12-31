@@ -16,8 +16,11 @@
 //!   order kivact wrote them, only the targets the published tree has: a
 //!   node (or a scene region's node) that exists, is attached to the root
 //!   and is exposed (has a role). A hidden target stays, as ARIA allows.
-//!   Old and current raw reverse edges invalidate sources when targets change,
-//!   including relations temporarily filtered from the accepted payload.
+//!   A node without a role stands for the exposed nodes inside it, in tree
+//!   order, so a box around a text and a link relates to both.
+//!   Old and current raw reverse edges invalidate sources when targets (or
+//!   the nodes inside one without a role) change, including relations
+//!   temporarily filtered from the accepted payload.
 //! - An active descendant is kept only while it is shown, has a role (a
 //!   region: neither it nor its node disabled, and the region not hidden)
 //!   and lies in the node's subtree or in the subtree of a node it

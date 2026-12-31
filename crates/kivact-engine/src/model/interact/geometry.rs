@@ -347,7 +347,40 @@ impl Model {
         };
         let anchor = self.overlay_anchor(id, o.at);
         let size = self.computed_layout(id).map(|l| l.size).unwrap_or_default();
-        kivact_layout::place_overlay(&o, anchor, size, self.viewport)
+        match self.lined_up(id, &o) {
+            Some((inside, outside)) => {
+                kivact_layout::line_up_overlay(&o, inside, outside, size, self.viewport)
+            }
+            None => kivact_layout::place_overlay(&o, anchor, size, self.viewport),
+        }
+    }
+
+    /// The boxes the overlay `id` lines up (`OverlayProps::line_up`): the inner
+    /// node's in the overlay's unscrolled content and the outer node's in the
+    /// window. `None` when it lines nothing up, a node is gone, the inner one
+    /// is not in the overlay or the outer one's position depends on it.
+    fn lined_up(&self, id: NodeId, props: &kivact_types::OverlayProps) -> Option<(Rect, Rect)> {
+        let line_up = props.line_up?;
+        let outside = (!self.placed_by(line_up.outside, id))
+            .then(|| self.bounds(line_up.outside))
+            .flatten()?;
+        let size = self.computed_layout(line_up.inside)?.size;
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut cur = line_up.inside;
+        while cur != id {
+            let node = self.tree.get(cur)?;
+            let loc = self.location(node);
+            x += loc.x;
+            y += loc.y;
+            cur = self.tree.flat_parent(node)?;
+        }
+        let inside = Rect {
+            x,
+            y,
+            width: size.width,
+            height: size.height,
+        };
+        Some((inside, outside))
     }
 
     fn overlay_anchor(&self, id: NodeId, at: OverlayAt) -> Option<Rect> {
@@ -365,13 +398,13 @@ impl Model {
     }
 
     /// Whether the position of `node` depends on the placement of the
-    /// overlay `overlay`: `node` lies in it, or in an overlay anchored
-    /// (directly or through further overlays) at a node that does. Such an
-    /// anchor cannot place the overlay (it would recurse forever).
+    /// overlay `overlay`: `node` lies in it, or in an overlay anchored at or
+    /// lined up with (directly or through further overlays) a node that does.
+    /// Such a node cannot place the overlay (it would recurse forever).
     fn placed_by(&self, node: NodeId, overlay: NodeId) -> bool {
         let mut seen = Vec::new();
-        let mut cur = Some(node);
-        while let Some(x) = cur {
+        let mut open = vec![node];
+        while let Some(x) = open.pop() {
             // The overlay whose placement moves `x`, if any (a fixed box
             // is placed by the window).
             let Some(o) = self
@@ -385,21 +418,19 @@ impl Model {
                     })
                 })
             else {
-                return false;
+                continue;
             };
             if o == overlay {
                 return true;
             }
             if seen.contains(&o) {
-                // A cycle without `overlay`: those overlays are unanchored.
-                return false;
+                continue;
             }
             seen.push(o);
-            cur = self
-                .tree
-                .get(o)
-                .and_then(|n| n.overlay())
-                .and_then(|p| p.anchor());
+            if let Some(props) = self.tree.get(o).and_then(|n| n.overlay()) {
+                open.extend(props.anchor());
+                open.extend(props.line_up.map(|line_up| line_up.outside));
+            }
         }
         false
     }

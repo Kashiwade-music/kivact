@@ -54,6 +54,7 @@ pub enum VarSlot {
     Color(VarValue<Color>),
     Number(VarValue<f64>),
     Weight(VarValue<u16>),
+    Flag(VarValue<bool>),
     LineHeight(VarValue<LineHeight>),
     Family(VarValue<FontFamily>),
 }
@@ -106,6 +107,7 @@ macro_rules! plain_value {
 plain_value! {
     f64 => Number, 0.0;
     u16 => Weight, 400;
+    bool => Flag, false;
     LineHeight => LineHeight, LineHeight::Normal;
     FontFamily => Family, FontFamily::SYSTEM;
 }

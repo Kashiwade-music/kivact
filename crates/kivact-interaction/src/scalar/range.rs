@@ -61,19 +61,16 @@ pub(crate) fn follow_range(binding: Signal<f64>, range: Value<ScalarRange>) {
         }
     });
 }
-/// Normalize both ends from the same snapshot, writing low before high.
+/// Normalize every thumb's value from the same snapshot, writing them in order.
 #[track_caller]
-pub(crate) fn follow_ranges(low: Signal<f64>, high: Signal<f64>, range: Value<ScalarRange>) {
+pub(crate) fn follow_ranges<const N: usize>(values: [Signal<f64>; N], range: Value<ScalarRange>) {
     effect_on(range, move |range: &ScalarRange| {
-        let from = outside(*range, low.get_untracked());
-        let to = outside(*range, high.get_untracked());
-        if let Some(from) = from {
-            // xtask-allow(effect-writes): a range prop change normalizes the caller's bound value into the new range (the base behavior of the range machine U08 removed); it writes only a value the range leaves out, so the next run writes nothing
-            low.set(from);
-        }
-        if let Some(to) = to {
-            // xtask-allow(effect-writes): a range prop change normalizes the caller's bound value into the new range (the base behavior of the range machine U08 removed); it writes only a value the range leaves out, so the next run writes nothing
-            high.set(to);
+        let moved = values.map(|value| outside(*range, value.get_untracked()));
+        for (value, moved) in values.into_iter().zip(moved) {
+            if let Some(moved) = moved {
+                // xtask-allow(effect-writes): a range prop change normalizes the caller's bound values into the new range (the base behavior of the range machine U08 removed); it writes only values the range leaves out, so the next run writes nothing
+                value.set(moved);
+            }
         }
     });
 }

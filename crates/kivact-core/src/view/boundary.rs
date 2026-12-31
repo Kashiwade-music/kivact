@@ -196,8 +196,8 @@ pub fn provide_messages<V: IntoView>(
 ///
 /// Direction-aware behavior reads it once at setup with
 /// [`use_direction`]: a horizontal slider's track runs from the right
-/// and its arrow keys mirror. Text layout and the standard components'
-/// rows do not mirror.
+/// and its arrow keys mirror, and the parts of the standard components
+/// change sides. A `row` of your own keeps its order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ReadingDirection {
     /// Left to right.

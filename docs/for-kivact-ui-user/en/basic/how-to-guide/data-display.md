@@ -8,49 +8,44 @@ The kit never owns your data. Collections come in as plain `Vec`s (or a signal o
 
 ## Show a small static table
 
-`kivact::ui::table` is for content that is laid out by hand. Build it from a header, a body and optionally a footer and caption:
+`kivact::ui::table` is for content that is laid out by hand. Build it from a header, a body and optionally a footer:
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact_ui_basic as basic;
+use kivact::ui::{
+    table, table_body, table_cell, table_footer, table_head, table_header, table_row,
+};
 
 #[component]
 fn invoices() -> impl Element {
-    kivact::ui::table((
-        kivact::ui::table_header((kivact::ui::table_row((
-            kivact::ui::table_head("Invoice").width(110.0),
-            kivact::ui::table_head("Status"),
-            kivact::ui::table_head("Amount").align(kivact::style::TextAlign::End),
-        )),)),
-        kivact::ui::table_body((
-            kivact::ui::table_row((
-                kivact::ui::table_cell("INV001").width(110.0),
-                kivact::ui::table_cell("Paid"),
-                kivact::ui::table_cell("$250.00").align(kivact::style::TextAlign::End),
-            )),
-            kivact::ui::table_row((
-                kivact::ui::table_cell("INV002").width(110.0),
-                kivact::ui::table_cell("Pending"),
-                kivact::ui::table_cell("$150.00").align(kivact::style::TextAlign::End),
-            )),
+    let invoice = |id: &'static str, status: &'static str, amount: &'static str| {
+        table_row((
+            table_cell(id),
+            table_cell(status),
+            table_cell(amount).align(TextAlign::End),
+        ))
+    };
+    table((
+        table_header(table_row((
+            table_head("Invoice").width(110.0),
+            table_head("Status"),
+            table_head("Amount").align(TextAlign::End),
+        ))),
+        table_body((
+            invoice("INV001", "Paid", "$250.00"),
+            invoice("INV002", "Pending", "$150.00"),
         )),
-        kivact::ui::table_footer((kivact::ui::table_row((
-            kivact::ui::table_cell("Total").width(110.0),
-            kivact::ui::table_cell(""),
-            kivact::ui::table_cell("$400.00").align(kivact::style::TextAlign::End),
-        )),)),
-        text("A list of recent invoices.").style(
-            style()
-                .margin_top(16)
-                .color(basic::MUTED_FOREGROUND)
-                .text_align(kivact::style::TextAlign::Center),
-        ),
+        table_footer(table_row((
+            table_cell("Total").col_span(2usize),
+            table_cell("$400.00").align(TextAlign::End),
+        ))),
     ))
+    .caption("A list of recent invoices.")
     .style(style().width(460))
 }
 ```
 
-Give the same `.width(..)` to the head and cell of a column that should have a fixed width; the others share the rest. A row can be made selectable: `kivact::ui::table_row(..).selected(move || chosen.get() == index).on_press(move || chosen.set(index))`.
+The rows share the columns: each is as wide as its widest cell, and together they fill the table. `.width(..)` on one cell, usually the head, fixes the width of its column. A table wider than its room scrolls sideways. `.caption(..)` is a text under the table that also names it. A row can be made selectable: `kivact::ui::table_row(..).selected(move || chosen.get() == index).on_press(move || chosen.set(index))`.
 
 ## Show many rows with sorting, filtering, selection and paging
 
@@ -120,7 +115,7 @@ fn payments() -> impl Element {
 
 ## Draw a chart
 
-`basic::chart(config, rows)` draws bar, stacked bar, line, area, pie, donut, radar and radial charts. `ChartConfig` names the series and each `ChartRow` has a label and one value per series:
+`basic::chart(series, rows)` draws bar, line, area, pie, radar and radial charts. A `ChartSeries` has the name of a series, and a `ChartRow` has a label and one value per series:
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -128,40 +123,32 @@ use kivact_ui_basic as basic;
 
 #[component]
 fn visitors() -> impl Element {
-    let config = basic::ChartConfig::new([
-        basic::ChartSeries::new("desktop", "Desktop"),
-        basic::ChartSeries::new("mobile", "Mobile"),
-    ]);
+    let series = vec![
+        basic::ChartSeries::new("Desktop"),
+        basic::ChartSeries::new("Mobile"),
+    ];
     let data = vec![
         basic::ChartRow::new("Jan", [186.0, 80.0]),
         basic::ChartRow::new("Feb", [305.0, 200.0]),
         basic::ChartRow::new("Mar", [237.0, 120.0]),
     ];
     kivact::ui::card(
-        basic::chart(config, data)
+        basic::chart(series, data)
             .kind(basic::ChartKind::Line)
-            .height(220.0),
+            .legend(basic::ChartLegend::Bottom)
+            .style(style().width(pct(100)).height(220)),
     )
-    .header(
-        column((
-            text("Bar chart").style(style().font_size(14).line_height(20.0 / 14.0).font_weight(500)),
-            text("January - March").style(
-                style()
-                    .line_height(1.625)
-                    .color(basic::MUTED_FOREGROUND),
-            ),
-        ))
-        .style(style().gap(4).flex_grow(1).min_width(0)),
-    )
+    .header(basic::card_header("Visitors").description("January - March"))
     .style(style().width(560))
 }
 ```
 
-- `.kind(..)` is one of `Bar` (default), `StackedBar`, `Line`, `Area`, `Pie`, `Donut`, `Radar` and `Radial`. For a pie, donut or radial chart, each series is a slice or ring sized by the sum of its values over all rows. A radar chart has one axis per row.
-- Series use the theme's five chart colors in order, so a theme switch recolors them. Set `ChartSeries::new(..).color(rgb(0x2563eb))` to pin one.
-- `.orientation(kivact::view::Orientation::Horizontal)` lays bars out sideways. `.value_format(|v| format!("{v:.0}k"))` changes how values read in the axis and tooltips. By default a value follows the app's locale, with grouped thousands and at most three decimals (`1,234.5` in en-US, `1.234,5` in de-DE). `.legend(false)`, `.grid(false)`, `.axis(false)` and `.tooltip(false)` remove parts; `.height(..)` sets the height.
+- `.kind(..)` is one of `Bar` (default), `Line`, `Area`, `Pie`, `Radar` and `Radial`. For a pie or radial chart, each series is a slice or ring sized by the sum of its values over all rows; `.inner_radius(..)` makes a pie a ring, and `.center(view)` fills its middle, for example with `basic::chart_total(1125.0).label("Visitors")`. A radar chart has one axis per row. `.stacked(true)` puts bars or areas on top of each other.
+- Series use the theme's five chart colors in order, so a theme switch recolors them. Set `ChartSeries::new(..).color(rgb(0x2563eb))` to pin one, or `.color(Color::var(&MY_COLOR_VAR))` for a color variable of your own that each theme sets. `.icon("app-window")` shows an icon for the series in the legend and the tooltip, in place of the mark in its color.
+- `.orientation(kivact::view::Orientation::Horizontal)` lays bars out sideways. `.curve(..)` shapes lines and areas, and `.dots(true)` marks their points. `.value_format(|v| format!("{v:.0}k"))` changes how values read in the axis and tooltips. By default a value follows the app's locale, with grouped thousands and at most three decimals (`1,234.5` in en-US, `1.234,5` in de-DE).
+- The grid, the labels of the categories and the tooltip are shown unless you turn them off with `.grid(false)`, `.category_axis(false)` and `.tooltip(false)`. `.value_axis(true)` and `.legend(basic::ChartLegend::Bottom)` (or `Top`) add the other parts. Labels under the plot that would touch are left out, starting from the last one; `.label_gap(32)` keeps them further apart. `.fade_to(0.1)` on a series fades its area towards the axis. A chart is as wide as you make it and has the shape 16:9, unless its `.style(..)` gives a height.
 - Pass a signal of rows (`signal(Vec<ChartRow>)`) as `data` to update the chart live.
-- Hovering shows a tooltip with the values. The chart also has an accessible summary, from the messages `basic.chart.*`.
+- Hovering shows a tooltip with the values, and so do the arrow keys when the chart has the focus. `.indicator(..)` chooses its marks, `.tooltip_title_format(|label| ..)` writes its first line, and `.tooltip_row(|series, value| view.into_view())` builds the line of a series yourself. The chart also has an accessible summary, from the messages `basic.chart.*`.
 
 ## Mark status with badges and people with avatars
 
@@ -180,28 +167,29 @@ fn people() -> impl Element {
             kivact::ui::badge("Failed").variant(basic::BadgeVariant::Destructive),
             kivact::ui::badge("Verified")
                 .variant(basic::BadgeVariant::Outline)
-                .icon(icon("badge-check").style(style().size(12, 12))),
+                .icon(icon("badge-check")),
         ))
         .style(style().gap(8).align_items(Align::Center)),
         kivact::ui::avatar_group((
-            kivact::ui::avatar("AL").fallback_content(|| text("AL")),
-            kivact::ui::avatar("GH").fallback_content(|| text("GH")),
-            kivact::ui::avatar("AT")
-                .fallback_content(|| text("AT"))
-                .size(kivact::ui::ControlSize::Large),
-        )).max(3usize).total(6usize),
+            kivact::ui::avatar("AL").initials("AL"),
+            kivact::ui::avatar("GH").initials("GH"),
+            kivact::ui::avatar("AT").initials("AT"),
+        ))
+        .size(ControlSize::Large)
+        .max(3usize)
+        .total(6usize),
     ))
     .style(style().gap(12))
 }
 ```
 
-- Badge variants are `Default`, `Secondary`, `Destructive`, `Outline`, `Ghost` and `Link`. A badge becomes a button when you give it `.on_press(..)`.
-- `kivact::ui::avatar(name).src(Some(asset))` reads reactive images. Use `.fallback_content(|| text("CN"))` for exact fallback text; otherwise the component derives initials from the name. Sizes are `ControlSize::Small`, `Medium` and `Large`. `.status(Some(Tone::Success))` draws a semantic corner dot; `.status_content(view)` accepts custom corner content. `.name_tooltip(true)` shows the name in a tooltip; the Basic theme leaves it off unless asked.
-- `kivact::ui::avatar_group(children)` overlaps its avatars. `.max(limit)` bounds visible children, and `.total(count)` includes participants not yet loaded; the overflow disc shows the actual remainder.
+- Badge variants are `Default`, `Secondary`, `Destructive`, `Outline`, `Ghost` and `Link`. `.icon(..)` goes before the label and `.end(..)` after it, both at the badge's icon size. A badge becomes a button when you give it `.on_press(..)`.
+- `kivact::ui::avatar(name).src(Some(asset))` reads reactive images. Without a picture it shows initials from the name; `.initials("CN")` gives others. Sizes are `ControlSize::Small`, `Medium` and `Large`. `.status(Some(Tone::Success))` draws a semantic corner dot, `.status_icon(icon(..))` puts an icon in it, and `.status_content(view)` accepts custom corner content. `.name_tooltip(true)` shows the name in a tooltip; the Basic theme leaves it off unless asked.
+- `kivact::ui::avatar_group(children)` overlaps its avatars. `.size(..)` is the size of all of them. `.max(limit)` bounds visible children, and `.total(count)` includes participants not yet loaded; the overflow disc shows the actual remainder.
 
 ## Show code with a copy button
 
-`kivact::ui::code_block(source)` owns selection, scrolling and clipboard feedback. Tokenize Rust once with `kivact::ui::rust_tokens(source)`, then pass them to `kivact::ui::highlighter(tokens, ..)` with `basic::rust_lines`. Plain code needs no highlighter. `.on_copy(..)` observes a copy after Core writes the clipboard:
+`kivact::ui::code_block(source)` owns selection, scrolling and clipboard feedback. `.highlight(..)` colors it: `syntax_highlighter(rust_tokens)` is ready for Rust, and plain code needs no highlighter. `.on_copy(..)` observes a copy after Core writes the clipboard:
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -210,25 +198,22 @@ use kivact_ui_basic as basic;
 #[component]
 fn snippet() -> impl Element {
     let source = "fn main() {\n    println!(\"Hello, Kivact!\");\n}";
-    let tokens = kivact::ui::rust_tokens(source);
-    kivact::ui::code_block(source.to_string())
-        .highlight(kivact::ui::highlighter(tokens, |tokens, text, index: &usize| {
-            basic::rust_lines(tokens, text, index)
-        }))
+    kivact::ui::code_block(source)
+        .highlight(kivact::ui::syntax_highlighter(kivact::ui::rust_tokens))
         .title("main.rs")
         .line_numbers(true)
         .style(style().width(pct(100)))
 }
 ```
 
-- `.max_height(..)` makes a long block scroll, `.variant(basic::CodeBlockSize::Sm)` is the compact size, and `.footer(..)` adds a line below the block.
-- For another language, build the lines by hand with `basic::CodeLine` and `basic::CodeSpan`; a span's `kind` is a `kivact::ui::SyntaxKind`, or `None` for plain text. The colors are the theme's syntax variables (`kivact::ui::theme::syntax`).
+- `.max_height(..)` makes a long block scroll, `.highlight_lines(vec![2])`, `.added_lines(..)` and `.removed_lines(..)` mark lines, `.variant(basic::CodeBlockSize::Sm)` is the compact size, and `.footer(..)` adds a line below the block.
+- For another language, pass your own function to `syntax_highlighter`: it returns the byte ranges of the tokens with their `kivact::ui::SyntaxKind`. The colors are the theme's syntax variables (`kivact::ui::theme::syntax`).
 - The code font is `Geist Mono`; register it as described in [Theme and tokens](theme-and-tokens.md#choose-the-fonts). Without it a system monospace font is used.
 - After a successful copy the button reads "Copied" for a moment. The words come from `code_block.*` messages.
 
 ## Show a conversation
 
-Use one `kivact::ui::chat_message(author)` for each entry, with `.content(..)`, `.avatar(..)`, `.footer(..)` and `.align(ChatAlign::End)` as needed. `basic::ChatBubbleVariant` selects the Basic color treatments. A standalone bubble uses `.variant(basic::ChatLayout::Bubble)` and an empty author; ordinary rows use the default Message layout. Reactions use the canonical `.reactions(..)` and `.reactions_side(..)` slots.
+Use one `kivact::ui::chat_message(content)` for each entry, with `.author(..)`, `.avatar(..)` and `.footer(..)` as needed. `.sender(ChatSender::User)` puts it at the end side. Its content is usually a `chat_bubble(..)`, whose colors `basic::ChatBubbleVariant` selects; a bubble also works alone. `.reactions(..)` and `.reactions_side(..)` put a small row over the bubble's edge. Put messages in a row from one sender in `basic::message_group(..)`, and several bubbles of one message in `basic::bubble_group(..)`, which keep them close together.
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -237,31 +222,142 @@ use kivact_ui_basic as basic;
 #[component]
 fn conversation() -> impl Element {
     kivact::ui::chat_thread(column((
-        kivact::ui::chat_message("Ada")
-            .content("Lunch at noon?")
-            .variant(basic::ChatBubbleVariant::Secondary),
-        kivact::ui::chat_message("You")
-            .content("Sounds good.")
-            .align(kivact::ui::ChatAlign::End),
+        kivact::ui::chat_message(
+            kivact::ui::chat_bubble("Lunch at noon?")
+                .variant(basic::ChatBubbleVariant::Secondary),
+        )
+        .author("Ada"),
+        kivact::ui::chat_message(kivact::ui::chat_bubble("Sounds good."))
+            .sender(kivact::ui::ChatSender::User),
     )).style(style().gap(6)))
     .style(style().height(240).width(360))
 }
 ```
 
-`chat_thread` provides the semantic log, scrolling and jump-to-latest action. Give it a bounded height. Core follows new content until the reader scrolls away; it resumes when the reader reaches the end or uses the jump action.
+`chat_thread` provides the semantic log, scrolling and jump-to-latest action. Give it a bounded height. Core follows new content until the reader scrolls away; it resumes when the reader reaches the end or uses the jump action. `.button_variant(..)` and `.button_size(..)` change the button.
+
+To move the thread from the app, make its handle with `use_chat_thread` and pass it with `.api(thread)`. Messages in a `chat_thread_item(id, content)` can be scrolled to (give the items to `chat_thread` directly or through a `for_each`, not inside a `column`), and `.scroll_anchor(true)` puts a new one at the start of the view with the answer growing below it:
+
+```rust,no_run
+use kivact::interaction::use_chat_thread;
+use kivact::prelude::*;
+use kivact::ui::{ChatSender, chat_bubble, chat_message, chat_thread, chat_thread_item};
+
+#[component]
+fn questions() -> impl Element {
+    let thread = use_chat_thread();
+    let sent = signal(vec!["What is a signal?".to_owned()]);
+    let messages = for_index(sent, |index, question| {
+        chat_thread_item(
+            format!("question-{index}"),
+            chat_message(chat_bubble(text(question))).sender(ChatSender::User),
+        )
+        .scroll_anchor(true)
+    });
+    column((
+        button("First question").on_press(move || {
+            thread.scroll_to_item("question-0");
+        }),
+        chat_thread(messages)
+            .api(thread)
+            .start_button(true)
+            .style(style().height(240)),
+    ))
+}
+```
+
+`thread.can_scroll_to_start()`, `thread.can_scroll_to_end()` and `thread.visible_items()` tell where the reader is. A part inside the thread gets the handle from `kivact::ui::use_chat_thread_context()`.
+
+## Show slides
+
+`kivact::ui::carousel(index, slides)` shows a row of slides a part at a time; `index` is the signal with the current one:
+
+```rust,no_run
+use kivact::prelude::*;
+use kivact::ui::{CarouselAlign, card, carousel};
+use std::time::Duration;
+
+#[component]
+fn highlights() -> impl Element {
+    let index = signal(0usize);
+    let slides = vec![card(text("Fast")), card(text("Small")), card(text("Native"))];
+    carousel(index, slides)
+        .items_per_view(1.5)
+        .align(CarouselAlign::Center)
+        .looping(true)
+        .autoplay(Duration::from_secs(5))
+        .style(style().width(320))
+}
+```
+
+`.align(..)` puts the current slide at the start, in the middle or at the end of the view. `.autoplay(..)` moves on after each interval; it rests while the pointer or the focus is in the carousel, and does nothing when the system asks for reduced motion. `.button_variant(..)` and `.button_size(..)` change the two buttons.
+
+Files, dates and work in progress have parts of their own:
+
+```rust,no_run
+use kivact::prelude::*;
+use kivact::ui::icon_button;
+use kivact_ui_basic as basic;
+
+#[component]
+fn sent_files() -> impl Element {
+    column((
+        basic::marker("Today").variant(basic::MarkerVariant::Separator),
+        basic::attachment_group((
+            basic::attachment("report.pdf")
+                .icon(icon("file-text"))
+                .description("PDF · 2.4 MB")
+                .actions(icon_button("x", "Remove report.pdf"))
+                .on_press(|| println!("open")),
+            basic::attachment("photos.zip")
+                .icon(icon("file"))
+                .description("Uploading · 64%")
+                .status(basic::AttachmentStatus::Uploading),
+        )),
+        basic::marker(basic::shimmer("Reading 2 files")),
+    ))
+    .style(style().gap(12).width(360))
+}
+```
+
+- `basic::attachment(title)` is one file. `.status(..)` is `Idle`, `Uploading`, `Processing`, `Error` or `Done`; the buttons in `.actions(..)` stay apart from `.on_press(..)`, which opens the file. `basic::attachment_group(..)` lays files in a row that scrolls sideways.
+- `basic::marker(content)` is a note between messages, and `.variant(..)` draws lines beside it or under it. With `.on_press(..)` it is a button.
+- `basic::shimmer(text)` runs a band of light over a line while `.active(..)` is true. Under reduced motion the text stays plain.
 
 ## Show activity details
 
-Use ordinary rows for activity lines. For expandable detail, use `kivact::ui::disclosure(label, open).variant(basic::DisclosureVariant::Trace).content(..).attach(trigger)`. The caller supplies the icon, title and duration in `trigger`; the same `open` binding can rotate its chevron. Core owns activation, keyboard input and expanded semantics, while the Trace variant draws the muted detail and vertical rule.
+`basic::trace` lists what a program did. Each `trace_line(title)` can have an `.icon(..)`, a `.description(..)` such as the time it took, and a `.status(..)`. A line with `.detail(|| ..)` opens when it is pressed; pass `.open(binding)` to open it from the app:
+
+```rust,no_run
+use kivact::prelude::*;
+use kivact_ui_basic as basic;
+
+#[component]
+fn activity() -> impl Element {
+    basic::trace((
+        basic::trace_line("Read the settings").description("0.2s"),
+        basic::trace_line("Ran the tests")
+            .status(basic::TraceStatus::Error)
+            .detail(|| text("2 of 14 tests failed.")),
+        basic::trace_line("Looking for the cause").status(basic::TraceStatus::Running),
+    ))
+}
+```
+
+## Write prose
+
+`basic::paragraph`, `lead`, `large`, `small` and `muted` are the text styles of a page, `basic::blockquote` a quotation, `basic::bullet_list(items)` a list with dots and `basic::inline_code(value)` a name from the code. Keys a reader presses together go into `basic::kbd_group(..)` around `kivact::ui::kbd_key(..)`. `basic::scroll_area(content)` scrolls a long text with a thin bar; give it a height.
+
+## Show items, cards, headings and figures
+
+`kivact::ui::item_list(children)` groups standard `item_row(title)` rows. `basic::ItemVariant` (`Default`, `Outline`, `Muted`) and `basic::ItemSize` (`Default`, `Sm`, `Xs`) are given with `.variant(..)`, on a row or on the list for all its rows. `.media(..)`, `.actions(..)`, `.header(..)` and `.footer(..)` take any view; with `basic::ItemMediaVariant::Image` a picture fills a square of 40, 32 or 24 px, after the size. `.on_press(..)` makes the whole row pressable, and `.separated(true)` on the list draws a rule between the rows.
+
+Standard cards use `kivact::ui::card(content)` with views in `.header(..)`, `.media(..)` and `.footer(..)`. `basic::card_header(title).description(..).action(..)` makes the usual header (its title can be any view, and `.description_first(true)` puts the description over it), and `.header_divider(true)` on the card draws a rule under it. `.variant(basic::CardSize::Sm)` gives 12 px of padding instead of 16 px, `.gap(..)` any other value, and `.flush(true)` lets the content touch the card's edges.
+
+Headings use `kivact::ui::heading(text, level)` and the theme keeps the original Basic typography. Progress supports `ProgressVariant::Bar`, `Ring` and `Gauge` through `.variant(..)`; all three use the Basic primary and muted palette. For a fixed media ratio, put `.aspect_ratio(width / height)` in the style of the picture or of the box around it. Statistics and description lists use the standard `stat` and `description_list` components.
 
 ## See also
 
 - [Forms](forms.md): inputs, pickers and validation.
 - [Theme and tokens](theme-and-tokens.md): chart and code colors follow the theme's variables.
 - Rustdoc: `cargo doc -p kivact-ui-basic --open` for the chart, table and code block types, and `cargo doc -p kivact-ui --open` for `data_table`.
-
-`kivact::ui::item_list(children)` groups standard `item_row(title)` rows. Set `basic::ItemVariant` and `basic::ItemMediaVariant` with `.variant(..)`; `basic::ItemSize::Sm` keeps a 32 px image instead of 40 px. Media, actions, header and footer remain ordinary view slots.
-
-Standard cards use `kivact::ui::card(content)` with ordinary views in `.header(..)`, `.media(..)` and `.footer(..)`. `basic::CardSize::Sm` is a visual variant. Use `.variant(basic::CardHeaderBordered(true))` for a header rule; the header title, description and action are caller-composed text and row/column views.
-
-Headings use `kivact::ui::heading(text, level)` and the theme keeps the original Basic typography. Progress supports `ProgressVariant::Bar`, `Ring` and `Gauge` through `.variant(..)`; all three use the Basic primary and muted palette. For a fixed media ratio, put `.aspect_ratio(width / height)` on the caller-owned node style. Statistics and description lists use the standard `stat` and `description_list` components.

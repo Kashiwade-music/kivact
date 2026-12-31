@@ -56,6 +56,14 @@ pub(crate) fn avatar_status_content(_: &Theme, _: &Look<AvatarState>) -> Style {
     }
 }
 
+/// The box of the icon in the status mark.
+pub(crate) fn avatar_status_icon(_: &Theme, _: &Look<AvatarState>) -> Style {
+    style()
+        .size(pct(100), pct(100))
+        .align_items(Align::Center)
+        .justify_content(Justify::Center)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct AvatarState {
     pub size: ControlSize,
@@ -72,11 +80,13 @@ pub enum AvatarShape {
 }
 
 recipe_table! {
-    /// The recipes of an avatar: its root, image and status.
+    /// The recipes of an avatar: its root, its picture or letters (`image`), the
+    /// status mark with its icon, and the box of `status_content`.
     AvatarTheme {
         root(root_recipe): AvatarState = avatar,
         image(image_recipe): AvatarState = avatar_image,
         status(status_recipe): AvatarState = avatar_status,
+        status_icon(status_icon_recipe): AvatarState = avatar_status_icon,
         status_content(status_content_recipe): AvatarState = avatar_status_content,
     }
     settings {

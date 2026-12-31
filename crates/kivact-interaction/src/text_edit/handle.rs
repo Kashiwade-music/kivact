@@ -8,8 +8,8 @@ use kivact_core::state::{IntoHandler, MachineHandle, machine, memo};
 
 use super::machine;
 use kivact_core::custom::{
-    EditLineLayout, NodeRefExt, Owned, Owner, Part, PartState, TextEditing, part, raise,
-    require_setup,
+    EditLineLayout, NodeRefExt, Owned, Owner, Part, PartState, TextEditing, TextSession, part,
+    raise, require_setup,
 };
 use kivact_core::state::{Callback, callback};
 use kivact_core::state::{IntoText, IntoValue};
@@ -259,6 +259,22 @@ impl TextEditApi {
         });
         self
     }
+
+    /// Observe the caret and the selection (byte offsets of the text), as
+    /// [`TextEditing::on_selection_change`] reports them: whenever they
+    /// change, and once when the editor is first laid out.
+    #[track_caller]
+    pub fn on_selection_change<F, R>(self, f: F) -> Self
+    where
+        F: Fn(TextSession) -> R + 'static,
+        R: HandlerResult,
+    {
+        let data = self.setup("TextEditApi::on_selection_change");
+        data.options
+            .update(|options| options.selection = Some(callback(f)));
+        self
+    }
+
     pub(crate) fn draft_session(self, session: crate::EditSession<String>) -> Self {
         self.setup("TextEditApi::draft_session")
             .options
@@ -364,6 +380,14 @@ impl TextEditApi {
                     node.set_edit_value(value);
                 }
                 Ok(())
+            })
+            .on_selection_change(move |session: TextSession| {
+                let data = owned.get();
+                if data.is_mounted(id)
+                    && let Some(observer) = data.options.get().selection
+                {
+                    observer.call(session);
+                }
             })
     }
 
@@ -485,6 +509,7 @@ struct TextEditOptions {
     placeholder: Option<Value<String>>,
     submit: Option<Callback<()>>,
     composition: Option<Callback<bool>>,
+    selection: Option<Callback<TextSession>>,
 }
 
 // xtask-allow(state): identity: next_control_id allocates the id of each mounted control (TextEditApi::control)

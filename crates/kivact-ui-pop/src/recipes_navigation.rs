@@ -8,13 +8,12 @@ use crate::recipe_parts::{choice_list, choice_option};
 use crate::variants::{DiamondSteps, Hue};
 use kivact::draw::Layer;
 use kivact::geometry::{Point, Rect};
-use kivact::interaction::NavOpen;
 use kivact::interaction::{TabListState, TabState};
 use kivact::style::Transform;
 use kivact::style::{Align, Color, FlexDirection, Justify, Style, Theme, style};
 use kivact::ui::theme::{
-    BreadcrumbTheme, Look, NavigationMenuTheme, PaginationTheme, StepperItemState, StepperState,
-    StepperTheme, TabsTheme,
+    BreadcrumbTheme, Look, NavigationMenuTheme, NavigationPanelState, PaginationTheme,
+    StepperItemState, StepperState, StepperTheme, TabsTheme,
 };
 use kivact::view::Orientation;
 
@@ -88,7 +87,7 @@ fn navigation_trigger(
         .hover(style().background(color::SURFACE_ACTIVE))
 }
 
-fn navigation_panel(_theme: &Theme, _: &Look<NavOpen>, base: Style) -> Style {
+fn navigation_panel(_theme: &Theme, _: &Look<NavigationPanelState>, base: Style) -> Style {
     base.border_radius(10)
         .border_color(color::LINE)
         .background(color::SURFACE)

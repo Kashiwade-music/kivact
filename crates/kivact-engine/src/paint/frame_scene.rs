@@ -447,6 +447,8 @@ impl Model {
     /// Open one thing of `place`'s node.
     fn open(&self, kind: Opening, place: &Place, pass: PaintPass, out: &mut SceneOut) {
         let step = place.step;
+        // What the node's children are clipped to.
+        let padding = || shape::padding_box(place.bounds, place.paint);
         match kind {
             Opening::Layer => out.open_layer(self.node_layer(place, pass)),
             Opening::Transform => {
@@ -471,15 +473,9 @@ impl Model {
                     out.push(D::PushClip(clip));
                 }
             }
-            Opening::Clip => out.push(D::PushClip(self.padding_box(place).rect())),
-            Opening::ClipGroup => out.push(effects::clip_group(self.padding_box(place).shape())),
+            Opening::Clip => out.push(D::PushClip(padding().rect())),
+            Opening::ClipGroup => out.push(effects::clip_group(padding().shape())),
         }
-    }
-
-    /// The padding box of `place`'s node: what its children are clipped to.
-    fn padding_box(&self, place: &Place) -> BoxShape {
-        BoxShape::of(place.bounds, &place.paint.radius)
-            .inset(shape::border_widths(place.paint.border.as_ref()))
     }
 
     /// The layer properties of `place`'s node: its layer's transform, bounds

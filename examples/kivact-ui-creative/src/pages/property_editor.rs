@@ -70,7 +70,7 @@ fn demo() -> impl IntoView {
 fn viewport_display() -> impl IntoView {
     let display_color = signal(rgb(0xffffff));
     let display_as = signal(Some("textured".to_owned()));
-    kivact::ui::disclosure("Viewport Display", signal(true)).content(move || {
+    kivact::ui::disclosure("Viewport Display", signal(true), move || {
         col((
             viewport_name_flag(),
             viewport_axes_flag(),

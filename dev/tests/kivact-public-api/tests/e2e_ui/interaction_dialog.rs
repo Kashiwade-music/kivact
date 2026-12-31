@@ -61,7 +61,7 @@ fn framed<B: IntoView, F: IntoView>(
             .map(|d| text(d).part(dialog.description()));
         let content = node().child(body());
         let content = match kind {
-            DialogMode::Drawer(_) => scroll(content)
+            DialogMode::Drawer { .. } => scroll(content)
                 .style(style().flex_grow(1).min_height(0))
                 .into_view(),
             _ => content.into_view(),
@@ -77,7 +77,7 @@ fn framed<B: IntoView, F: IntoView>(
                     .background(kivact::style::color::SURFACE),
             )
             .style(match kind {
-                DialogMode::Drawer(side) => edge(side),
+                DialogMode::Drawer { edge: side, .. } => edge(side),
                 _ => style().width(480),
             });
         if let Some(enter) = frame.enter.clone() {
@@ -161,12 +161,16 @@ fn page_ordered(
     })
 }
 
+fn drawer(edge: Edge) -> DialogMode {
+    DialogMode::Drawer { edge, modal: true }
+}
+
 fn kinds() -> [DialogMode; 4] {
     [
         DialogMode::Modal,
         DialogMode::AlertModal,
-        DialogMode::Drawer(Edge::Right),
-        DialogMode::Drawer(Edge::Left),
+        drawer(Edge::Right),
+        drawer(Edge::Left),
     ]
 }
 
@@ -321,7 +325,7 @@ fn a_modal_contains_tab_and_blocks_the_page_behind_it() {
     for kind in [
         DialogMode::Modal,
         DialogMode::AlertModal,
-        DialogMode::Drawer(Edge::Right),
+        drawer(Edge::Right),
     ] {
         let (screen, _) = page(kind, noop);
         screen.get_by_role(Role::Button, "Open").click();

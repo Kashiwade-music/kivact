@@ -192,7 +192,7 @@ fn document_inspector(
     opacity: kivact::state::Signal<f64>,
 ) -> Node {
     column((
-        kivact::ui::disclosure("Basic", signal(true)).content(move || {
+        kivact::ui::disclosure("Basic", signal(true), move || {
             list((
                 inspector_row(
                     "Title",
@@ -221,7 +221,7 @@ fn document_inspector(
             ))
             .style(style().padding(10).gap(8))
         }),
-        kivact::ui::disclosure("View", signal(true)).content(move || {
+        kivact::ui::disclosure("View", signal(true), move || {
             list((
                 inspector_row(
                     "Accent",
@@ -238,7 +238,7 @@ fn document_inspector(
             ))
             .style(style().padding(10).gap(8))
         }),
-        kivact::ui::disclosure("Details", signal(false)).content(|| {
+        kivact::ui::disclosure("Details", signal(false), || {
             kivact::ui::description_list(
                 (vec![("TYPE".into(), "Markdown"), ("STATUS".into(), "Saved")])
                     .into_iter()

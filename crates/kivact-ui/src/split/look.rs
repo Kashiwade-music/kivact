@@ -20,7 +20,7 @@ pub(crate) fn split_grip(_: &Theme, state: &Look<AxisState>) -> Style {
 
 recipe_table! {
     /// The recipes of a [`split`](super::split), besides its handles'
-    /// [`SplitterTheme::handle`].
+    /// `SplitterTheme::handle`.
     SplitTheme {
         /// The grip on a handle, shown while [`Split::grip`](super::Split::grip)
         /// is true; its state is the handle's.

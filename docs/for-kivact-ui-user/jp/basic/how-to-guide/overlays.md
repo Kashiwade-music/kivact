@@ -4,19 +4,20 @@
 
 この手引きでは、ページの上に何かを重ねる方法を説明します。ダイアログ、確認、横のシート、下のドロワー、ポップオーバー、ホバーカード、メニュー、トーストです。[チュートリアル](../getting-started/README.md)を終えていて、アプリが `basic::theme` を使っていることを前提にしています。
 
-これらのほとんどは、キット固有の部品ではありません。ダイアログ、アラートのダイアログ、シートは、`.mode(..)` を変えた標準の `dialog(title, open)` です。ポップオーバーは `use_popup` の面で、メニューは標準の `menu(..)`、トーストは標準の `toast_region` と `use_toaster` です。テーマが Lyra の見た目で描きます。スワイプできるドロワーもこの標準のダイアログを使います。ホバーのプレビューは、Basic の面の recipe を使う標準の `kivact::ui::hover_card` です。
+これらのほとんどは、キット固有の部品ではありません。ダイアログ、アラートのダイアログ、シートは、`.kind(..)` を変えた標準の `dialog(title, open)` です。ポップオーバーはそれをトリガーに付けたもので、メニューは標準の `menu(..)`、トーストは標準の `toast_region` と `use_toaster` です。テーマが Lyra の見た目で描きます。スワイプできるドロワーもこの標準のダイアログを使います。ホバーのプレビューは、Basic の面の recipe を使う標準の `kivact::ui::hover_card` です。
 
 これらすべてに共通する 2 つの規則があります。
 
-- **開いた状態はアプリが持ちます。** ダイアログ、シート、ドロワーは、`signal(bool)` が `true` のあいだ表示されます。ボタンがそれを `true` にし、中のボタンが `false` にします。Escape でも閉じ（`false` を書き込み）、フォーカスは、それを開いたコントロールに戻ります。
+- **開いた状態はアプリが持ちます。** ダイアログ、シート、ドロワーは、`signal(bool)` が `true` のあいだ表示されます。ボタンがそれを `true` にします。中身やフッターに置いた `dialog_close(label)` は、シグナルを渡さなくても、自分を囲むものを閉じます。Escape でも閉じ（`false` を書き込み）、フォーカスは、それを開いたコントロールに戻ります。
 - **中身は開くたびに作ります。** `.content(..)` と `.footer(..)` は、重ねるものが開くときに実行される関数を受け取ります。そのため、閉じているものは何もコストがかからず、開き直すと新しく始まります。残すべきものは、クロージャの外のシグナルに持たせてください。
 
 ## ダイアログを出す
 
-ダイアログはモーダルです。閉じるまでフォーカスは中に留まり、中身の最初にフォーカスできるコントロール（ここでは入力欄）から始まります。隅に閉じるボタンを描きます。`.closable(false)` で取り除けます。タイトルはダイアログのアクセシブルな名前でもあります。`.hide_title(true)` は名前を残したまま、見出しを表示しません。
+ダイアログはモーダルです。閉じるまでフォーカスは中に留まり、中身の最初にフォーカスできるコントロール（ここでは入力欄）から始まります。隅に閉じるボタンを描きます。`.closable(false)` で取り除けます。`dialog_close` は `Outline` の見た目のボタンで、`button` のオプションをすべて使えます。タイトルはダイアログのアクセシブルな名前でもあります。`.hide_title(true)` は名前を残したまま、見出しを表示しません。
 
 ```rust,no_run
 use kivact::prelude::*;
+use kivact::ui::dialog_close;
 
 #[component]
 fn edit_profile() -> impl Element {
@@ -29,18 +30,18 @@ fn edit_profile() -> impl Element {
         dialog("Edit profile", open)
             .description("Make changes to your profile here.")
             .content(move || text_input(name).label("Name"))
-            .footer(move || button("Save changes").on_press(move || open.set(false))),
+            .footer(|| dialog_close("Save changes").variant(ButtonVariant::Primary)),
     ))
 }
 ```
 
 ## 確認を求める
 
-アラートのダイアログは、種類 `AlertModal` のダイアログです。外をクリックしても閉じないので、利用者は末尾のボタンのどれかで答えなければなりません（Escape ではまだ取り消せます）。隅に閉じるボタンはないので、`.closable(false)` を渡します。
+アラートのダイアログは、種類 `AlertModal` のダイアログです。外をクリックしても閉じないので、利用者は末尾のボタンのどれかで答えなければなりません（Escape ではまだ取り消せます）。隅に閉じるボタンはありません。
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact::ui::DialogKind;
+use kivact::ui::{DialogKind, dialog_close};
 use kivact_ui_basic as basic;
 
 #[component]
@@ -53,20 +54,14 @@ fn delete_chat() -> impl Element {
             .on_press(move || open.set(true)),
         basic::muted(move || if deleted.get() { "Chat deleted." } else { "Chat kept." }),
         dialog("Delete chat?", open)
-            .mode(DialogKind::AlertModal)
-            .closable(false)
+            .kind(DialogKind::AlertModal)
             .description("This will permanently delete this conversation.")
             .footer(move || {
                 (
-                    button("Cancel")
-                        .variant(kivact::ui::ButtonVariant::Outline)
-                        .on_press(move || open.set(false)),
-                    button("Delete")
-                        .variant(kivact::ui::ButtonVariant::Danger)
-                        .on_press(move || {
-                            deleted.set(true);
-                            open.set(false);
-                        }),
+                    dialog_close("Cancel"),
+                    dialog_close("Delete")
+                        .variant(ButtonVariant::Danger)
+                        .on_press(move || deleted.set(true)),
                 )
             }),
     ))
@@ -74,19 +69,19 @@ fn delete_chat() -> impl Element {
 }
 ```
 
-末尾はボタンのタプルを返します。フォーカスは最初のボタンから始まるので、安全な選択（Cancel）を先に置いてください。アラートのダイアログの variant は次のとおりです。
+末尾はボタンのタプルを返します。`dialog_close` に付けた `.on_press(..)` は、ダイアログが閉じる前に実行され、エラーを返すとダイアログは開いたままです。フォーカスは最初のボタンから始まるので、安全な選択（Cancel）を先に置いてください。アラートのダイアログの variant は次のとおりです。
 
-- `.variant(basic::AlertDialogSize::Sm)` は、幅の狭い、中央に置かれた 320 px のダイアログにします。幅を分け合うには、末尾の両方のボタンに `style().flex_grow(1).flex_basis(0)` を与えます。
-- `.media(|| icon("trash-2").style(style().size(24, 24)))` は、タイトルの横にアイコンを表示します。
+- `.variant(basic::AlertDialogSize::Sm)` は、幅の狭い、中央に置かれた 320 px のダイアログにします。末尾の 2 つのボタンは幅を等分します。
+- `.media(|| basic::alert_dialog_media("trash-2"))` は、タイトルの横にアイコンを表示します。ダイアログに `.variant(basic::AlertDialogMediaVariant::Destructive)` を付けると、アイコンの箱が赤みを帯びます。
 
 ## シートを端から出す
 
-シートは、種類 `Drawer(side)` のダイアログです。
+シートは、種類 `Sheet(edge)` のダイアログです。
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact::ui::DialogKind;
-use kivact::geometry::{Edge};
+use kivact::ui::{DialogKind, dialog_close};
+use kivact::geometry::Edge;
 use kivact_ui_basic as basic;
 
 #[component]
@@ -97,19 +92,19 @@ fn notifications() -> impl Element {
             .variant(kivact::ui::ButtonVariant::Outline)
             .on_press(move || open.set(true)),
         dialog("Notifications", open)
-            .mode(DialogKind::Drawer(Edge::Right))
+            .kind(DialogKind::Sheet(Edge::Right))
             .description("Choose what you want to hear about.")
             .content(|| basic::muted("No new notifications."))
-            .footer(move || button("Close").on_press(move || open.set(false))),
+            .footer(|| dialog_close("Close")),
     ))
 }
 ```
 
-`Edge` は `Left`、`Right`、`Top`、`Bottom` のどれかです。利用者がスワイプして閉じられる下のパネルには、代わりにキットの `kivact::ui::dialog(title, open).mode(DialogKind::Drawer(Edge::Bottom))` を使います。同じ `.description(..)`、`.content(..)`、`.footer(..)` を受け取り、`.mode(DialogKind::Drawer(Edge::..))` の既定は下です。
+`Edge` は `Left`、`Right`、`Top`、`Bottom` のどれかです。利用者が端の外へスワイプして閉じられるパネルには、種類 `Drawer(edge)` を使います。指ではどこでもスワイプできます。`.drag_handle(true)` は、マウスでも引けるハンドルを付けます。`.snap_points([..])` は止まる大きさをいくつか与え、ドロワーの中から開いたドロワーはその上に重なります。
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact_ui_basic as basic;
+use kivact::ui::dialog_close;
 
 #[component]
 fn move_goal() -> impl Element {
@@ -120,57 +115,44 @@ fn move_goal() -> impl Element {
             .variant(kivact::ui::ButtonVariant::Outline)
             .on_press(move || open.set(true)),
         kivact::ui::dialog("Move goal", open)
-            .mode(kivact::ui::DialogKind::Drawer(kivact::geometry::Edge::Bottom))
-            .variant(basic::DrawerVariant::Drawer)
-            .closable(false)
+            .kind(kivact::ui::DialogKind::Drawer(kivact::geometry::Edge::Bottom))
+            .drag_handle(true)
             .description("Set your daily activity goal.")
             .content(move || text(move || format!("{} calories/day", goal.get())))
             .footer(move || {
                 (
-                    button("Submit").on_press(move || open.set(false)),
-                    button("Cancel")
-                        .variant(kivact::ui::ButtonVariant::Outline)
-                        .on_press(move || open.set(false)),
+                    dialog_close("Submit").variant(ButtonVariant::Primary),
+                    dialog_close("Cancel"),
                 )
             }),
     ))
 }
 ```
 
-`kivact::ui::dialog` と `kivact::ui::hover_card` は `Element` ではありません。置いた場所では何も描かないので、`.style(..)` と `.test_id(..)` は効きません。
+ダイアログとホバーカードは、置いた場所では何も描きません。`.style(..)`、`.variant(..)`、`.test_id(..)` はパネルに付きます。たとえば `.style(style().width(480))` は、パネルの幅を 480 px にします。
 
 ## ポップオーバーをボタンに付ける
 
-ポップオーバーは、ページのノードに固定された面です。`use_popup(open)` は `open` のシグナルで開閉し、`.anchor(node)` は、そこから下がるノードを指定し、`surface(placement, content)` が面を作ります。トリガーには `.node_ref(..)` でノードを結び付けます。
+ポップオーバーは、種類 `Popover` のダイアログです。`.attach(trigger)` でトリガーから開き、`.placement(..)` でトリガーのどの側に出し、どうそろえるかを決めます。
 
 ```rust,no_run
-use kivact::interaction::use_popup;
 use kivact::prelude::*;
-use kivact::view::Placement;
+use kivact::ui::DialogKind;
+use kivact::view::{OverlayAlign, Placement};
 
 #[component]
-fn dimensions() -> impl Element {
-    let open = signal(false);
+fn dimensions() -> impl IntoView {
     let width = signal(String::from("100%"));
-    let anchor = node_ref();
-    let popup = use_popup(open).anchor(anchor);
-    column((
-        button("Open popover")
-            .variant(kivact::ui::ButtonVariant::Outline)
-            .node_ref(anchor)
-            .on_press(move || open.set(true)),
-        popup.surface(Placement::Below, move || {
-            column((
-                kivact::ui::heading("Dimensions", 4),
-                text_input(width).label("Width"),
-            ))
-            .style(style().gap(8).width(240))
-        }),
-    ))
+    dialog("Dimensions", signal(false))
+        .kind(DialogKind::Popover)
+        .placement(Placement::Below.align(OverlayAlign::Start))
+        .description("Set the dimensions for the layer.")
+        .content(move || field("Width", text_input(width)))
+        .attach(button("Open popover").variant(ButtonVariant::Outline))
 }
 ```
 
-- `surface` に渡す `Placement`（`Above`、`Below`、`Start`、`End`）は、アンカーのどの側に出すかを決めます。ウィンドウに収まらないときは、反対側に回ります。
+- 位置は `Placement::Above`、`Below`（既定）、`Start`、`End` です。`.align(OverlayAlign::Start)` を付けると、ポップオーバーをトリガーの中央ではなく始まりにそろえます。ウィンドウに収まらないときは、反対側に回ります。
 - ポップオーバーはモーダルではありません。Escape、外のクリック、フォーカスがそれとトリガーの両方から離れたときに閉じます。
 
 ## ホバーで中身を見せる
@@ -194,7 +176,7 @@ fn mention() -> impl IntoView {
 }
 ```
 
-ポップオーバーと同じく、`.placement(..)` と `.align(..)` を受け取ります。これはプレビューなので、利用者が操作する必要があるものにはポップオーバーを使ってください。
+ポップオーバーと同じく、`.placement(..)` を受け取ります。たとえば `Placement::Below.align(OverlayAlign::Start)` です。これはプレビューなので、利用者が操作する必要があるものにはポップオーバーを使ってください。
 
 ## ボタンや右クリックからメニューを開く
 
@@ -218,7 +200,6 @@ fn account_menu() -> impl Element {
         menu("Account", entries).on_activate(move |key: &'static str| {
             picked.set(format!("Chosen: {key}"))
         })
-        .at_least_anchor_width()
         .attach(button("Account").variant(kivact::ui::ButtonVariant::Outline)),
         basic::muted(picked),
     ))
@@ -238,7 +219,7 @@ fn context_menu() -> impl IntoView {
 }
 ```
 
-- 項目の種類: `item`、`checkbox(key, label, checked)`、`radio`、`heading`（ラベル）、`separator`、`submenu(key, label, entries)`。項目は `.icon(name)`、`.shortcut(text)`、`.disabled(true)`、`.destructive(true)` を持てます。項目の種類に合わない修飾子は、使い方の誤りです。
+- 項目の種類: `item`、`checkbox(key, label, checked)`、`radio`、`heading`（ラベル）、`separator`、`submenu(key, label, entries)`。項目は `.with_icon(name)`、`.with_shortcut(text)`、`.disabled(true)`、`.destructive(true)` を持てます。項目の種類に合わない修飾子は、使い方の誤りです。
 - メニューは状態を持ちません。チェックと選択の項目では、`entries` をシグナルを読むクロージャにし、選んでもメニューが閉じないように `.keep_open(true)` を足します。`choose` のクロージャがシグナルを更新すると、次の一覧が新しい印を表示します。
 
 ```rust,no_run
@@ -265,7 +246,39 @@ fn view_menu() -> impl IntoView {
 }
 ```
 
-- ウィンドウの上部のメニューバーは `basic::menubar(menus).on_activate(choose)` です。[ナビゲーション](navigation.md)を参照してください。
+- ウィンドウの上部のメニューバーは `kivact::ui::menubar(menus)` です。[ナビゲーション](navigation.md)を参照してください。
+
+## 検索できる一覧からコマンドを実行する
+
+`kivact::ui::command_palette(commands)` は、コマンドの一覧に検索欄を付けたものです。`.open(signal)` を付けるとダイアログになり、付けなければページの一部になります。
+
+```rust,no_run
+use kivact::interaction::Command;
+use kivact::prelude::*;
+use kivact::ui::command_palette;
+
+#[component]
+fn commands(open: Signal<bool>) -> impl Element {
+    let last = signal("none");
+    column((
+        text(move || format!("Last command: {}", last.get())),
+        command_palette(vec![
+            Command::new("new", "New file").with_group("File").with_hint("Ctrl N"),
+            Command::new("open", "Open file").with_group("File"),
+            Command::new("theme", "Toggle theme").with_group("View"),
+        ])
+        .title("Command Palette")
+        .description("Search for a command to run...")
+        .closable(true)
+        .open(open)
+        .on_activate(move |key| last.set(key)),
+    ))
+}
+```
+
+- `on_activate` は、コマンドのキー（`Command::new` の最初の引数）を受け取ります。コマンドを実行するとダイアログは閉じます。
+- `.title(..)` と `.description(..)` は支援技術が読み上げるもので、画面には描きません。`.closable(true)` は閉じるボタンを加えます。Escape と外側を押す操作では、いつでも閉じます。
+- 同じ `with_group` を持つ隣り合ったコマンドは、1 つの見出しの下に並び、グループの間には線が入ります。`with_hint` はショートカットを表示するだけです。キーの割り当てはアプリが行います。
 
 ## トーストを出す
 
@@ -285,10 +298,10 @@ fn root() -> impl Element {
                 use_toaster().push(
                     Toast::new("Event has been created")
                         .tone(Tone::Success)
-                        .body("Sunday, December 03, 2023 at 9:00 AM"),
+                        .description("Sunday, December 03, 2023 at 9:00 AM"),
                 );
             }),
-        toast_region(use_toaster()).hold_all_on_hover(true),
+        toast_region(use_toaster()),
     ))
 }
 ```
@@ -296,12 +309,12 @@ fn root() -> impl Element {
 - `.tone(..)` は `Neutral`（アイコンなし）、`Success`、`Info`、`Warning`、`Danger` です。テーマが色調のアイコンを描き、`Warning` と `Danger` は、スクリーンリーダーにより緊急に読み上げられます。
 - トーストは 5 秒後に閉じます。`.duration(Some(Duration::from_secs(2)))` で変えられ、`.duration(None)` は消されるまで残します。`push` は id を返します。`use_toaster().dismiss(id)` で、そのトーストを消せます。
 - `.action("Undo", move || ..)` はボタンを足します。押すとクロージャが実行され、トーストが消えます。クロージャはトーストのものなので、押したハンドラーがトーストを組み立てて push できます。
-- 作業の進行を示すトーストには、`.duration(None)` と一緒に `.icon(|| kivact::ui::spinner())` を使い、作業が終わったら消します。
-- 複数のトーストは、最新のものの後ろに、最大 3 つまで重なります。ポインターが載っているか、フォーカスが中にあると、一覧に開きます。`hold_all_on_hover(true)` を指定すると、開いているあいだは、すべてのトーストの時間が止まります。
+- 進行中の作業には `Toast::loading("Saving…")` を push します。スピナーが出て、そのまま残ります。作業が終わったら `use_toaster().update(id, Toast::new("Saved"))` で同じトーストの内容を替えると、そこから時間が進みます。
+- 複数のトーストは、最新のものの後ろに、最大 3 つまで重なります。ポインターが載っているか、フォーカスが中にあると、一覧に開き、開いているあいだは、すべてのトーストの時間が止まります。指やペンで右へ払うと、トーストが消えます。
 
 ## 関連
 
 - [フォームを作る](forms.md): ダイアログの中身を欄に入れ、閉じる前に検証します。
 - [ナビゲーション](navigation.md): メニューバー、ナビゲーションメニュー、サイドバー。
 - [テーマと変数](theme-and-tokens.md): 重なる部品がテーマの切り替えに追従する仕組み。
-- リファレンス: `drawer` と `hover_card` は `cargo doc -p kivact-ui-basic --open`、`dialog`、`menu`、`Toast` は `cargo doc -p kivact-ui --open`。
+- リファレンス: `dialog`、`drawer`、`hover_card`、`menu`、`Toast` は `cargo doc -p kivact-ui --open`、キットの variant は `cargo doc -p kivact-ui-basic --open`。

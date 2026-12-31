@@ -8,7 +8,10 @@ use crate::type_scale as t;
 use crate::variants::{AvatarGroupShape, AvatarSize};
 use kivact::interaction::Tone;
 use kivact::style::{Align, FlexDirection, Justify, Length, Position, Style, Theme, pct, style};
-use kivact::ui::theme::{AvatarGroupTheme, AvatarState, AvatarTheme, Look};
+use kivact::ui::theme::{
+    AvatarGroupMemberState, AvatarGroupOverflowState, AvatarGroupTheme, AvatarState, AvatarTheme,
+    Look,
+};
 use kivact::ui::{AvatarShape, ControlSize};
 use kivact::view::{ReadingDirection, use_direction};
 
@@ -106,7 +109,7 @@ fn group(_theme: &Theme, _look: &Look<()>, _base: Style) -> Style {
 }
 
 /// A group member: a ring in the surface color, in the group's silhouette.
-fn member(_theme: &Theme, look: &Look<usize>, _base: Style) -> Style {
+fn member(_theme: &Theme, look: &Look<AvatarGroupMemberState>, _base: Style) -> Style {
     let shape = look
         .variant::<AvatarGroupShape>()
         .map_or(AvatarShape::Circle, |shape| shape.0);
@@ -117,7 +120,7 @@ fn member(_theme: &Theme, look: &Look<usize>, _base: Style) -> Style {
 }
 
 /// The overflow count: a neutral avatar that holds the number of hidden members.
-fn overflow(_theme: &Theme, look: &Look<usize>, _base: Style) -> Style {
+fn overflow(_theme: &Theme, look: &Look<AvatarGroupOverflowState>, _base: Style) -> Style {
     let size = look.variant::<AvatarSize>().map_or(36.0, AvatarSize::side);
     let shape = look
         .variant::<AvatarGroupShape>()

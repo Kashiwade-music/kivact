@@ -1,103 +1,70 @@
-//! Catalog page of Aspect Ratio: a photo at 16:9, square and portrait boxes.
+//! Catalog page of Aspect Ratio: the same picture in boxes of four ratios.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
-use kivact::view::Asset;
-use kivact::view::ImageFit;
-use kivact_ui_basic as basic;
+use kivact::style::Filter;
+use kivact::view::{Asset, ImageFit, Node};
 
 pub(crate) fn page() -> Page {
     Page::new("aspect-ratio", "Aspect Ratio", "Components", include_str!("aspect_ratio.rs"))
-        .description("A box of the full available width with the given aspect ratio (width / height). Its child grows to fill the box.")
-        .usage("use kivact::prelude::*;
-use kivact_ui_basic as basic;")
+        .description("The aspect_ratio style keeps the width and the height of any view in a ratio, here of a picture.")
+        .usage("use kivact::prelude::*;\nuse kivact::view::{Asset, ImageFit};")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
-            "wide",
-            "16 / 9",
-            "Fit an image in a 16:9 box. With ImageFit::Cover the box cuts off the part that overflows.",
+            "16-9",
+            "16:9",
+            "The ratio is the width divided by the height. ImageFit::Cover fills the box and cuts what is left over.",
             wide,
         ))
+        .example(Example::new("21-9", "21:9", "The ratio of a wide film.", film))
+        .example(Example::new("1-1", "1:1", "A square.", square))
         .example(Example::new(
-            "square",
-            "Square",
-            "A ratio of 1.0 gives a square. The same image is cut to the center.",
-            square,
-        ))
-        .example(Example::new(
-            "portrait",
-            "Portrait",
-            "A ratio below 1 gives a tall box. The content need not be an image.",
-            portrait,
+            "9-16",
+            "9:16",
+            "A ratio under 1 is higher than wide.",
+            tall,
         ))
 }
 
-// example: wide
+/// The picture of this page as wide as its parent, rounded, and darker in
+/// the dark theme.
+fn photo(ratio: f64) -> Node {
+    let photo = Asset::from(include_bytes!("../../assets/images/tone-light.png").as_slice());
+    image(photo)
+        .fit(ImageFit::Cover)
+        .name("Photo")
+        .style(move || {
+            let is_dark = use_theme().get().mode() == ThemeMode::Dark;
+            let brightness = if is_dark { 0.2 } else { 1.0 };
+            style()
+                .width(pct(100))
+                .aspect_ratio(ratio)
+                .border_radius(10)
+                .clip(true)
+                .filter(Filter::new().grayscale(1).brightness(brightness))
+        })
+}
+
+// example: 16-9
 fn wide() -> impl IntoView {
-    let photo = Asset::from(include_bytes!("../../assets/images/landscape.png").as_slice());
-    column(
-        node()
-            .style(
-                style()
-                    .flex_direction(kivact::style::FlexDirection::Column)
-                    .width(pct(100))
-                    .aspect_ratio(16.0 / 9.0)
-                    .overflow(kivact::style::Overflow::Hidden),
-            )
-            .child(
-                image(photo)
-                    .fit(ImageFit::Cover)
-                    .name("Mountains under a pale sun")
-                    .style(style().size(pct(100), pct(100))),
-            ),
-    )
-    .style(style().width(450))
+    photo(16.0 / 9.0)
 }
 // end example
 
-// example: square
+// example: 21-9
+fn film() -> impl IntoView {
+    photo(21.0 / 9.0)
+}
+// end example
+
+// example: 1-1
 fn square() -> impl IntoView {
-    let photo = Asset::from(include_bytes!("../../assets/images/landscape.png").as_slice());
-    column(
-        node()
-            .style(
-                style()
-                    .flex_direction(kivact::style::FlexDirection::Column)
-                    .width(pct(100))
-                    .aspect_ratio(1.0)
-                    .overflow(kivact::style::Overflow::Hidden),
-            )
-            .child(
-                image(photo)
-                    .fit(ImageFit::Cover)
-                    .name("Mountains under a pale sun")
-                    .style(style().size(pct(100), pct(100))),
-            ),
-    )
-    .style(style().width(200))
+    photo(1.0)
 }
 // end example
 
-// example: portrait
-fn portrait() -> impl IntoView {
-    column(
-        node()
-            .style(
-                style()
-                    .flex_direction(kivact::style::FlexDirection::Column)
-                    .width(pct(100))
-                    .aspect_ratio(3.0 / 4.0)
-                    .overflow(kivact::style::Overflow::Hidden),
-            )
-            .child(
-                column(text("3 / 4")).style(
-                    style()
-                        .height(pct(100))
-                        .align_items(Align::Center)
-                        .justify_content(Justify::Center)
-                        .background(basic::MUTED),
-                ),
-            ),
-    )
-    .style(style().width(150))
+// example: 9-16
+fn tall() -> impl IntoView {
+    photo(9.0 / 16.0)
 }
 // end example

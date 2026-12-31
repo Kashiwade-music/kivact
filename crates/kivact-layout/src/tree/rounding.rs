@@ -28,17 +28,17 @@ pub(super) fn touch(
 }
 
 /// The rounded copy of `unrounded`, whose parent's cumulative origin is `cum`
-/// (the `layout` part of taffy 0.14's `round_layout_inner`, and its
+/// (the `layout` part of taffy 0.15's `round_layout_inner`, and its
 /// `round_scrollable_overflow_rect`: the same arithmetic in the same order,
-/// with taffy's `round`). Taffy 0.15 rounds a location from the cumulative
-/// position instead; this crate keeps the parent-relative rounding, so the
-/// upgrade moves no rounded box.
+/// with taffy's `round`). A location is rounded from the cumulative position,
+/// so the rounding of nested boxes does not add up: every edge lands at most
+/// half a pixel from its unrounded place in the window.
 pub(super) fn rounded(unrounded: Layout, cum: (f32, f32)) -> Layout {
     let mut layout = unrounded;
     let x = cum.0 + unrounded.location.x;
     let y = cum.1 + unrounded.location.y;
-    layout.location.x = round(unrounded.location.x);
-    layout.location.y = round(unrounded.location.y);
+    layout.location.x = round(x) - round(cum.0);
+    layout.location.y = round(y) - round(cum.1);
     layout.size.width = round(x + unrounded.size.width) - round(x);
     layout.size.height = round(y + unrounded.size.height) - round(y);
     layout.scrollbar_size.width = round(unrounded.scrollbar_size.width);

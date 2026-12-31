@@ -62,4 +62,8 @@ recipe_table! {
     TextAreaTheme {
         root(root_recipe): TextInputState = text_area,
     }
+    settings {
+        /// The fewest rows of text a text area without `.rows(..)` is as high as.
+        min_rows(min_rows_value): usize = 3,
+    }
 }

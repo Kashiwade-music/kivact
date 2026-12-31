@@ -10,12 +10,13 @@ use crate::model::semantics::semantic_role;
 use crate::tree::node::HostNode;
 use kivact_types::{
     Align, FlexDirection, Justify, LayoutCheck, LayoutFinding, LayoutLimit, LayoutProps,
-    LayoutRule, NodeId, Position, Rect,
+    LayoutRule, NodeId, Position, Rect, TextWrap,
 };
 
-/// How far (px) the whole-pixel layout can move a box from its ideal
-/// place.
-const PIXEL_ROUNDING: f64 = 0.5;
+/// How far (px) the whole-pixel layout can move a box from its ideal place in
+/// another box: half a pixel for each of the two, which are rounded on their
+/// own.
+const PIXEL_ROUNDING: f64 = 1.0;
 
 /// The findings of the texts in the subtree of `scope` (the whole tree
 /// without one), in tree order.
@@ -36,7 +37,7 @@ pub(crate) fn layout_findings(
     let mut stack = vec![start];
     while let Some(id) = stack.pop() {
         let Some(n) = host.node(id) else { continue };
-        if n.hidden() || ignores(n, check) {
+        if n.hidden() || n.visibility_hidden() || ignores(n, check) {
             continue;
         }
         if n.kind() == NodeType::Text || host.slots.editors[n.index.0].is_some() {
@@ -110,13 +111,16 @@ pub(crate) fn text_findings(
             .filter(|(by, _)| *by > tolerance)
             .collect();
         if let Some(most) = cut.iter().map(|(by, _)| *by).reduce(f64::max) {
+            clipped_at = Some(clip.node);
+            if is_collapsed(host, clip.node) {
+                break;
+            }
             let rect = cut
                 .iter()
                 .map(|(_, r)| *r)
                 .reduce(|a, b| a.union(b))
                 .unwrap_or(text);
             push(LayoutRule::ClippedWithoutEllipsis, most, rect, clip.rect);
-            clipped_at = Some(clip.node);
             break;
         }
     }
@@ -153,11 +157,41 @@ pub(crate) fn text_findings(
     text_alignment_findings(host, check, id, &shaped, &up, vp, &mut push);
 }
 
-/// Whether the role of `id` expects its text on one line.
+/// Whether a control that says it is collapsed controls `id`: "Show more" under
+/// a shortened code block. What it cuts comes back when it opens.
+fn is_collapsed(host: &Model, id: NodeId) -> bool {
+    host.tree.nodes.iter().any(|(_, node)| {
+        node.semantics().is_some_and(|semantics| {
+            semantics.expanded == Some(false)
+                && semantics.controls.iter().any(|target| target.node == id)
+        })
+    })
+}
+
+/// Whether the role of `id` expects its text on one line. The header of a
+/// disclosure (it is expanded or not, and opens no popup) is a title: it may
+/// wrap although it is a button.
 fn single_line(host: &Model, id: NodeId, check: &LayoutCheck) -> bool {
     host.node(id)
+        .filter(|node| {
+            node.semantics()
+                .is_none_or(|s| s.expanded.is_none() || s.has_popup.is_some())
+        })
         .and_then(|node| semantic_role(node, host.slots.editors[node.index.0].is_some()))
         .is_some_and(|r| check.single_line_roles.contains(&r))
+}
+
+/// Whether the text `id` or a box around it, up to `owner`, asks for wrapping
+/// itself: a chat bubble that can be pressed is a button with prose in it.
+fn wraps_by_request(host: &Model, id: NodeId, up: &[NodeId], owner: NodeId) -> bool {
+    let asks = |id: NodeId| {
+        host.node(id)
+            .and_then(|node| node.text())
+            .and_then(|text| text.wrap)
+            .is_some_and(|wrap| wrap != TextWrap::NoWrap)
+    };
+    let below = up.iter().copied().take_while(|above| *above != owner);
+    std::iter::once(id).chain(below).chain([owner]).any(asks)
 }
 
 /// Whether each of `boxes` (the ancestors of `child`, nearest first)
@@ -237,6 +271,7 @@ fn text_alignment_findings(
             .chain(up.iter().copied())
             .find(|a| single_line(host, *a, check));
         if let (false, Some(owner)) = (clamped, owner)
+            && !wraps_by_request(host, id, up, owner)
             && let Some(limit) = host.rect(owner)
         {
             let extra = shaped.lines[1..].iter().map(|l| l.height).sum();
@@ -259,7 +294,7 @@ fn text_alignment_findings(
             let content = visual::text_box(host, v);
             let middle = line.baseline - line.cap_height / 2.0;
             let off = (middle - (content.y + content.height / 2.0)).abs();
-            // The layout rounds boxes to whole pixels: half a pixel of
+            // The layout rounds boxes to whole pixels: a pixel of
             // slack on top, or an odd leftover would always be off.
             let allowed = check
                 .center_tolerance

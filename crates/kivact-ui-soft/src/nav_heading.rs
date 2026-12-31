@@ -310,7 +310,8 @@ fn heading_content(
 ) -> View {
     // The heading collapses to its icon while the sidebar around it is an icon column.
     let sidebar = kivact::ui::use_sidebar();
-    let rail = kivact::state::memo(move || sidebar.is_some_and(|sidebar| sidebar.icon_only()));
+    let rail =
+        kivact::state::memo(move || sidebar.is_some_and(|sidebar| sidebar.is_icon_only().get()));
     let has_icon = glyph.is_some();
     let interactive = menu.is_some() || presses.heading.is_some();
     let trigger = move |open: Value<bool>, menu: bool| {

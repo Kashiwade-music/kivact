@@ -10,7 +10,10 @@ fn picker() -> impl Element {
         signal(None::<&str>),
         signal(String::new()),
         signal(false),
-        ComboboxOptions::default(),
+        ComboboxOptions {
+            auto_highlight: true,
+            ..ComboboxOptions::default()
+        },
     );
     column((
         node()
@@ -111,7 +114,7 @@ fn multiple_combobox_keeps_active_descendant_separate_from_chosen_options() {
                 selected,
             )
             .label("Fruit")
-            .chips(),
+            .layout(kivact::ui::ComboboxLayout::chips()),
         )
     });
     let input = screen.get_by_role(Role::ComboBox, "Fruit");

@@ -208,14 +208,20 @@ fn splitters_set_value_step_reset_and_drag_between_two_neighbors() {
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }
 
+/// The label of the Text tab: the middle of so short a tab is the edge of its
+/// close button.
+fn text_label(screen: &Screen) -> Locator<'_> {
+    screen.get_by_role(Role::Tab, "Text").get_by_text("Text")
+}
+
 #[test]
 fn tab_drags_split_right_and_bottom_and_keep_panels_mounted() {
     let (screen, probe) = mount_dock();
-    screen.get_by_role(Role::Tab, "Text").click();
+    text_label(&screen).click();
     screen.get_by_role(Role::Button, "text count 0").click();
     let viewer = panel(&screen, "Viewer 1");
     drag_to(
-        &screen.get_by_role(Role::Tab, "Text"),
+        &text_label(&screen),
         Point::new(viewer.x + viewer.width * 0.92, viewer.center().y),
     );
     let layout = probe.layout.get_untracked();
@@ -372,13 +378,9 @@ fn a_tab_press_that_stays_inside_the_threshold_neither_drags_nor_captures() {
     let (screen, probe) = mount_dock();
     // A click on a tab activates it; activate Text first so the press below
     // tests only that a press inside the slop neither drags nor captures.
-    screen.get_by_role(Role::Tab, "Text").click();
+    text_label(&screen).click();
     let before = probe.layout.get_untracked();
-    let at = screen
-        .get_by_role(Role::Tab, "Text")
-        .rect()
-        .expect("laid out")
-        .center();
+    let at = text_label(&screen).rect().expect("laid out").center();
     screen.mouse_move(at.x, at.y);
     screen.mouse_down(MouseButton::Primary);
     screen.mouse_move(at.x + 3.0, at.y);

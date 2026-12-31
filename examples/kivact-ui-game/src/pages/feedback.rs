@@ -71,7 +71,9 @@ fn system_banners() -> impl kivact::view::Element {
                         .on_press(move || {
                             use_toaster().push(
                                 Toast::new("Planned maintenance")
-                                    .body("10/05 02:00–04:00 JST · the API becomes read-only.")
+                                    .description(
+                                        "10/05 02:00–04:00 JST · the API becomes read-only.",
+                                    )
                                     .tone(Tone::Warning)
                                     .duration(Some(Duration::from_secs(6))),
                             );
@@ -146,7 +148,7 @@ fn inline_alerts(
                                 .on_press(move || {
                                     use_toaster().push(
                                         Toast::new("Update started")
-                                            .body("Certificate renewal started.")
+                                            .description("Certificate renewal started.")
                                             .tone(Tone::Info)
                                             .duration(Some(Duration::from_secs(4))),
                                     );
@@ -199,7 +201,7 @@ fn toast_actions() -> impl kivact::view::Element {
                             .on_press(move || {
                                 use_toaster().push(
                                     Toast::new(label)
-                                        .body("Hovering pauses the auto-dismiss timer.")
+                                        .description("Hovering pauses the auto-dismiss timer.")
                                         .tone(tone)
                                         .duration(Some(Duration::from_millis(4200))),
                                 );

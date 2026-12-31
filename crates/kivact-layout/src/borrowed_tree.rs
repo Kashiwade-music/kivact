@@ -47,8 +47,9 @@ pub trait LayoutTree {
     fn flow(&self, slot: usize) -> Flow;
     /// Raw layout properties and the raw hidden flag of a live slot.
     fn layout_props(&self, slot: usize) -> (Option<&kivact_types::LayoutProps>, bool);
-    /// The anchor whose current layout width floors this overlay, if requested.
-    fn overlay_width_anchor(&self, slot: usize) -> Option<kivact_types::NodeId>;
+    /// The anchor whose current layout width, with the px added to it, floors
+    /// this overlay, if requested.
+    fn overlay_width_anchor(&self, slot: usize) -> Option<(kivact_types::NodeId, f64)>;
     /// The opted-in viewport fitting policy for this overlay.
     fn overlay_fit(&self, slot: usize) -> Option<kivact_types::OverlayFit>;
 }

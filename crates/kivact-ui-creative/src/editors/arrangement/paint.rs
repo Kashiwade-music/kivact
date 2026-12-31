@@ -20,6 +20,7 @@ pub(crate) fn paint(d: &mut Draw, size: Size, state: State) {
     let pan = state.offset.get();
     let pan_y = clamp_pan_y(&tracks, size.height, pan.y);
     let selected = state.selection.get();
+    let selected_point = state.point.get();
     let regions = state.regions.get();
     let frame = PaintFrame {
         state,
@@ -30,6 +31,7 @@ pub(crate) fn paint(d: &mut Draw, size: Size, state: State) {
         pan,
         pan_y,
         selected,
+        selected_point,
         regions,
     };
     frame.grid(d);
@@ -70,6 +72,7 @@ struct PaintFrame {
     pan: Point,
     pan_y: f64,
     selected: Vec<u64>,
+    selected_point: Option<(u64, u64)>,
     regions: crate::editors::arrangement::a11y::targets::Regions,
 }
 impl PaintFrame {
@@ -357,6 +360,13 @@ impl PaintFrame {
             } else {
                 path.line_to(point)
             };
+            if self.selected_point == Some((track.id, knot.id)) {
+                d.rounded_rect(
+                    Rect::new(point.x - 6.0, point.y - 6.0, 12.0, 12.0),
+                    6.0,
+                    crate::color::ACCENT,
+                );
+            }
             d.rounded_rect(
                 Rect::new(point.x - 3.5, point.y - 3.5, 7.0, 7.0),
                 3.5,

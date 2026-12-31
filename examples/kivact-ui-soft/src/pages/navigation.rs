@@ -50,40 +50,35 @@ pub(super) fn example_sidebar() -> Node {
     {
         let selected = signal("Documents");
         let open = signal(true);
-        let menu = sidebar().content(
-            sidebar_group("Workspace").content(
-                sidebar_menu(vec![
+        let menu = move || {
+            sidebar().content(
+                sidebar_group("Workspace").content(sidebar_menu((
                     sidebar_menu_button("Documents")
                         .icon(icon("columns-2"))
                         .active(move || selected.get() == "Documents")
-                        .on_press(move || selected.set("Documents"))
-                        .into_view(),
+                        .on_press(move || selected.set("Documents")),
                     sidebar_menu_button("Activity")
                         .icon(icon("clock"))
-                        .sub(sidebar_menu(vec![
+                        .sub(sidebar_menu(
                             sidebar_menu_button("Recent activity")
                                 .active(move || selected.get() == "Recent activity")
-                                .on_press(move || selected.set("Recent activity"))
-                                .into_view(),
-                        ]))
-                        .into_view(),
-                ])
-                .into_view(),
-            ),
-        );
+                                .on_press(move || selected.set("Recent activity")),
+                        )),
+                ))),
+            )
+        };
         labelled(
             "Select a page or collapse to the icon rail",
-            (sidebar_provider(
+            sidebar_provider(
                 open,
-                menu.into_view(),
+                menu,
                 column((
                     sidebar_trigger(),
                     text(move || format!("Current page: {}", selected.get())),
-                ))
-                .into_view(),
+                )),
             )
             .collapsible(SidebarCollapsible::Icon)
-            .style(style().height(180)),),
+            .style(style().width(480).height(180)),
         )
     }
 }

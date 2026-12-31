@@ -347,7 +347,7 @@ fn avatar_tooltip_shows(opts: RenderOptions, name: &'static str, show: Option<bo
             Some(show) => avatar.name_tooltip(show),
             None => avatar,
         };
-        ((), row((avatar,)).style(style().padding(40)))
+        ((), row(avatar).style(style().padding(40)))
     });
     screen.get_by_role(Role::Image, name).hover();
     screen.advance(std::time::Duration::from_millis(1000));
@@ -385,16 +385,16 @@ fn table_row_selected_is_exposed_and_styled() {
     let (screen, chosen) = mount_with(opts, || {
         let chosen = signal(0usize);
         let data_row = |index: usize, label: &'static str| {
-            kivact::ui::table_row((kivact::ui::table_cell(label).style(style().height(32)),))
+            kivact::ui::table_row(kivact::ui::table_cell(label).style(style().height(32)))
                 .selected(move || chosen.get() == index)
                 .test_id(label)
         };
         (
             chosen,
-            kivact::ui::table((kivact::ui::table_body((
+            kivact::ui::table(kivact::ui::table_body((
                 data_row(0, "first"),
                 data_row(1, "second"),
-            )),)),
+            ))),
         )
     });
     let row_named = |label: &str| screen.get_by_test_id(label);
@@ -418,7 +418,7 @@ struct Marked;
 impl kivact::ui::theme::Variant for Marked {}
 
 /// A recipe that paints red when the component has the `Marked` variant.
-fn red_when_marked(base: Style, look: &Look<kivact::custom::PartState>) -> Style {
+fn red_when_marked<S>(base: Style, look: &Look<S>) -> Style {
     match look.variant::<Marked>() {
         Some(Marked) => base.background(rgb(0xff0000)),
         None => base,

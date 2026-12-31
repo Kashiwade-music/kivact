@@ -1,24 +1,31 @@
-//! Catalog page of Switch: basic, description, disabled and settings.
+//! Catalog page of Switch: label, card, disabled, sizes and invalid.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
 use kivact::prelude::*;
-use kivact_ui_basic as basic;
+use kivact::ui::{FieldOrientation, FieldVariant};
 
 pub(crate) fn page() -> Page {
     Page::new("switch", "Switch", "Components", include_str!("switch.rs"))
-        .description("A switch that turns on and off. It is the standard kivact::ui::switch in the Lyra look.")
-        .usage("use kivact::prelude::*;\nuse kivact_ui_basic as basic;")
+        .description("A switch that turns a setting on and off. It is the standard kivact::ui::switch in the Lyra look.")
+        .usage("use kivact::prelude::*;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
             "basic",
             "Basic",
-            "Pass a label and a signal. Click or Space toggles it.",
+            "Pass a label and a bool signal. A click or Space turns it over.",
             basic,
         ))
         .example(Example::new(
             "description",
-            "With description",
-            "An example with a supporting sentence under the label.",
+            "With Description",
+            "FieldVariant::Card makes the whole field pressable; selected tints it while the switch is on.",
             description,
+        ))
+        .example(Example::new(
+            "label",
+            "With Label",
+            "The switch draws its label, and a press on the label turns it over too.",
+            with_label,
         ))
         .example(Example::new(
             "disabled",
@@ -27,62 +34,62 @@ pub(crate) fn page() -> Page {
             disabled,
         ))
         .example(Example::new(
+            "sizes",
+            "Sizes",
+            "ControlSize::Small is a smaller switch beside the same label.",
+            sizes,
+        ))
+        .example(Example::new(
             "invalid",
             "Invalid",
-            "invalid set to true makes the border the destructive color and adds a faint ring.",
+            "invalid draws the border and the ring in the destructive color.",
             invalid,
-        ))
-        .example(Example::new(
-            "settings",
-            "Settings list",
-            "An example of a settings list with several switches. Each switch holds its state in its own signal.",
-            settings,
-        ))
-        .example(Example::new(
-            "field",
-            "In a field",
-            "With Horizontal in basic::field, the label and the description sit on the left and the switch on the right.",
-            in_field,
         ))
 }
 
 // example: basic
 fn basic() -> impl IntoView {
-    let airplane = signal(false);
-    column((
-        switch("Airplane mode", airplane),
-        text(move || {
-            if airplane.get() {
-                "Radios are off".to_string()
-            } else {
-                "Radios are on".to_string()
-            }
-        })
-        .style(style().font_size(12)),
-    ))
-    .style(style().gap(12))
+    switch("Airplane Mode", signal(false))
 }
 // end example
 
 // example: description
 fn description() -> impl IntoView {
-    let emails = signal(true);
-    column((
-        switch("Marketing emails", emails),
-        basic::muted("Receive emails about new products and features.")
-            .style(style().padding_left(44)),
-    ))
-    .style(style().gap(4))
+    let shared = signal(false);
+    field(
+        "Share across devices",
+        switch("Share across devices", shared),
+    )
+    .hint("Focus is shared across devices, and turns off when you leave the app.")
+    .orientation(FieldOrientation::Horizontal)
+    .variant(FieldVariant::Card)
+    .selected(shared)
+}
+// end example
+
+// example: label
+fn with_label() -> impl IntoView {
+    switch("Bluetooth", signal(true))
 }
 // end example
 
 // example: disabled
 fn disabled() -> impl IntoView {
     column((
-        switch("Disabled off", signal(false)).disabled(true),
-        switch("Disabled on", signal(true)).disabled(true),
+        switch("Disabled (Unchecked)", signal(false)).disabled(true),
+        switch("Disabled (Checked)", signal(true)).disabled(true),
     ))
-    .style(style().gap(12))
+    .style(style().gap(48))
+}
+// end example
+
+// example: sizes
+fn sizes() -> impl IntoView {
+    column((
+        switch("Small", signal(false)).size(ControlSize::Small),
+        switch("Default", signal(false)),
+    ))
+    .style(style().gap(48))
 }
 // end example
 
@@ -90,26 +97,5 @@ fn disabled() -> impl IntoView {
 fn invalid() -> impl IntoView {
     let agreed = signal(false);
     switch("Share usage data", agreed).invalid(move || !agreed.get())
-}
-// end example
-
-// example: settings
-fn settings() -> impl IntoView {
-    column((
-        switch("Share across devices", signal(true)),
-        switch("Notify me about replies", signal(false)),
-        switch("Use compact density", signal(false)),
-    ))
-    .style(style().gap(12))
-}
-// end example
-
-// example: field
-fn in_field() -> impl IntoView {
-    let on = signal(false);
-    kivact::ui::field("Share across devices", switch("Share across devices", on))
-        .hint("Focus is shared across devices.")
-        .style(style().flex_direction(kivact::style::FlexDirection::Row))
-        .style(style().width(420))
 }
 // end example

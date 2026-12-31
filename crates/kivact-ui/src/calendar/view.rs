@@ -1,13 +1,13 @@
 //! Role: The Calendar component and the month panels view it builds.
 
-use super::state::Shared;
+use super::state::{MonthBounds, Shared};
 use crate::calendar::CalendarCaption;
 use crate::calendar::CalendarEvent;
 use crate::calendar::look::CalendarTheme;
 use kivact_core::custom::Caller;
 use kivact_core::i18n::{CalendarDate, CalendarMonth, DateRange, Weekday};
 use kivact_core::state::{Callback, IntoValue, Signal, Value, memo, on_mount, signal};
-use kivact_core::style::style;
+use kivact_core::style::{Style, style};
 use kivact_core::view::{Element, IntoView, LiveRegion, Node, Role, View, dynamic, node, row};
 use kivact_interaction::{
     CalendarOptions, CalendarSelection, MonthSwipeApi, MonthSwipePhase, Tone, use_calendar_grid,
@@ -16,9 +16,11 @@ use kivact_interaction::{
 use kivact_macros::component;
 use std::rc::Rc;
 
-/// A month calendar (`Calendar`) with a single-day or ordered range selection.
+/// A month calendar (`Calendar`) for one day, several days or a range.
 ///
-/// Created by [`calendar`] with a single-date or range binding. The days form
+/// The signal decides what is chosen: `Option<CalendarDate>` holds one day,
+/// `Vec<CalendarDate>` several days in calendar order, and `Option<DateRange>`
+/// a range. The days form
 /// a grid: the arrow keys move by a day or a week, Home and End go to the start
 /// and end of the week, PageUp and PageDown move a month (a year with Shift),
 /// and Enter, Space or a click chooses the day. Dates the
@@ -30,16 +32,41 @@ use std::rc::Rc;
 /// `calendar.previous`, `calendar.next`, `calendar.month` and `calendar.year`
 /// messages.
 ///
-/// Setters: `touch` (day cells at least 44 px), `default_month`,
-/// `disabled_dates`, `number_of_months`, `caption`, `show_outside_days`,
-/// `week_start`, `on_commit`, `autofocus`, `month` (the shown month, written
-/// by paging), `today`, `min` and `max` (inclusive date bounds), `min_span`
-/// and `max_span` (inclusive day count of a range), `variable_rows`, `marks`,
-/// `events`, `weekend`, `year_navigation`, `month_title`, `range`, and
-/// `on_activate`.
+/// - `month` is the first shown month, written by paging; `default_month` only
+///   starts it. `number_of_months` shows several side by side.
+/// - `min` and `max` are the first and last day that can be chosen; paging stops
+///   at their months. `min_span` and `max_span` bound the days of a range.
+/// - `caption` titles each month with a text, or with a select for the month, the
+///   year or both. The years go from `min` to `max` (without them, the last
+///   hundred).
+///   `month_title` writes the text, `year_navigation` adds buttons for a year.
+/// - `show_outside_days` (true) draws the days of the neighbouring months, as
+///   far as the calendar can page to them.
+///   `fixed_weeks` always draws six weeks, so the height does not change.
+///   `show_week_numbers` numbers the weeks.
+/// - `cell_size` is the side of a day in px; `touch` makes it at least 44.
+/// - `day_note` writes a short text under a day, `day_style` styles a day, and
+///   `marks`, `weekend` and `events` mark days with a tone or colored dots.
+/// - `on_commit` and `on_activate` run when a choice is complete.
+///
+/// ```no_run
+/// use kivact::i18n::{CalendarDate, Weekday};
+/// use kivact::prelude::*;
+///
+/// fn nights() -> impl IntoView {
+///     let chosen = signal(Vec::<CalendarDate>::new());
+///     kivact::ui::calendar(chosen)
+///         .cell_size(48.0)
+///         .day_note(|day: CalendarDate| {
+///             let price = if day.weekday() == Weekday::Saturday { "$120" } else { "$100" };
+///             Some(price.to_owned())
+///         })
+/// }
+/// ```
 #[component]
 pub fn calendar(
     selected: CalendarSelection,
+    cell_size: Option<Value<f64>>,
     #[prop(default = false)] touch: bool,
     default_month: Option<CalendarMonth>,
     disabled_dates: Option<Rc<dyn Fn(CalendarDate) -> bool>>,
@@ -55,7 +82,10 @@ pub fn calendar(
     #[prop(default = None::<CalendarDate>)] max: Value<Option<CalendarDate>>,
     #[prop(default = 1u32)] min_span: Value<u32>,
     #[prop(default = None::<u32>)] max_span: Value<Option<u32>>,
-    #[prop(default = false)] variable_rows: Value<bool>,
+    #[prop(default = false)] fixed_weeks: Value<bool>,
+    #[prop(default = false)] show_week_numbers: Value<bool>,
+    day_note: Option<Rc<dyn Fn(CalendarDate) -> Option<String>>>,
+    day_style: Option<Rc<dyn Fn(CalendarDate) -> Style>>,
     marks: Option<Rc<dyn Fn(CalendarDate) -> Option<Tone>>>,
     events: Option<Value<Vec<CalendarEvent>>>,
     weekend: Option<Rc<dyn Fn(Weekday) -> Option<Tone>>>,
@@ -67,10 +97,12 @@ pub fn calendar(
 ) -> impl Element {
     let variants = caller.variants();
     let root = node().with_node(|root| root.role(Role::Group));
-    let base = memo(|| {
-        kivact_core::style::use_theme()
-            .get()
-            .get(&crate::calendar::look::CELL_SIZE_VAR)
+    let base = cell_size.unwrap_or_else(|| {
+        memo(|| {
+            kivact_core::style::use_theme()
+                .get()
+                .get(&crate::calendar::look::CELL_SIZE_VAR)
+        })
     });
     let cell_size = if touch {
         memo(move || base.get().max(44.0))
@@ -79,6 +111,7 @@ pub fn calendar(
     };
     let anchor = match selected {
         CalendarSelection::Single(value) => value.get_untracked(),
+        CalendarSelection::Multiple(value) => value.with_untracked(|days| days.first().copied()),
         CalendarSelection::Range(value) => value.get_untracked().map(|r| r.start()),
     };
     let today: Value<CalendarDate> =
@@ -112,11 +145,15 @@ pub fn calendar(
     let shown = Shown {
         count: number_of_months,
         caption,
+        bounds: month_bounds(caption, today, min, max),
         week_start,
         selection: selected,
         outside: show_outside_days,
         today,
-        variable_rows,
+        fixed_weeks,
+        week_numbers: show_week_numbers,
+        day_note,
+        day_style,
         events,
         year_navigation,
         range,
@@ -149,6 +186,26 @@ pub fn calendar(
     )
     .part(swipe.area())
     .child((body, status))
+}
+
+/// The months a calendar can page to: those of `min` and `max`. A year select
+/// needs an end on both sides, so without one they reach from a hundred
+/// years ago to the end of this year.
+fn month_bounds(
+    caption: Value<CalendarCaption>,
+    today: Value<CalendarDate>,
+    min: Value<Option<CalendarDate>>,
+    max: Value<Option<CalendarDate>>,
+) -> Value<MonthBounds> {
+    memo(move || {
+        let ends = caption.get().selects_year().then(|| today.get().year());
+        let first = ends.map(|year| CalendarMonth::new(year - 100, 1));
+        let last = ends.map(|year| CalendarMonth::new(year, 12));
+        MonthBounds {
+            first: min.get().map(CalendarDate::month_of).or(first),
+            last: max.get().map(CalendarDate::month_of).or(last),
+        }
+    })
 }
 
 /// The date rule a calendar applies to its days: none means every date is
@@ -197,6 +254,7 @@ pub(crate) fn range_validator(calendar: &Calendar) -> impl Fn(DateRange) -> bool
     }
 }
 
+/// What the next press of a range calendar does, for assistive technology.
 fn range_prompt(
     grid: kivact_interaction::CalendarGridApi,
     selection: CalendarSelection,
@@ -208,20 +266,16 @@ fn range_prompt(
     let start = kivact_core::i18n::message("calendar.range.pick_start", "Pick a start date");
     let end = kivact_core::i18n::message("calendar.range.pick_end", "Pick an end date");
     Some(
-        kivact_core::view::text(move || {
-            if picking.get() {
-                end.get()
-            } else {
-                start.get()
-            }
-        })
-        .role(Role::Status)
-        .live_region(LiveRegion::Polite)
-        .style(
-            style()
-                .font_size(12)
-                .color(kivact_core::style::color::TEXT_MUTED),
-        ),
+        node()
+            .role(Role::Status)
+            .name(move || {
+                if picking.get() {
+                    end.get()
+                } else {
+                    start.get()
+                }
+            })
+            .live_region(LiveRegion::Polite),
     )
 }
 
@@ -239,11 +293,15 @@ struct CalendarRules {
 struct Shown {
     count: Value<usize>,
     caption: Value<CalendarCaption>,
+    bounds: Value<MonthBounds>,
     week_start: Option<Value<Weekday>>,
     selection: CalendarSelection,
     outside: Value<bool>,
     today: Value<CalendarDate>,
-    variable_rows: Value<bool>,
+    fixed_weeks: Value<bool>,
+    week_numbers: Value<bool>,
+    day_note: Option<Rc<dyn Fn(CalendarDate) -> Option<String>>>,
+    day_style: Option<Rc<dyn Fn(CalendarDate) -> Style>>,
     events: Value<Vec<CalendarEvent>>,
     year_navigation: Value<bool>,
     range: Value<Option<DateRange>>,
@@ -322,33 +380,33 @@ fn month_panels(
     shared: Rc<Shared>,
     autofocus: kivact_core::state::MachineHandle<super::navigation::FocusSnapshot>,
 ) -> View {
-    let grid = shared.grid;
-    let month = shared.month;
-    let first = grid.week_start();
+    let (grid, swipe) = (shared.grid, shared.swipe);
     let names = Rc::new(super::caption::Names::new());
-    let swipe = shared.swipe;
-    let rtl = kivact_core::view::use_direction();
-    dynamic(
-        move || (month.get(), first.get()),
-        move |(month, first)| {
-            let entering = swipe
-                .phase()
-                .get_untracked()
-                .entering(rtl == kivact_core::view::ReadingDirection::Rtl);
-            let panels = (0..shared.count)
-                .map(|i| {
-                    let shown = month.add_months(i as i32);
-                    super::panel::month_panel(&shared, &names, i, shown, first, entering)
-                })
-                .collect::<Vec<_>>();
-            on_mount(move || {
-                autofocus.send(grid);
-                swipe.entered();
-            });
-            row(panels).style(style().gap(16))
-        },
-    )
-    .into_view()
+    let is_rtl = kivact_core::view::use_direction() == kivact_core::view::ReadingDirection::Rtl;
+    let panels = (0..shared.count)
+        .map(|index| {
+            let (days, day_names) = (shared.clone(), names.clone());
+            super::panel::month_panel(&shared, &names, index, move |month, first| {
+                let entering = swipe.phase().get_untracked().entering(is_rtl);
+                if index == 0 {
+                    on_mount(move || {
+                        autofocus.send(grid);
+                        swipe.entered();
+                    });
+                }
+                super::panel::month_weeks(&days, &day_names, month, first, entering)
+            })
+        })
+        .collect::<Vec<_>>();
+    row(panels)
+        .style(
+            style().gap(
+                kivact_core::style::use_theme()
+                    .get()
+                    .get(&crate::calendar::look::MONTH_GAP_VAR),
+            ),
+        )
+        .into_view()
 }
 
 /// Construct the reactive month body from independent calendar presentation inputs.
@@ -363,11 +421,15 @@ fn calendar_body(
     let Shown {
         count,
         caption,
+        bounds,
         week_start,
         selection,
         outside,
         today,
-        variable_rows,
+        fixed_weeks,
+        week_numbers,
+        day_note,
+        day_style,
         events,
         year_navigation,
         range,
@@ -400,9 +462,13 @@ fn calendar_body(
                 month,
                 count,
                 caption,
+                bounds,
                 outside,
                 today,
-                variable_rows,
+                fixed_weeks,
+                week_numbers,
+                day_note: day_note.clone(),
+                day_style: day_style.clone(),
                 marks: marks.clone(),
                 events,
                 weekend: weekend.clone(),

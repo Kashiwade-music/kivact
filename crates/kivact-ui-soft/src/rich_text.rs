@@ -257,7 +257,6 @@ pub fn rich_text_editor(
                             }
                         })
                     })
-                    .wrap(true)
                     .rows(6..=16)
                     .into_view()
             }

@@ -4,21 +4,22 @@ use crate::axis::AxisScale;
 use crate::model::{PlotModel, PlotView};
 use kivact::geometry::{Point, Rect, Size};
 
-/// The space the axes and the title take around the plot, in logical px.
+/// The space the axes and the titles take around the plot, in logical px. The
+/// title and the title of the y axis share the row above it.
 const LEFT: f64 = 64.0;
 const RIGHT: f64 = 16.0;
 const BOTTOM: f64 = 40.0;
-const TOP_WITH_TITLE: f64 = 24.0;
+const TOP_WITH_TITLES: f64 = 24.0;
 const TOP: f64 = 8.0;
 
 /// The plot area of a canvas of `size` for `model`: the rectangle the grid,
 /// the series and the readouts are drawn in. Its width or height is not
 /// positive when the canvas leaves no room.
 pub(crate) fn plot_area(size: Size, model: &PlotModel) -> Rect {
-    let top = if model.title.is_empty() {
+    let top = if model.title.is_empty() && model.y.label.is_empty() {
         TOP
     } else {
-        TOP_WITH_TITLE
+        TOP_WITH_TITLES
     };
     Rect::new(
         LEFT,
@@ -160,12 +161,17 @@ mod tests {
     }
 
     #[test]
-    fn a_plot_area_leaves_room_for_the_axes_and_the_title() {
+    fn a_plot_area_leaves_room_for_the_axes_and_the_titles() {
         let size = Size::new(400.0, 240.0);
-        let plain = plot_area(size, &model(""));
+        let bare = PlotModel::new(PlotAxis::new("x"), PlotAxis::new(""));
+        let plain = plot_area(size, &bare);
         assert_eq!(plain, Rect::new(64.0, 8.0, 320.0, 192.0));
-        let titled = plot_area(size, &model("Response"));
-        assert_eq!(titled.y, 24.0);
+        assert_eq!(plot_area(size, &bare.title("Response")).y, 24.0);
+        assert_eq!(
+            plot_area(size, &model("")).y,
+            24.0,
+            "the title of the y axis"
+        );
         assert!(within(plain, Point::new(64.0, 200.0)));
         assert!(!within(plain, Point::new(63.9, 200.0)));
     }

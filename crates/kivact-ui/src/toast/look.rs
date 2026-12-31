@@ -45,9 +45,6 @@ pub(crate) fn toast(t: &Theme, state: &Look<ToastState>) -> Style {
         Tone::Accent => kivact_core::style::color::ACCENT,
     };
     style()
-        .flex_direction(FlexDirection::Row)
-        .align_items(Align::Start)
-        .gap(t.get(&kivact_core::style::space::MD_VAR))
         .padding(t.get(&kivact_core::style::space::LG_VAR))
         .background(kivact_core::style::color::RAISED)
         .border(1, kivact_core::style::color::BORDER)
@@ -59,6 +56,23 @@ pub(crate) fn toast(t: &Theme, state: &Look<ToastState>) -> Style {
             12,
             kivact_core::style::color::SHADOW,
         ))
+}
+
+/// The icon, the texts and the buttons in a row.
+pub(crate) fn toast_content(t: &Theme, _: &Look<ToastState>) -> Style {
+    style()
+        .flex_direction(FlexDirection::Row)
+        .align_items(Align::Start)
+        .gap(t.get(&kivact_core::style::space::MD_VAR))
+}
+
+/// The title over the description.
+pub(crate) fn toast_text(_: &Theme, _: &Look<ToastState>) -> Style {
+    style()
+        .flex_direction(FlexDirection::Column)
+        .flex_grow(1)
+        .flex_shrink(1)
+        .min_width(0)
 }
 
 /// The tone's icon box: 16 px in the tone's color.
@@ -77,7 +91,7 @@ pub(crate) fn toast_title(t: &Theme, _: &Look<ToastState>) -> Style {
     style().font_weight(t.get(&kivact_core::style::font::WEIGHT_STRONG_VAR))
 }
 
-pub(crate) fn toast_body(t: &Theme, _: &Look<ToastState>) -> Style {
+pub(crate) fn toast_description(t: &Theme, _: &Look<ToastState>) -> Style {
     style()
         .font_size(t.get(&kivact_core::style::font::SIZE_SMALL_VAR))
         .color(kivact_core::style::color::TEXT_MUTED)
@@ -97,7 +111,7 @@ pub(crate) fn toast_close(t: &Theme, _: &Look<ToastState>) -> Style {
 }
 
 /// Shared by all kits: the row owns size presence independently of card paint.
-pub(crate) fn toast_row(t: &Theme, _: &Look<PartState>) -> Style {
+pub(crate) fn toast_row(t: &Theme, _: &Look<ToastPlace>) -> Style {
     let base = style()
         .flex_shrink(0)
         .enter_size(kivact_core::view::Orientation::Vertical)
@@ -109,6 +123,22 @@ pub(crate) fn toast_row(t: &Theme, _: &Look<PartState>) -> Style {
     } else {
         base
     }
+}
+
+/// Where a toast stands among the shown ones, for the recipe of its row. A
+/// look that stacks the toasts places and sizes each row by it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToastPlace {
+    /// The toast itself: its depth, its tone and whether its time is held.
+    pub toast: ToastState,
+    /// The height of its content, in logical px; 0 before the first layout.
+    pub height: f64,
+    /// The height of the newest toast's content.
+    pub front_height: f64,
+    /// The heights of the contents of all newer toasts together.
+    pub newer_height: f64,
+    /// Whether a swipe dismissed it: its card then slides off by itself.
+    pub is_swiped: bool,
 }
 
 /// The state of one live region's column of toasts in a
@@ -135,16 +165,20 @@ recipe_table! {
         /// The column of one live region's toasts (polite, then assertive).
         group(group_recipe): ToastGroupState = toast_group,
         /// The size-presence shell around one card, including its spacing.
-        row(row_recipe): PartState = toast_row,
-        /// One toast: its title, its body, its action and its close button.
+        row(row_recipe): ToastPlace = toast_row,
+        /// The card of one toast.
         toast(toast_recipe): ToastState = toast,
+        /// What is in the card: the icon, the texts, the action and the close button.
+        content(content_recipe): ToastState = toast_content,
+        /// The title and the description.
+        text(text_recipe): ToastState = toast_text,
         title(title_recipe): ToastState = toast_title,
-        body(body_recipe): ToastState = toast_body,
+        description(description_recipe): ToastState = toast_description,
         /// The icon of the toast's tone, which the theme's `IconSet` names
         /// `toast-info`, `toast-success`, `toast-warning`, `toast-danger`
         /// and `toast-accent` (a neutral toast has none, and a toast with its
-        /// own [`Toast::icon`](kivact_interaction::Toast::icon) draws that
-        /// view instead).
+        /// own [`icon_name`](kivact_interaction::Toast::icon_name) draws that
+        /// one). A loading toast draws a spinner in it.
         icon(icon_recipe): ToastState = toast_icon,
         /// The close button, holding the theme's `x` icon.
         close(close_recipe): ToastState = toast_close,
@@ -152,5 +186,8 @@ recipe_table! {
     settings {
         /// The transition that shows and collapses a toast row; `None` leaves the size unanimated.
         row_transition(row_transition_value): Option<kivact_core::motion::Transition> = None,
+        /// Whether the toasts are one stack that opens under the pointer or
+        /// with the focus: the time of all of them then stops together.
+        stacked(is_stacked): bool = false,
     }
 }

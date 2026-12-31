@@ -20,7 +20,7 @@ fn main() -> kivact::Result<()> {
 }
 ```
 
-テーマは、Neutral のパレット、12 px の文字、角の四角い見た目、32 px の操作部品、そして `kivact::ui` のすべての標準コンポーネントの描き方（recipe）を持ちます。対象は `button`、`toggle`、`checkbox`、`switch`、`text_input`、`text_area`、`select`、`menu`、`dialog`、`tooltip`、`tabs`、`radio_group`、`slider`、`range_slider`、`toast_region`、`splitter`、`split`、`progress`、`disclosure`、`data_table` などです。キットはこれらの部品のコピーを持ちません。`kivact::ui::button` と `kivact::ui::card` を並べても糊は要らず、テーマを変えれば両方が一緒に描き替わるのはそのためです。
+テーマは、Neutral のパレット、12 px の文字、角の四角い見た目、32 px の操作部品、そして `kivact::ui` のすべての標準コンポーネントの描き方（recipe）を持ちます。対象は `button`、`toggle`、`checkbox`、`switch`、`text_input`、`text_area`、`select`、`menu`、`dialog`、`tooltip`、`tabs`、`radio_group`、`slider`、`toast_region`、`splitter`、`split`、`progress`、`disclosure`、`data_table` などです。キットはこれらの部品のコピーを持ちません。`kivact::ui::button` と `kivact::ui::card` を並べても糊は要らず、テーマを変えれば両方が一緒に描き替わるのはそのためです。
 
 見た目をウィンドウの一部だけに限るには、その部分を `kivact::style::provide_theme(theme, || ..)` で包みます。外側の兄弟は、上位のテーマを保ちます。
 
@@ -89,7 +89,7 @@ fn app(fonts: &[&'static [u8]]) -> App {
 
 `main` の中で `include_bytes!` のファイルからバイト列を渡します（`app(&[include_bytes!("../assets/Inter[opsz,wght].ttf") as &[u8], include_bytes!("../assets/GeistMono[wght].ttf")])`）。ファミリー名は、ファイル名ではなく、フォントファイルの中に書かれた名前です。登録していないファミリーは、システムのフォントに戻ります。
 
-コンポーネントが自分で表示する文言（Loading、Close、Copy、Next など）は英語です。`App::messages` で差し替えます。キーには `basic.` の接頭辞が付き、キットの README に一覧があります。
+コンポーネントが自分で表示する文言（Loading、Close、Copy、Next など）は英語です。`App::messages` で差し替えます。キット自身の文言のキーには `basic.` の接頭辞が付き、API の文書（`cargo doc -p kivact-ui-basic --open`）に一覧があります。標準のコンポーネントのキーは、その名前で始まります。
 
 ```rust,no_run
 use kivact::i18n::Messages;
@@ -98,8 +98,8 @@ use kivact_ui_basic as basic;
 
 fn main() -> kivact::Result<()> {
     let messages = Messages::new()
-        .with("basic.pagination.next", "Weiter")
-        .with("basic.pagination.previous", "Zurück");
+        .with("pagination.forward", "Weiter")
+        .with("pagination.back", "Zurück");
     App::new("Basic")
         .theme(basic::theme(kivact::style::ThemeMode::Light))
         .messages(messages)
@@ -192,7 +192,7 @@ fn rounded_buttons(mode: ThemeMode) -> Theme {
 
 ## アイコンを使う
 
-`basic::ICON_NAMES` にある Lucide のアイコンは、約 125 の名前（`check`、`search`、`settings`、`trash-2` など）すべてがテーマのアイコンの集合に入っています。中核の `icon(name)` で描きます。
+`basic::ICON_NAMES` にある Lucide のアイコンは、181 の名前（`check`、`search`、`settings`、`trash-2` など）すべてがテーマのアイコンの集合に入っています。中核の `icon(name)` で描きます。
 
 ```rust,no_run
 use kivact::prelude::*;

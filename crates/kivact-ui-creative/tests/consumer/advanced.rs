@@ -293,9 +293,9 @@ fn pie_hold_direction_release_and_keyboard_commands_share_public_state() {
             ];
             (
                 (state, chosen),
-                column((
+                column(
                     ui::pie_menu(entries, state).on_activate(move |index| chosen.set(Some(index))),
-                ))
+                )
                 .role(Role::Group)
                 .name("Pie host")
                 .focusable(true)

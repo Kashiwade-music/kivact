@@ -6,7 +6,7 @@ use crate::{ButtonVariant, ControlSize, button, checkbox, dialog, select, tag_in
 use kivact_core::i18n::{CalendarDate, message, message_with};
 use kivact_core::state::IntoValue;
 use kivact_core::state::{Signal, Value, binding, memo, signal};
-use kivact_core::style::{Justify, Length, pct, style};
+use kivact_core::style::{Justify, pct, style};
 use kivact_core::view::Element;
 use kivact_core::view::IntoView;
 use kivact_core::view::{NodeRef, OverlayAlign, Placement, View, node_ref};
@@ -112,10 +112,9 @@ fn popover(
         .node_ref(reference)
         .style(style().size(20, 20).min_width(0).min_height(0).padding(0));
     dialog(label, open)
-        .mode(DialogKind::Popover)
-        .placement(Placement::Below)
-        .align(OverlayAlign::Start)
-        .width(Length::from(240))
+        .kind(DialogKind::Popover)
+        .placement(Placement::Below.align(OverlayAlign::Start))
+        .style(style().width(240))
         .hide_title(true)
         .content(move || {
             let draft = signal(value.get_untracked());
@@ -243,9 +242,9 @@ fn text_editor(
     );
     let valid = draft.is_valid();
     let hint = match field {
-        FilterField::Date => "YYYY-MM-DD",
-        FilterField::Time => "HH:MM",
-        _ => "",
+        FilterField::Date => message("date.placeholder", "YYYY-MM-DD"),
+        FilterField::Time => message("time.placeholder", "HH:MM"),
+        _ => "".into_value(),
     };
     let view = text_input(draft.editor())
         .label(label)

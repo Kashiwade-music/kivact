@@ -139,7 +139,7 @@ pub use kivact_types::TextDecorationStyle;
 
 /// What a line of text that does not fit shows (CSS `text-overflow`).
 #[doc(inline)]
-pub use kivact_types::TextOverflow;
+pub use kivact_types::{TextOverflow, TextWrap};
 
 /// Case conversion when text is drawn (CSS `text-transform`). The text's
 /// accessible name and `Locator::text` keep the text as written.

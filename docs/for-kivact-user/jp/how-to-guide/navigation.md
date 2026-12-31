@@ -6,7 +6,7 @@
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact::ui::{self, PaginationMode, StepStatus, StepperItem};
+use kivact::ui::{self, NavigationItem, PaginationMode, StepStatus, StepperItem};
 
 #[component]
 fn navigation() -> impl Element {
@@ -24,22 +24,26 @@ fn navigation() -> impl Element {
             StepperItem::new("Address").description("Delivery address"),
             StepperItem::new("Confirm").status(StepStatus::Success),
         ], step),
-        ui::navigation_menu("Main navigation")
-            .link("guide", "Guide", || button("Read the guide"))
-            .link("help", "Help", || text("Contact support")),
+        ui::navigation_menu(
+            "Main navigation",
+            [
+                NavigationItem::panel("Guide", || button("Read the guide")),
+                NavigationItem::panel("Help", || text("Contact support")),
+            ],
+        ),
     ))
 }
 ```
 
 Pagination の binding は 0 始まり、表示する番号と入力欄は 1 始まりです。`.siblings` は現在のページの前後に見せる数、`.first_last(true)` は先頭と末尾への操作、`.step` は前後に動かすページ数です。`.item` は `PageItem` の内容を差し替えます。操作、現在のページの意味、focus は部品が持ちます。`.label_format` には 1 始まりの番号が渡ります。
 
-コンストラクターの count がページ数の出所です。`.total_items(total)` を呼ぶと出所を総件数に切り替え、`.page_size(binding)` の値で割ります（省略時は 1）。`.page_size_options` は reactive な選択肢を受け取ります。件数の操作で page size を変えると先頭のページに戻ります。`.has_more(true)` は総数がまだ不明なときも次への操作を許します。`PaginationMode` はページ番号、点、件数、簡潔な操作、入力欄、ページ操作なしを選びます。入力は Enter または focus を外した時に確定し、範囲内に収めます。
+最初の引数はページ数か、件数と 1 ページの件数を渡す `PagedItems::new(total, page_size)` です。`PagedItems::with_sizes(total, page_size, options)` は、1 ページの件数を選択肢から選ぶ select を加えます。選ぶと先頭のページに戻ります。どれもリアクティブな値を受け取ります。`.has_more(true)` は総数がまだ不明なときも次への操作を許します。`PaginationMode` はページ番号、点、簡潔な件数、入力欄、前後の矢印だけ、のどれかを選びます。`.arrows(false)` は矢印を外します。入力は Enter または focus を外した時に確定し、範囲内に収めます。
 
 Stepper の現在位置も 0 始まりです。説明、status、省略可能か、無効か、indicator、追加の内容は `StepperItem` に設定します。有効な工程を押すと、その番号が `current` の signal に書き込まれます。新しい工程の表示はアプリケーションが決めます。`.on_edit(|phase| ..)` は、編集部品と同じく各変更の開始、確定、取り消しを通知します。`.orientation` は並べる向きです。密度、間隔、indicator の見た目は kit の theme 変数、theme の表、variant で変えます。
 
 Breadcrumb は navigation landmark と list を公開します。末尾は `CurrentItem::Page` を持ち、操作の対象にはなりません。それ以前の項目は Enter、Space、pointer の操作で key を通知します。`.item` は項目の内容、`.separator` は装飾の区切りを差し替えます。
 
-Navigation の trigger は hover で開きます。click、Enter、Space、ArrowDown で固定し、Escape で閉じます。固定した panel は外側の press または focus の移動でも閉じます。`.open_delay` と `.close_delay` は `Duration` を受け、`.placement` と `.align` で位置を決めます。独自のナビゲーションは `interaction::use_navigation_menu(open)` の上に作れます。`open` が表示の signal で、各 panel の `hover_after`、`leave_after`、`show`、`toggle`、`hide` がその owner へ遷移を送ります。
+Navigation の trigger は hover で開きます。click、Enter、Space、ArrowDown で固定し、Escape で閉じます。固定した panel は外側の press または focus の移動でも閉じます。`.open_delay` と `.close_delay` は `Duration` を受け、`.placement` で位置を決めます（例: `Placement::Below.align(OverlayAlign::Center).offset(8.0)`）。独自のナビゲーションは `interaction::use_navigation_menu(open)` の上に作れます。`open` が表示の signal で、各 panel の `hover_after`、`leave_after`、`show`、`toggle`、`hide` がその owner へ遷移を送ります。
 
 `breadcrumb(items).current(current_key)` は既定の末尾の現在ページを上書きします。リアクティブな `Option<K>` を受け取り、`Some(key)` はそのキー、明示的な `None` は現在ページなしを表します。メソッドを省略すると末尾が現在ページになります。
 
@@ -63,21 +67,25 @@ Breadcrumb の項目の recipe は `BreadcrumbItemState`（`Current`、`Label`�
 
 ## メニュー内から画面を切り替える
 
-パネルを持たずに直接画面を切り替える最上位の項目には `.action(key, label, press)` を使います。パネルの中の項目は `navigation_menu_link(title)` で作ります。リンクの意味を持ち、操作されると囲んでいるパネルを閉じます。遷移はアプリケーションが行い、開閉やキーボード処理をコピーしません。
+パネルを持たずに直接画面を切り替える最上位の項目には `NavigationItem::link(label, press)` を使います。パネルの中の項目は `navigation_menu_link(title)` で作ります。リンクの意味を持ち、操作されると囲んでいるパネルを閉じます。遷移はアプリケーションが行い、開閉やキーボード処理をコピーしません。
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact::ui;
+use kivact::ui::{self, NavigationItem};
 
 #[component]
 fn docs_menu() -> impl Element {
-    ui::navigation_menu("Docs")
-        .action("home", "Home", || println!("Go home"))
-        .link("guides", "Guides", || {
-            ui::navigation_menu_link("Getting started")
-                .description("Build the first window")
-                .on_press(|| println!("Open getting started"))
-        })
+    ui::navigation_menu(
+        "Docs",
+        [
+            NavigationItem::link("Home", || println!("Go home")),
+            NavigationItem::panel("Guides", || {
+                ui::navigation_menu_link("Getting started")
+                    .description("Build the first window")
+                    .on_press(|| println!("Open getting started"))
+            }),
+        ],
+    )
 }
 ```
 

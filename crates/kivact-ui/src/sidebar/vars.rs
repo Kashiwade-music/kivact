@@ -70,10 +70,18 @@ sidebar_color!(
 pub static WIDTH_VAR: ThemeVar<f64> = ThemeVar::new("ui.sidebar.width", 256.0);
 /// The width of an open sidebar.
 pub const WIDTH: Length = Length::var(&WIDTH_VAR);
+/// The width of the sheet a narrow window shows the sidebar in.
+pub static WIDTH_SHEET_VAR: ThemeVar<f64> = ThemeVar::new("ui.sidebar.width_sheet", 288.0);
+/// The width of the sheet a narrow window shows the sidebar in.
+pub const WIDTH_SHEET: Length = Length::var(&WIDTH_SHEET_VAR);
 /// The width of an icon-collapsed sidebar.
 pub static WIDTH_ICON_VAR: ThemeVar<f64> = ThemeVar::new("ui.sidebar.width_icon", 48.0);
 /// The width of an icon-collapsed sidebar.
 pub const WIDTH_ICON: Length = Length::var(&WIDTH_ICON_VAR);
+/// The padding and the gap of sections, groups and rows.
+pub static SPACING_VAR: ThemeVar<f64> = ThemeVar::new("ui.sidebar.spacing", 8.0);
+/// The padding and the gap of sections, groups and rows.
+pub const SPACING: Length = Length::var(&SPACING_VAR);
 /// The corner radius of rows.
 pub static ITEM_RADIUS_VAR: ThemeVar<f64> = ThemeVar::new("ui.sidebar.item_radius", 0.0);
 /// The corner radius of rows.

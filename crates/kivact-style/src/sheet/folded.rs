@@ -133,7 +133,7 @@ pub(crate) struct TextFields {
     pub(crate) weight: Option<u16>,
     pub(crate) color: Option<Color>,
     pub(crate) line_height: Option<LineHeight>,
-    pub(crate) text_wrap: Option<bool>,
+    pub(crate) text_wrap: Option<kivact_types::TextWrap>,
     pub(crate) text_align: Option<TextAlign>,
     pub(crate) font_family: Option<String>,
     pub(crate) italic: Option<bool>,

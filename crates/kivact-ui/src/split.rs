@@ -7,6 +7,8 @@
 //! rects, so a handle of any thickness (the theme's splitter recipe) moves the
 //! boundary exactly as far as the pointer.
 pub(crate) mod look;
+mod pane;
 mod view;
 
+pub use pane::{SplitPane, SplitPanes, split_pane};
 pub use view::{Split, split};

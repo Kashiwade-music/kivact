@@ -74,8 +74,7 @@ pub fn catalog(
                     page_area(pages, selected, start),
                 ))
                 .style(style().flex_grow(1).min_height(0)),
-                kivact::ui::toast_region(kivact::interaction::use_toaster())
-                    .hold_all_on_hover(true),
+                kivact::ui::toast_region(kivact::interaction::use_toaster()),
             ))
             .style(
                 style()

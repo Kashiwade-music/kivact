@@ -262,7 +262,7 @@ fn request_summary(notify: Callback<(ui::Hue, String, String)>) -> kivact::ui::C
             kivact::ui::button("Show all")
                 .size(kivact::ui::ControlSize::Small)
                 .variant(kivact::ui::ButtonVariant::Ghost)
-                .trailing(kivact::view::icon("chevron-right")),
+                .end(kivact::view::icon("chevron-right")),
         ))
         .style(style().align_items(Align::Center).margin_bottom(16)),
         grid((document_rows(), request_metadata(notify))).style(

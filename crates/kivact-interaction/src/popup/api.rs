@@ -39,7 +39,7 @@ use kivact_core::state::{
 };
 use kivact_core::view::{
     A11yAction, A11yRequest, DismissReason, Element, Handled, IntoView, Key, KeyEvent, NodeRef,
-    Overlay, Role, SurfacePlacement, View, node_ref, overlay, show,
+    PopupKind, Role, SurfacePlacement, View, node_ref, overlay, show,
 };
 
 use super::machine::{self, Event, Machine, State};
@@ -47,19 +47,6 @@ use crate::options_cell::OptionsCell;
 
 use crate::disclosure::{DisclosureApi, use_disclosure};
 use crate::focus_return::{FocusReturn, FocusReturnTarget, PopupCloseReason};
-
-/// Gives an overlay the align and offset its surface asked for; a bare
-/// placement keeps the overlay's own.
-pub(crate) fn with_placement(layer: Overlay, placement: SurfacePlacement) -> Overlay {
-    let layer = match placement.align {
-        Some(align) => layer.align(align),
-        None => layer,
-    };
-    match placement.offset {
-        Some(offset) => layer.offset(offset),
-        None => layer,
-    }
-}
 
 /// The open state and actual input state of a popup's trigger or surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +112,8 @@ struct PopupOptions {
     initial_focus: InitialFocus,
     focus_return: Option<FocusReturn>,
     anchor_starts_focus_range: Option<Value<bool>>,
+    /// The surface stays when the focus goes to a target outside it.
+    keeps_on_focus_leave: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -257,6 +246,12 @@ impl PopupApi {
         self
     }
 
+    /// Whether the focus leaving a surface that is not modal closes it (the default).
+    pub(crate) fn closes_on_focus_leave(self, closes: bool) {
+        self.settings
+            .update(|settings| settings.keeps_on_focus_leave = !closes);
+    }
+
     /// Choose where the focus goes when the surface closes and for which
     /// reasons. Without it the anchor takes the focus on Escape, a selection
     /// and assistive technology's dismissal. A modal's restoration stays the
@@ -369,7 +364,8 @@ impl PopupApi {
         )
     }
 
-    /// The trigger: a button publishing `expanded` and `controls` that toggles.
+    /// The trigger: a button publishing `expanded`, `controls` and that it
+    /// opens a dialog (`has_popup`), that toggles.
     ///
     /// Activation opens a closed popup and closes an open one as
     /// [`PopupCloseReason::Programmatic`]; Expand opens and Collapse closes as
@@ -381,6 +377,7 @@ impl PopupApi {
         let base = self.base_trigger();
         Part::new(base.state(), move |host| {
             host.part(base)
+                .has_popup(Some(PopupKind::Dialog))
                 .on_press(move || self.toggle())
                 .a11y_action(A11yAction::Expand, move |_| self.disclosure.open.set(true))
                 .a11y_action(A11yAction::Collapse, move |_| {
@@ -526,11 +523,9 @@ impl PopupApi {
     ) -> View {
         let placement: SurfacePlacement = placement.into();
         show(self.is_open(), move || {
-            with_placement(
-                overlay(self.anchor_ref(), placement.side, content()),
-                placement,
-            )
-            .with_node(|node| node.part(self.content()))
+            overlay(self.anchor_ref(), placement.side, content())
+                .placed(placement)
+                .with_node(|node| node.part(self.content()))
         })
         .into_view()
     }
@@ -560,7 +555,8 @@ impl PopupApi {
         let anchor = self.anchor_ref();
         let anchor_focused = anchor.focused();
         let open = self.is_open();
-        let anchor_starts = self.settings.get().anchor_starts_focus_range;
+        let settings = self.settings.get();
+        let anchor_starts = settings.anchor_starts_focus_range;
         effect(move || {
             if !open.get() || surface.is_modal() {
                 return;
@@ -573,7 +569,7 @@ impl PopupApi {
             self.machine.send(Event::Focus {
                 anchor_present,
                 entered,
-                outside: !anchor_focused && focused.is_some(),
+                outside: !settings.keeps_on_focus_leave && !anchor_focused && focused.is_some(),
             });
         });
         self.machine.feed(open, |shown| {

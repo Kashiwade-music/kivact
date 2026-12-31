@@ -33,7 +33,7 @@ pub fn icon_menu<K: ItemKey>(
                     choose.try_call(key)
                 }
             })
-            .offset(0.)
+            .placement(kivact::view::Placement::Below.offset(0.0))
             .attach(trigger),
     )
 }

@@ -14,7 +14,8 @@ use crate::view::state::{
 };
 use kivact_runtime::driver::Runtime;
 use kivact_runtime::{
-    AppId, ErrorKind, Owned, Owner, Signal, UiError, Value, require_effectful, require_setup,
+    AppId, ErrorKind, IntoValue, Owned, Owner, Signal, UiError, Value, require_effectful,
+    require_setup,
 };
 use kivact_style::draw::Rect;
 use kivact_types::WindowId;
@@ -550,7 +551,8 @@ impl NodeRef {
     /// there is one and it may still take it once the turn's writes are sent.
     /// It is a restore in the sense of [`Self::restore_focus`]: nothing is
     /// reported when there is no such node or it cannot take the focus, and
-    /// an explicit [`Self::focus`] of the same turn wins.
+    /// an explicit [`Self::focus`] of the same turn wins. The focus
+    /// indicator follows the last input as for [`Self::focus`].
     pub(crate) fn focus_first_inside_raw(&self) {
         let Some(rt) = Runtime::get(self.app) else {
             return;
@@ -560,7 +562,8 @@ impl NodeRef {
         };
         let target = ViewState::tree(&rt).first_focus_target(root);
         if let Some(node) = target {
-            super::requests::request_restore_focus(&rt, node, None, true);
+            let visible = !ViewState::of(&rt).pointer_modality();
+            super::requests::request_restore_focus(&rt, node, None, visible);
         }
     }
 
@@ -619,6 +622,22 @@ impl NodeRef {
         })
     }
 
+    /// Where the bytes `range` of the bound text node's text are: one box per
+    /// line they are on, relative to the top left of the node, for a mark or
+    /// a pressable area over a part of a paragraph. The value follows the
+    /// layout of the node, and is empty before the first one and while the
+    /// reference is unbound. Setup only (it creates a memo).
+    #[track_caller]
+    pub fn text_rects(&self, range: impl IntoValue<std::ops::Range<usize>>) -> Value<Vec<Rect>> {
+        let _ = self.rect();
+        let app = self.app;
+        let binding = self.state().1.bound;
+        let range = range.into_value();
+        kivact_runtime::memo(move || {
+            measured_text_rects(app, binding, range.get()).unwrap_or_default()
+        })
+    }
+
     /// Window-space rect of the bound node, updated by the host. The first call starts
     /// observing the layout; the value follows the ref when it is bound again to a new node,
     /// and is `None` while it is unbound.
@@ -633,6 +652,26 @@ impl NodeRef {
         let value = s.owner.with_setup(|| resolved_rect(self.app, s.bound));
         s.rect_value.set(Some(value));
         value
+    }
+
+    /// Where the layout puts the bound node in the window, without its own
+    /// transform and those around it, which [`Self::rect`] includes. A
+    /// transform computed from this size is not moved by itself. Setup only
+    /// (it creates a memo); `None` while the ref is unbound.
+    #[track_caller]
+    pub fn layout_rect(&self) -> Value<Option<Rect>> {
+        self.require_observation(RefObservation::SourcesAndLayout, Location::caller());
+        let node = *self;
+        kivact_runtime::memo(move || node.tracked_layout_rect())
+    }
+
+    /// The box of [`Self::layout_rect`], tracked by the running reader.
+    pub(super) fn tracked_layout_rect(self) -> Option<Rect> {
+        self.tracked_observation()?
+            .measured
+            .try_get()
+            .flatten()
+            .map(|measured| measured.layout_rect)
     }
 }
 
@@ -791,6 +830,19 @@ impl NodeRef {
 fn observation(app: AppId, target: FocusTarget) -> Option<crate::view::tree::NodeObservation> {
     let rt = Runtime::get(app)?;
     ViewState::tree(&rt).get(target.node)?.observation()
+}
+
+/// The boxes of a part of a text node's text, tracking the node's layout.
+fn measured_text_rects(
+    app: AppId,
+    binding: Signal<RefState>,
+    range: std::ops::Range<usize>,
+) -> Option<Vec<Rect>> {
+    let target = binding.try_get().and_then(RefState::bound)?.target();
+    observation(app, target)?.measured.try_get().flatten()?;
+    let rt = Runtime::get(app)?;
+    let rects = ViewState::tree(&rt).reader().text_rects(target.node, range);
+    Some(rects)
 }
 
 /// Resolve exact transformed region bounds without allocating during a read.

@@ -150,18 +150,18 @@ pub(super) fn buttons_static_collections() -> Node {
         "Lists and tables exposed with standard components",
         col((
             kivact::ui::table((
-                kivact::ui::table_header((kivact::ui::table_row((
+                kivact::ui::table_header(kivact::ui::table_row((
                     kivact::ui::table_head("Asset"),
                     kivact::ui::table_head("State"),
-                )),)),
-                kivact::ui::table_body((kivact::ui::table_row((
+                ))),
+                kivact::ui::table_body(kivact::ui::table_row((
                     kivact::ui::table_cell("Camera"),
                     kivact::ui::table_cell("Ready"),
-                )),)),
+                ))),
             )),
-            kivact::ui::item_list((
+            kivact::ui::item_list(
                 kivact::ui::item_row("Render queue").description("All frames are ready"),
-            )),
+            ),
         )),
     )
 }
@@ -359,11 +359,11 @@ pub(super) fn buttons_split_menu_button(status: Signal<String>) -> Node {
                     ],
                 )
                 .on_activate(|_: &'static str| ())
-                .offset(0.0)
+                .placement(kivact::view::Placement::Below)
                 .attach(
                     kivact::ui::button("Save")
                         .variant(kivact::ui::ButtonVariant::Secondary)
-                        .trailing(kivact::view::icon("chevron-down")),
+                        .end(kivact::view::icon("chevron-down")),
                 ),
                 kivact::ui::menu(
                     "Add",
@@ -373,11 +373,11 @@ pub(super) fn buttons_split_menu_button(status: Signal<String>) -> Node {
                     ],
                 )
                 .on_activate(|_: &'static str| ())
-                .offset(0.0)
+                .placement(kivact::view::Placement::Below)
                 .attach(
                     kivact::ui::button("Add")
                         .variant(kivact::ui::ButtonVariant::Secondary)
-                        .trailing(kivact::view::icon("chevron-down")),
+                        .end(kivact::view::icon("chevron-down")),
                 ),
             )),
         )),

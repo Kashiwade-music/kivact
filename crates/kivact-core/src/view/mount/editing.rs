@@ -4,8 +4,12 @@ use kivact_engine::api::PropValue;
 
 use crate::view::descriptor::Mcx;
 use crate::view::editing_data::EditorProps;
+use crate::view::state::ViewState;
+use kivact_runtime::Prop as InputProp;
+use kivact_runtime::driver::EffectKind;
 use kivact_types::NodeId;
 use std::panic::Location;
+use std::rc::Rc;
 
 /// Write the editing payload of a text-editing node and bind its values.
 ///
@@ -58,7 +62,7 @@ pub(super) fn bind(
     if editing.report_text {
         cx.update(id, PropValue::ReportText(true));
     }
-    cx.bind(id, editing.value, PropValue::InputValue, at);
+    bind_value(cx, id, editing.value, at);
     if let Some(keys) = editing.forward_keys {
         cx.bind(id, keys, PropValue::ForwardKeys, at);
     }
@@ -74,6 +78,22 @@ pub(super) fn bind(
     if let Some(value) = editing.placeholder {
         cx.bind(id, value, PropValue::Placeholder, at);
     }
+}
+
+/// Bind the text. A write after the mount tells the readers of the shaped text.
+fn bind_value(cx: &Mcx<'_>, id: NodeId, text: InputProp<Rc<str>>, at: &'static Location<'static>) {
+    if let Some(text) = text.fixed() {
+        cx.update(id, PropValue::InputValue(text));
+        return;
+    }
+    let weak = cx.weak();
+    cx.effect(EffectKind::Render, at, move || {
+        let text = text.get();
+        if let Some(rt) = weak.upgrade() {
+            let writer = rt.running_effect();
+            ViewState::tree_mut(&rt).write_input_value(id, text, writer);
+        }
+    });
 }
 
 /// Stage 6: bind the IME session of a node that edits its own text. It

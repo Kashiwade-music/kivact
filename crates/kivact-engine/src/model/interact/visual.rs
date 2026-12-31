@@ -38,14 +38,8 @@ pub(crate) fn content_at(bounds: Rect, content: Rect) -> Rect {
     }
 }
 
-/// `bounds` without its visible border: where canvas scenes are placed
-/// and the content of a clipping node is clipped (before its inner radii).
+/// The padding box of `bounds`: where canvas scenes are placed and the
+/// content of a clipping node is clipped (before its inner radii).
 pub(crate) fn padding_box(bounds: Rect, paint: &PaintProps) -> Rect {
-    let b = crate::lower::shape::border_widths(paint.border.as_ref());
-    Rect {
-        x: bounds.x + b.left,
-        y: bounds.y + b.top,
-        width: (bounds.width - b.left - b.right).max(0.0),
-        height: (bounds.height - b.top - b.bottom).max(0.0),
-    }
+    crate::lower::shape::padding_box(bounds, paint).rect()
 }

@@ -48,7 +48,7 @@ fn demo() -> impl IntoView {
             use_toaster().push(
                 kivact::interaction::Toast::new("Catalog report")
                     .tone(kivact::interaction::Tone::Info)
-                    .body("UI operation completed."),
+                    .description("UI operation completed."),
             );
             status.set("Render complete · four catalog jobs".into());
             log.update(|v| {

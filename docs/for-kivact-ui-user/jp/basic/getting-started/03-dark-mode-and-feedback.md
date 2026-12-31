@@ -12,7 +12,7 @@
 use kivact::interaction::{Toast, Tone, use_toaster};
 use kivact::prelude::*;
 use kivact::style::{FlexDirection, FontFamily, Theme, ThemeMode, font};
-use kivact::ui::{DialogKind, toast_region};
+use kivact::ui::{DialogKind, dialog_close, toast_region};
 use kivact_ui_basic as basic;
 
 fn theme(mode: ThemeMode) -> Theme {
@@ -147,7 +147,7 @@ fn settings(dark: Signal<bool>) -> impl Element {
                 use_toaster().push(
                     Toast::new("Settings saved")
                         .tone(Tone::Success)
-                        .body(format!("Display name: {}", name.get())),
+                        .description(format!("Display name: {}", name.get())),
                 );
             }),
             basic::muted(move || format!("Saved name: {}", saved_name.get())),
@@ -155,7 +155,7 @@ fn settings(dark: Signal<bool>) -> impl Element {
         .style(style().gap(12).align_items(Align::Center)),
         basic::separator(),
         kivact::ui::alert("Danger zone")
-            .variant(basic::AlertTone::Destructive)
+            .tone(Tone::Danger)
             .icon(icon("triangle-alert"))
             .description("Deleting your account cannot be undone.")
             .actions({
@@ -165,23 +165,19 @@ fn settings(dark: Signal<bool>) -> impl Element {
             })
             .style(style().width(856)),
         dialog("Delete your account?", confirm_delete)
-            .mode(DialogKind::AlertModal)
-            .closable(false)
+            .kind(DialogKind::AlertModal)
             .description("All of your settings will be removed.")
-            .footer(move || {
+            .footer(|| {
                 (
-                    button("Cancel")
-                        .variant(kivact::ui::ButtonVariant::Outline)
-                        .on_press(move || confirm_delete.set(false)),
-                    button("Delete")
+                    dialog_close("Cancel"),
+                    dialog_close("Delete")
                         .variant(kivact::ui::ButtonVariant::Danger)
-                        .on_press(move || {
-                            confirm_delete.set(false);
+                        .on_press(|| {
                             use_toaster().push(Toast::new("Account deleted"));
                         }),
                 )
             }),
-        toast_region(use_toaster()).hold_all_on_hover(true),
+        toast_region(use_toaster()),
     ))
     .style(
         style()
@@ -289,8 +285,8 @@ mod tests {
 ## 仕組み
 
 - **テーマの切り替え。** `provide_theme(theme, child)` は、その下のサブツリーにテーマを与えます。最初の引数は `dark` を読むクロージャです。そのため `dark` が変わるたびにテーマが作り直され、すべてのスタイルが色を解決し直します。部品は作り直されないので、状態は保たれます。テーマが変わりうるときは、固定の `Theme` の代わりに同じ種類のクロージャを渡してください。
-- **トースト。** `toast_region(use_toaster())` は一度だけ配置されます。トーストが現れる場所です。どのハンドラーからも、`use_toaster().push(Toast::new(title))` を呼べます。`.tone(..)` はアイコンと緊急度を決め、`.body(..)` は 2 行目を足します。トーストは 5 秒後に自分で閉じ、ポインターが載っているあいだは止まり、閉じるボタンがあります。
-- **アラートのダイアログ。** `dialog(title, open)` は標準のダイアログです。`.mode(DialogKind::AlertModal)` でキットのアラートのダイアログになります。`open` はただの `signal(bool)` です。ボタンがそれを `true` にし、`.footer(..)` のボタンが `false` にします。`.closable(false)` は、アラートのダイアログにはない閉じるボタンを取り除きます。
+- **トースト。** `toast_region(use_toaster())` は一度だけ配置されます。トーストが現れる場所です。どのハンドラーからも、`use_toaster().push(Toast::new(title))` を呼べます。`.tone(..)` はアイコンと緊急度を決め、`.description(..)` は 2 行目を足します。トーストは 5 秒後に自分で閉じ、ポインターが載っているあいだは止まり、閉じるボタンがあります。
+- **アラートのダイアログ。** `dialog(title, open)` は標準のダイアログです。`.kind(DialogKind::AlertModal)` でキットのアラートのダイアログになります。`open` はただの `signal(bool)` です。ボタンがそれを `true` にし、`.footer(..)` のボタンが `false` にします。`.closable(false)` は、アラートのダイアログにはない閉じるボタンを取り除きます。
 - **アラートとアラートのダイアログ。** `kivact::ui::alert(..)` はページ上の静的な注意書き（「Danger zone」の枠）です。ダイアログは、割り込んで出るポップアップです。
 
 ## テスト

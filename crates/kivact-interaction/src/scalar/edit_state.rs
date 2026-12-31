@@ -1,7 +1,7 @@
 //! Role: Edit session, drag and focus count shared by the thumbs of one scalar.
 
 use super::touch::{Touch, TouchSliderGesture};
-use super::track::{self, Grip, Pointer};
+use super::track::{self, Grip, Pointer, ThumbValues};
 use crate::drag::DragApi;
 use crate::edit::EditSession;
 use crate::options_cell::OptionsCell;
@@ -12,13 +12,13 @@ use kivact_core::state::{Signal, Value, Var, effect, effect_on, on_cleanup, sign
 use kivact_core::style::{Theme, use_theme};
 use kivact_core::view::{Handled, NodeRef, node_ref};
 
-/// The edit plumbing one [`ScalarApi`] or both thumbs of a
+/// The edit plumbing one [`ScalarApi`] or all thumbs of a
 /// [`RangeScalarApi`](crate::RangeScalarApi) share: the session, what it restores,
 /// the track's geometry and the one drag of the thumbs and the track.
 #[derive(Clone, Copy)]
 pub(crate) struct Shared {
-    pub(crate) session: EditSession<[f64; 2]>,
-    pub(crate) snapshot: Value<[f64; 2]>,
+    pub(crate) session: EditSession<ThumbValues>,
+    pub(crate) snapshot: Value<ThumbValues>,
     pub(crate) pointer: Pointer,
     pub(crate) drag: DragApi<Grip>,
     pub(crate) settings: OptionsCell<ScalarOptions>,
@@ -39,7 +39,10 @@ pub(crate) struct ScalarOptions {
 impl Shared {
     /// Setup only.
     #[track_caller]
-    pub(crate) fn new(snapshot: Value<[f64; 2]>, restore: impl Fn([f64; 2]) + 'static) -> Self {
+    pub(crate) fn new(
+        snapshot: Value<ThumbValues>,
+        restore: impl Fn(ThumbValues) + 'static,
+    ) -> Self {
         let session = EditSession::new(restore);
         let pointer = Pointer::new();
         let settings = OptionsCell::new(ScalarOptions::default());

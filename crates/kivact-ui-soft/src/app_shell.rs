@@ -32,8 +32,8 @@ use kivact::style::Position;
 use kivact::style::auto;
 use kivact::style::pct;
 use kivact::style::style;
-use kivact::ui::sidebar_provider;
 use kivact::ui::theme::Variant;
+use kivact::ui::{SidebarSide, sidebar_provider};
 use kivact::view::Element;
 use kivact::view::IntoView;
 use kivact::view::IntoViewFn;
@@ -190,21 +190,18 @@ pub fn app_shell(
         let (skip, main_ref, skip_requested) = skip_link();
         let header_ref = node_ref();
         let header = presentation.header(top_nav.clone(), sidebar.clone(), banner, header_ref);
-        let side = presentation
-            .sidebar(sidebar.clone(), header_ref)
-            .into_view();
+        let docked = sidebar.clone();
+        let side = move || presentation.sidebar(docked.clone(), header_ref);
         let main = presentation.main(content, content_padding, main_ref, skip_requested);
-        let middle = sidebar_provider(open, side, main).style(|| {
-            style()
-                .flex_direction(if rtl() {
-                    FlexDirection::RowReverse
-                } else {
-                    FlexDirection::Row
-                })
-                .flex_grow(1)
-                .min_width(0)
-                .min_height(0)
-        });
+        // The shell has a drawer of its own for a narrow window.
+        let middle = sidebar_provider(open, side, main)
+            .side(if rtl() {
+                SidebarSide::Right
+            } else {
+                SidebarSide::Left
+            })
+            .sheet_below(0.0)
+            .style(style().flex_grow(1).min_width(0).min_height(0));
         let drawer = presentation.drawer(config, custom, top_nav, sidebar);
         let body = column((header, middle)).style(style().min_height(pct(100)).flex_grow(1));
         let body = if height.get() == ShellHeight::Auto {

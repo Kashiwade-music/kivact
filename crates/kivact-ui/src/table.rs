@@ -1,4 +1,5 @@
 //! Role: Compose static tables with themed rows and cells.
+mod columns;
 pub(crate) mod look;
 mod view;
 

@@ -1,5 +1,4 @@
-//! Role: Style Astryx Neutral's dialogs: the modal, alert, drawer and popover kinds, with
-//! their scrim and parts.
+//! Role: Style every kind of Astryx Neutral's dialogs, with their scrim and parts.
 use crate::color as c;
 use crate::metrics as m;
 use crate::motion::MEDIUM;
@@ -18,7 +17,8 @@ use kivact::ui::theme::{DialogState, DialogTheme, Look};
 const DIALOG_WIDTH: f64 = 400.0;
 const DIALOG_MAX_HEIGHT_PERCENT: f64 = 75.0;
 
-/// The surface of the dialog's kind: a popover, a modal or alert, or a drawer.
+/// The surface of the dialog's kind: a popover, a modal or alert, or a sheet
+/// or drawer.
 fn surface(theme: &Theme, look: &Look<DialogState>, _base: Style) -> Style {
     let dark = theme.mode() == ThemeMode::Dark;
     let gutter = theme.get(&s::SPACE_LAYER_VIEWPORT_GUTTER_VAR);
@@ -36,7 +36,15 @@ fn surface(theme: &Theme, look: &Look<DialogState>, _base: Style) -> Style {
             0.0,
             -theme.get(&s::SPACE_S2_VAR),
         ),
-        DialogKind::Drawer(side) => drawer(shadowed(base, shadows::high(dark)), side),
+        DialogKind::Sheet(side) | DialogKind::Drawer(side) => {
+            let base = drawer(shadowed(base, shadows::high(dark)), side);
+            // A swipe moves the panel at once.
+            if look.drawer.swiping {
+                base
+            } else {
+                tween(base, MEDIUM)
+            }
+        }
         DialogKind::Modal | DialogKind::AlertModal => modal(
             shadowed(base, shadows::high(dark))
                 .width(DIALOG_WIDTH)
@@ -76,13 +84,13 @@ fn drawer(base: Style, side: Edge) -> Style {
             style().translate_y(pct(100)),
         ),
     };
-    tween(base, MEDIUM).enter(hidden.clone()).exit(hidden)
+    base.enter(hidden.clone()).exit(hidden)
 }
 
 /// The scrim behind the dialog; a drawer's scrim fades with it.
 fn dialog_scrim(theme: &Theme, look: &Look<DialogState>, _base: Style) -> Style {
     let base = scrim(theme);
-    if matches!(look.kind, DialogKind::Drawer(_)) {
+    if matches!(look.kind, DialogKind::Sheet(_) | DialogKind::Drawer(_)) {
         let hidden = style().opacity(0.0);
         tween(base, MEDIUM).enter(hidden.clone()).exit(hidden)
     } else {
@@ -93,7 +101,7 @@ fn dialog_scrim(theme: &Theme, look: &Look<DialogState>, _base: Style) -> Style 
 /// The header: a drawer's header is padded like its body.
 fn header(_theme: &Theme, look: &Look<DialogState>, _base: Style) -> Style {
     let base = style().flex_direction(FlexDirection::Column);
-    if matches!(look.kind, DialogKind::Drawer(_)) {
+    if matches!(look.kind, DialogKind::Sheet(_) | DialogKind::Drawer(_)) {
         base.padding(s::SPACE_DIALOG_PADDING)
     } else {
         base
@@ -118,7 +126,7 @@ fn description(_theme: &Theme, look: &Look<DialogState>, _base: Style) -> Style 
 /// The body: a column that fills the dialog; a drawer's body is padded.
 fn body(_theme: &Theme, look: &Look<DialogState>, _base: Style) -> Style {
     let base = style().flex_direction(FlexDirection::Column).min_height(0);
-    if matches!(look.kind, DialogKind::Drawer(_)) {
+    if matches!(look.kind, DialogKind::Sheet(_) | DialogKind::Drawer(_)) {
         base.padding_x(s::SPACE_DIALOG_PADDING)
     } else {
         base
@@ -131,7 +139,7 @@ fn footer(_theme: &Theme, look: &Look<DialogState>, _base: Style) -> Style {
         .flex_direction(FlexDirection::Row)
         .justify_content(Justify::End)
         .gap(s::SPACE_S2);
-    if matches!(look.kind, DialogKind::Drawer(_)) {
+    if matches!(look.kind, DialogKind::Sheet(_) | DialogKind::Drawer(_)) {
         base.margin_top(auto()).padding(s::SPACE_DIALOG_PADDING)
     } else {
         base

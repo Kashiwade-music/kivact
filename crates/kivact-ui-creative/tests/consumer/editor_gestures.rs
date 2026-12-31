@@ -297,9 +297,11 @@ fn gesture_view(model: Model, snap: bool) -> View {
             nodes,
             signal(Vec::new()),
             ui::NodeState {
-                selection: model.selection,
+                selection: kivact::state::binding(
+                    move || ui::NodeSelection::Nodes(model.selection.get()),
+                    move |next| model.selection.set(next.nodes().to_vec()),
+                ),
                 transform: model.transform,
-                ..ui::NodeState::new()
             },
         )
         .snap(snap)

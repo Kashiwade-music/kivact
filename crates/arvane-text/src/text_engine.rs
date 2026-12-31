@@ -597,12 +597,46 @@ fn layout_at<'a>(
         build::shape_layout(fonts, contexts, &converted, &spans, style, height)
     });
     let blank = text.text.chars().all(char::is_whitespace);
-    layout.break_all_lines(if blank {
-        None
-    } else {
-        max_width.map(|value| value as f32)
-    });
+    let width = max_width.map(|value| value as f32).filter(|_| !blank);
+    layout.break_all_lines(width);
+    if style.wrap == TextWrap::Balance
+        && let Some(width) = width
+    {
+        balance(layout, width);
+    }
     (layout, found)
+}
+
+/// The most lines [`balance`] evens out; browsers stop there too.
+const MOST_BALANCED_LINES: usize = 6;
+
+/// Break the lines of `layout`, already broken at `width`, again at the
+/// narrowest width that gives no more of them (CSS `text-wrap: balance`).
+/// The lines are still aligned in the whole `width`.
+fn balance(layout: &mut parley::Layout<u32>, width: f32) {
+    let lines = layout.len();
+    if !(2..=MOST_BALANCED_LINES).contains(&lines) {
+        return;
+    }
+    // No narrower than the longest word.
+    let mut too_narrow = layout.calculate_content_widths().min.min(width);
+    let mut enough = width;
+    while enough - too_narrow > 1.0 {
+        let middle = f32::midpoint(too_narrow, enough);
+        layout.break_all_lines(Some(middle));
+        if layout.len() > lines {
+            too_narrow = middle;
+        } else {
+            enough = middle;
+        }
+    }
+    let mut breaker = layout.break_lines();
+    breaker.state_mut().set_layout_max_advance(enough);
+    breaker.state_mut().set_line_max_advance(enough);
+    while breaker.break_next().is_some() {
+        breaker.set_prior_line_width(width);
+    }
+    breaker.finish();
 }
 
 /// Parley breaks a line at both CR and LF; a CR before LF becomes an

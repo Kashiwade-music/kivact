@@ -1,10 +1,13 @@
 //! Role: Build the carousel track, paging controls and keyboard behavior.
 
+use crate::button::look::ButtonVariant;
+use crate::carousel::geometry::{CarouselAlign, SlideAxis, TrackStops, scroll_distance};
 use crate::carousel::look::CarouselSurfaceState;
 use crate::carousel::look::CarouselTheme;
+use crate::control_size::ControlSize;
 use kivact_core::custom::Caller;
 use kivact_core::geometry::Point;
-use kivact_core::state::{Signal, Value, effect, memo};
+use kivact_core::state::{IntoValue, Signal, Value, effect, memo};
 use kivact_core::style::{FlexDirection, Overflow, pct, style, use_theme};
 use kivact_core::view::{
     Children, Element, Handled, IntoView, Key, Node, NodeRef, Orientation, ReadingDirection, Role,
@@ -13,10 +16,16 @@ use kivact_core::view::{
 use kivact_interaction::{CarouselApi, CarouselState, Snap, use_carousel};
 use kivact_macros::component;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// A slide viewport and previous/next controls.
 ///
 /// Show slides in caller-owned index order. Arrow keys follow orientation and reading direction.
+/// `align` is where the current slide stands when `items_per_view` shows
+/// several. `autoplay` moves to the next slide after each interval and to the
+/// first one after the last; it rests while the pointer or the focus is in the
+/// carousel and does nothing while the system asks for reduced motion.
+/// `button_variant` and `button_size` are the look of the two buttons.
 /// Its name is the message `carousel.label` ("Carousel"), its buttons `carousel.previous` and `carousel.next`, and each slide `carousel.slide` ("Slide {index} / {count}").
 #[component]
 pub fn carousel(
@@ -29,6 +38,10 @@ pub fn carousel(
     items_per_view: Option<Value<f64>>,
     gap: Option<Value<f64>>,
     padding: Option<Value<f64>>,
+    #[prop(default = CarouselAlign::Start)] align: Value<CarouselAlign>,
+    autoplay: Option<Duration>,
+    button_variant: Option<ButtonVariant>,
+    button_size: Option<Value<ControlSize>>,
     #[prop(default = true)] buttons: Value<bool>,
     #[prop(default = true)] edge_fade: Value<bool>,
     #[caller] caller: Caller,
@@ -47,6 +60,7 @@ pub fn carousel(
         items_per_view,
         gap,
         padding,
+        align,
         buttons,
         edge_fade,
     };
@@ -55,11 +69,20 @@ pub fn carousel(
         follow_scroll(c, references.clone());
         open_at_index(c, references.clone());
     }
+    let root = node_ref();
+    if let Some(interval) = autoplay {
+        play(c, interval, root, references.clone());
+    }
     let items = slide_items(c, &variants, slides, &references);
     let content = slide_track(c, &variants, items);
     let viewport = slide_viewport(c, &variants, content, edges);
-    let previous = navigation_button(c, &variants, references.clone(), edges, false);
-    let next = navigation_button(c, &variants, references.clone(), edges, true);
+    let own = use_theme().get_untracked().ext::<CarouselTheme>();
+    let look = ButtonLook {
+        variant: button_variant.unwrap_or(*own.button_variant_value()),
+        size: button_size.unwrap_or_else(|| (*own.button_size_value()).into_value()),
+    };
+    let previous = navigation_button(c, &variants, references.clone(), edges, (false, look));
+    let next = navigation_button(c, &variants, references.clone(), edges, (true, look));
     crate::layer::with_base_recipe_style(
         node().name(kivact_core::i18n::message("carousel.label", "Carousel")),
         |r: &CarouselTheme| r.root_recipe(),
@@ -67,6 +90,7 @@ pub fn carousel(
         move || c.recipe_state(),
     )
     .with_node(|n| n.role(Role::Group))
+    .node_ref(root)
     .focusable(move || !c.disabled.get())
     .on_key(move |event| keyboard(c, &references, event))
     .child(viewport)
@@ -84,12 +108,20 @@ struct Setup {
     items_per_view: Option<Value<f64>>,
     gap: Option<Value<f64>>,
     padding: Option<Value<f64>>,
+    align: Value<CarouselAlign>,
     buttons: Value<bool>,
     edge_fade: Value<bool>,
 }
 
+/// The look of the previous and the next button.
+#[derive(Clone, Copy)]
+struct ButtonLook {
+    variant: ButtonVariant,
+    size: Value<ControlSize>,
+}
+
 /// What the scroll follow and the machine's scroll read: the viewport, the
-/// axis, the reading direction, the snap and the padding.
+/// axis, the reading direction, the snap, the padding and the alignment.
 #[derive(Clone, Copy)]
 struct SlideView {
     viewport: NodeRef,
@@ -97,6 +129,18 @@ struct SlideView {
     rtl: ReadingDirection,
     snap: Value<Snap>,
     padding: Value<f64>,
+    align: Value<CarouselAlign>,
+}
+
+impl SlideView {
+    fn axis(self) -> SlideAxis {
+        SlideAxis {
+            vertical: self.vertical.get_untracked(),
+            rtl: self.rtl == ReadingDirection::Rtl,
+            align: self.align.get_untracked(),
+            padding: self.padding.get_untracked(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -109,7 +153,7 @@ struct Layout {
     orientation: Value<Orientation>,
     track: NodeRef,
     count: usize,
-    last: Value<usize>,
+    stops: Value<TrackStops>,
     shown: Value<usize>,
     disabled: Value<bool>,
     buttons: Value<bool>,
@@ -130,6 +174,10 @@ impl Layout {
     }
     fn visible(self) -> f64 {
         self.per_view.map_or(1.0, |v| v.get())
+    }
+    /// The offset of the translated track, in slides.
+    fn offset(self) -> f64 {
+        self.stops.get().offset(self.shown.get())
     }
     fn recipe_state(self) -> CarouselSurfaceState {
         CarouselSurfaceState {
@@ -158,6 +206,7 @@ fn prepare(setup: Setup, references: Rc<Vec<NodeRef>>, disabled: Option<Value<bo
                 |v| v.get(),
             )
         }),
+        align: setup.align,
     };
     let api = use_carousel(setup.index, count, move |at| {
         scroll_to_slide(view, &references, at, false)
@@ -168,9 +217,18 @@ fn prepare(setup: Setup, references: Rc<Vec<NodeRef>>, disabled: Option<Value<bo
             if n.is_finite() { n.max(1.0) } else { 1.0 }
         })
     });
-    let last =
-        memo(move || count.saturating_sub(per_view.map_or(1.0, |v| v.get()).ceil() as usize));
-    let shown = memo(move || api.index().get().min(last.get()));
+    let align = setup.align;
+    let stops = memo(move || {
+        TrackStops::new(
+            align.get(),
+            count,
+            per_view.map_or(1.0, |visible| visible.get()),
+        )
+    });
+    let shown = memo(move || {
+        let (first, last) = stops.get().ends();
+        api.index().get().clamp(first, last)
+    });
     Layout {
         api,
         navigation: api.state(),
@@ -180,7 +238,7 @@ fn prepare(setup: Setup, references: Rc<Vec<NodeRef>>, disabled: Option<Value<bo
         orientation,
         track: node_ref(),
         count,
-        last,
+        stops,
         shown,
         disabled,
         buttons: setup.buttons,
@@ -190,38 +248,53 @@ fn prepare(setup: Setup, references: Rc<Vec<NodeRef>>, disabled: Option<Value<bo
     }
 }
 
-/// Navigate one page using measured scrolling or the translated slide index.
+/// Move to the next slide after each interval while nobody is at the
+/// carousel `root`; after the last slide comes the first one.
+fn play(c: Layout, interval: Duration, root: NodeRef, references: Rc<Vec<NodeRef>>) {
+    let (hovered, focused) = (root.hovered(), root.focus_within());
+    let reduced = kivact_core::platform::is_motion_reduced();
+    let running = memo(move || {
+        !(c.disabled.get() || hovered.get() || focused.get() || reduced.get()) && c.count > 1
+    });
+    c.api
+        .autoplay(interval, running, move || move_by(c, &references, 1, true));
+}
+
+/// Answer a press of a button or a key.
 fn navigate(c: Layout, references: &[NodeRef], delta: isize) {
-    if c.disabled.get_untracked() {
-        return;
+    if !c.disabled.get_untracked() {
+        move_by(c, references, delta, c.looping);
     }
+}
+
+/// Move one page using measured scrolling or the translated slide index.
+fn move_by(c: Layout, references: &[NodeRef], delta: isize, looping: bool) {
     if c.mode == CarouselMode::Scroll {
         if let Some(target) = crate::carousel::geometry::page(
             c.view.viewport,
             references,
             crate::carousel::geometry::PageRequest {
-                vertical: c.view.vertical.get_untracked(),
-                rtl: c.view.rtl == ReadingDirection::Rtl,
+                axis: c.view.axis(),
                 next: delta > 0,
-                looping: c.looping,
+                looping,
                 snap: c.view.snap.get_untracked(),
-                padding: c.padding(),
             },
         ) {
             c.api.go_to(target);
         }
         return;
     }
-    let at = c.shown.get_untracked() as isize;
-    let period = c.last.get_untracked() as isize + 1;
-    c.api.go_to(if c.looping {
-        (at + delta).rem_euclid(period)
+    let (first, last) = c.stops.get_untracked().ends();
+    let (first, last) = (first as isize, last as isize);
+    let at = c.shown.get_untracked() as isize + delta;
+    c.api.go_to(if looping {
+        first + (at - first).rem_euclid(last - first + 1)
     } else {
-        (at + delta).clamp(0, period - 1)
+        at.clamp(first, last)
     } as usize);
 }
 
-/// Scroll the viewport so slide `at` starts at its padding edge. The carousel
+/// Scroll the viewport so slide `at` is aligned in it. The carousel
 /// machine calls it for each command and each outside write of the index.
 /// `instant` skips the motion; the first placement of a carousel uses it.
 fn scroll_to_slide(view: SlideView, references: &[NodeRef], at: usize, instant: bool) {
@@ -232,31 +305,21 @@ fn scroll_to_slide(view: SlideView, references: &[NodeRef], at: usize, instant: 
         return;
     };
     let old = view.viewport.scroll_offset().get_untracked();
-    let rtl = view.rtl == ReadingDirection::Rtl;
-    let padding = view.padding.get_untracked();
-    let point = if view.vertical.get_untracked() {
+    let axis = view.axis();
+    let distance = scroll_distance(slide, viewport, axis);
+    let point = if axis.vertical {
         Point {
             x: old.x,
-            y: old.y + slide.y - viewport.y - padding,
+            y: old.y + distance,
         }
     } else {
         Point {
-            x: old.x
-                + if rtl {
-                    slide.right() - viewport.right() + padding
-                } else {
-                    slide.x - viewport.x - padding
-                },
+            x: old.x + distance,
             y: old.y,
         }
     };
     if view.snap.get_untracked() == Snap::None {
-        let nearest = nearest_slide(
-            &slide_rects(references),
-            viewport,
-            view.vertical.get_untracked(),
-            rtl,
-        );
+        let nearest = nearest_slide(&slide_rects(references), viewport, axis);
         if nearest == Some(at) {
             return;
         }
@@ -289,7 +352,7 @@ fn open_at_index(c: Layout, references: Rc<Vec<NodeRef>>) {
     });
 }
 
-/// Report the slide nearest the viewport's start to the carousel each time
+/// Report the slide nearest its aligned place to the carousel each time
 /// the native scroll offset changes. The viewport's and the slides' rects are
 /// taken here, at setup: taking a rect asks the host for the node's layout,
 /// and the first scroll must find it reported.
@@ -300,12 +363,7 @@ fn follow_scroll(c: Layout, navigation_refs: Rc<Vec<NodeRef>>) {
         let Some(view) = viewport.get_untracked() else {
             return;
         };
-        let nearest = nearest_slide(
-            &slides,
-            view,
-            c.view.vertical.get_untracked(),
-            c.view.rtl == ReadingDirection::Rtl,
-        );
+        let nearest = nearest_slide(&slides, view, c.view.axis());
         if let Some(at) = nearest {
             c.api.scrolling(at);
         }
@@ -317,29 +375,18 @@ fn slide_rects(references: &[NodeRef]) -> Vec<Value<Option<kivact_core::geometry
     references.iter().map(NodeRef::rect).collect()
 }
 
-/// Locate the closest measured slide along the actual reading axis.
+/// Locate the measured slide closest to its aligned place.
 fn nearest_slide(
     slides: &[Value<Option<kivact_core::geometry::Rect>>],
     view: kivact_core::geometry::Rect,
-    vertical: bool,
-    rtl: bool,
+    axis: SlideAxis,
 ) -> Option<usize> {
     slides
         .iter()
         .enumerate()
         .filter_map(|(i, r)| {
-            r.get_untracked().map(|r| {
-                (
-                    i,
-                    if vertical {
-                        (r.y - view.y).abs()
-                    } else if rtl {
-                        (r.right() - view.right()).abs()
-                    } else {
-                        (r.x - view.x).abs()
-                    },
-                )
-            })
+            r.get_untracked()
+                .map(|r| (i, scroll_distance(r, view, axis).abs()))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|p| p.0)
@@ -418,14 +465,15 @@ fn slide_track(c: Layout, variants: &kivact_core::view::Variants, items: Vec<Vie
             s = s.gap(gap.get());
         }
         if c.mode == CarouselMode::Translate {
-            let along = -(c.shown.get() as f64) * 100.0 / c.visible();
-            let offset = pct(along) - (c.shown.get() as f64) * c.gap() / c.visible();
+            let slides = c.offset();
+            let along = -slides * 100.0 / c.visible();
+            let offset = pct(along) - slides * c.gap() / c.visible();
             s = if c.view.vertical.get() {
                 s.translate(0, offset)
             } else {
                 s.translate(
                     if c.view.rtl == ReadingDirection::Rtl {
-                        pct(-along) + (c.shown.get() as f64) * c.gap() / c.visible()
+                        pct(-along) + slides * c.gap() / c.visible()
                     } else {
                         offset
                     },
@@ -570,7 +618,7 @@ fn navigation_button(
     variants: &kivact_core::view::Variants,
     references: Rc<Vec<NodeRef>>,
     edges: (Option<NodeRef>, Option<NodeRef>),
-    next: bool,
+    (next, look): (bool, ButtonLook),
 ) -> View {
     let button = crate::button(if next {
         kivact_core::i18n::message("carousel.next", "Next slide")
@@ -578,6 +626,8 @@ fn navigation_button(
         kivact_core::i18n::message("carousel.previous", "Previous slide")
     })
     .hide_label(true)
+    .variant(look.variant)
+    .size(look.size)
     .icon(kivact_core::view::icon(move || {
         kivact_core::style::Icon::named(
             match (
@@ -605,13 +655,8 @@ fn navigation_button(
                     c.looping,
                 )
             } else {
-                c.last.get() == 0
-                    || (!c.looping
-                        && if next {
-                            c.shown.get() >= c.last.get()
-                        } else {
-                            c.shown.get() == 0
-                        })
+                let (first, last) = c.stops.get().ends();
+                first == last || (!c.looping && c.shown.get() == if next { last } else { first })
             }
     })
     .on_press(move || navigate(c, &references, if next { 1 } else { -1 }));

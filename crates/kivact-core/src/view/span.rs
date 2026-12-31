@@ -60,6 +60,18 @@ impl From<String> for Span {
 }
 
 impl Span {
+    /// Set the text properties of `style` (its font, color, decoration and
+    /// background); its other properties do not apply to a span.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = self.style.merge(&kivact_style::internal::span_style(style));
+        self
+    }
+
+    /// The text of the span (tracked when it is reactive).
+    pub fn text(&self) -> String {
+        self.text.get()
+    }
+
     /// CSS `font-size`.
     pub fn font_size(mut self, v: impl Into<f64>) -> Self {
         let v: f64 = v.into();

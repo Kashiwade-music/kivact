@@ -1,6 +1,7 @@
 //! Role: The tabs recipe state, recipe table and default looks.
 
 use crate::recipe::recipe_table;
+use crate::tabs::overflow::TabSpacing;
 use crate::theme::Look;
 use kivact_core::style::{Align, FlexDirection, Style, Theme, style};
 use kivact_core::view::Orientation;
@@ -53,7 +54,12 @@ recipe_table! {
         /// An optional, persistent decorative layer per tab. It receives
         /// both selected and unselected states so its paint can transition.
         indicator(indicator_recipe): TabState = no_tab_indicator,
+        /// The panel of the selected tab.
         panel(panel_recipe): TabState = panel,
+    }
+    settings {
+        /// What the list recipe puts around the tabs.
+        spacing(spacing_value): TabSpacing = TabSpacing::default(),
     }
 }
 

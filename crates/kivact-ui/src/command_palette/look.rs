@@ -5,7 +5,16 @@ use crate::theme::Look;
 use kivact_core::custom::PartState;
 use kivact_core::style::Shadow;
 use kivact_core::style::{Align, FlexDirection, Position, Style, Theme, pct, style};
-use kivact_interaction::{ListItemState, PopupState};
+use kivact_interaction::ListItemState;
+
+/// The state of a command palette's panel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CommandPanelState {
+    pub input: PartState,
+    /// It is a part of the page, not a dialog over it.
+    pub inline: bool,
+}
+
 /// The layer that covers the window behind the modal.
 pub(crate) fn scrim(_: &Theme, _: &Look<PartState>) -> Style {
     style()
@@ -14,8 +23,14 @@ pub(crate) fn scrim(_: &Theme, _: &Look<PartState>) -> Style {
         .background(kivact_core::style::color::OVERLAY)
 }
 
-/// The modal's panel: the search over the list.
-pub(crate) fn panel(t: &Theme, _: &Look<PopupState>) -> Style {
+/// The panel: the search over the list, framed when it is a dialog.
+pub(crate) fn panel(t: &Theme, state: &Look<CommandPanelState>) -> Style {
+    if state.inline {
+        return style()
+            .flex_direction(FlexDirection::Column)
+            .width(pct(100))
+            .clip(true);
+    }
     style()
         .flex_direction(FlexDirection::Column)
         .width(560)
@@ -56,6 +71,17 @@ pub(crate) fn field(_: &Theme, _: &Look<PartState>) -> Style {
         .background(kivact_core::style::Color::TRANSPARENT)
 }
 
+/// The close button after the field.
+pub(crate) fn close(t: &Theme, _: &Look<PartState>) -> Style {
+    style()
+        .size(20, 20)
+        .flex_shrink(0)
+        .border_radius(t.get(&kivact_core::style::radius::SM_VAR))
+        .color(kivact_core::style::color::TEXT_MUTED)
+        .hover(style().background(kivact_core::style::color::HOVER))
+        .focus_visible(style().outline(t.focus_ring(), kivact_core::style::color::FOCUS))
+}
+
 /// The scrolling list of rows.
 pub(crate) fn list(t: &Theme, _: &Look<PartState>) -> Style {
     style()
@@ -71,6 +97,11 @@ pub(crate) fn group(t: &Theme, _: &Look<PartState>) -> Style {
         .padding_y(t.get(&kivact_core::style::space::SM_VAR))
         .font_size(t.get(&kivact_core::style::font::SIZE_SMALL_VAR))
         .color(kivact_core::style::color::TEXT_MUTED)
+}
+
+/// The line between two groups: none, the headings tell them apart.
+pub(crate) fn separator(_: &Theme, _: &Look<PartState>) -> Style {
+    style().height(0)
 }
 
 /// A command's row, marked while it is the active one.
@@ -134,8 +165,8 @@ recipe_table! {
     CommandPaletteTheme {
         /// The layer that covers the window behind the modal.
         scrim(scrim_recipe): PartState = scrim,
-        /// The modal's panel, which holds the search, the list and the footer.
-        panel(panel_recipe): PopupState = panel,
+        /// The panel, which holds the search, the list and the footer.
+        panel(panel_recipe): CommandPanelState = panel,
         /// The row of the magnifier and the search field.
         search(search_recipe): PartState = search,
         /// The magnifier before the field, drawn while the theme's `IconSet`
@@ -144,14 +175,19 @@ recipe_table! {
         search_icon(search_icon_recipe): PartState = search_icon,
         /// The search field (a native editing leaf: its style has no paint).
         field(field_recipe): PartState = field,
+        /// The close button at the end of the search row, drawn only for a
+        /// [`closable`](super::CommandPalette::closable) dialog.
+        close(close_recipe): PartState = close,
         /// The scrolling box of the groups and rows.
         list(list_recipe): PartState = list,
         /// The heading of a group.
         group(group_recipe): PartState = group,
+        /// The line between two groups.
+        separator(separator_recipe): PartState = separator,
         /// A command's row; `active` marks the row Enter runs, and the row
         /// is `selected` while it is.
         row(row_recipe): ListItemState = row,
-        /// The icon at the start of a row.
+        /// The icon at the start of a row, and the check mark at its end.
         icon(icon_recipe): ListItemState = icon,
         /// The hint at the end of a row.
         hint(hint_recipe): ListItemState = hint,

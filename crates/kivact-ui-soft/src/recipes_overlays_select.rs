@@ -16,7 +16,10 @@ use kivact::style::{
     Align, Color, FlexDirection, Justify, Position, Style, Theme, ThemeMode, TransitionProp, pct,
     style,
 };
-use kivact::ui::theme::{ComboboxTheme, Look, SelectTheme, SelectTriggerState};
+use kivact::ui::theme::{
+    ComboboxChipState, ComboboxFrameState, ComboboxSurfaceState, ComboboxTheme, Look,
+    SelectSurfaceState, SelectTheme, SelectTriggerState,
+};
 use kivact::ui::{ControlSize, SelectSheetOption};
 
 /// The select's trigger: a framed field, its text muted while it shows the placeholder.
@@ -28,7 +31,7 @@ fn trigger(theme: &Theme, look: &Look<SelectTriggerState>, _base: Style) -> Styl
     } else {
         c::TEXT_PRIMARY
     };
-    text(frame(theme, &look.input, false), t::BODY, color)
+    text(frame(theme, &look.input, look.invalid), t::BODY, color)
         .width(pct(100))
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
@@ -40,7 +43,7 @@ fn trigger(theme: &Theme, look: &Look<SelectTriggerState>, _base: Style) -> Styl
 }
 
 /// The floating list: the popup surface with its low shadow, entering from above.
-fn surface(theme: &Theme, _look: &Look<PopupState>, _base: Style) -> Style {
+fn surface(theme: &Theme, _look: &Look<SelectSurfaceState>, _base: Style) -> Style {
     const MAX_LIST_HEIGHT: f64 = 300.0;
     const ENTER_SCALE: f64 = 0.95;
     let dark = theme.mode() == ThemeMode::Dark;
@@ -139,15 +142,20 @@ fn description(_theme: &Theme, look: &Look<ListItemState>, _base: Style) -> Styl
 }
 
 /// The field of a combobox: a wrapping frame that holds the chips and the input.
-fn field(theme: &Theme, look: &Look<PartState>, _base: Style) -> Style {
-    let base = frame(theme, look, false)
+fn field(theme: &Theme, look: &Look<ComboboxFrameState>, _base: Style) -> Style {
+    let base = frame(theme, &PartState::default(), look.invalid)
         .min_height(m::CONTROL_MD)
         .padding_x(s::SPACE_S2)
         .padding_y(theme.get(&s::SPACE_S1_VAR) - m::BORDER_WIDTH)
         .gap(s::SPACE_S1)
         .align_items(Align::Center)
-        .flex_wrap(true);
-    if look.is_focused() {
+        .flex_wrap(look.chips.is_some());
+    let base = if look.disabled {
+        base.opacity(m::DISABLED_OPACITY)
+    } else {
+        base
+    };
+    if look.focused && !look.invalid {
         base.border_color(c::ACCENT)
             .shadow(shadows::input_focus_ring(theme.mode() == ThemeMode::Dark))
     } else {
@@ -156,7 +164,7 @@ fn field(theme: &Theme, look: &Look<PartState>, _base: Style) -> Style {
 }
 
 /// The text input inside a combobox field: it draws no frame of its own.
-fn input(_theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
+fn input(_theme: &Theme, _look: &Look<ComboboxFrameState>, _base: Style) -> Style {
     style()
         .flex_grow(1)
         .min_width(64)
@@ -167,10 +175,11 @@ fn input(_theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
         .background(Color::TRANSPARENT)
         .hover(style().outline_none())
         .focus(style().outline_none())
+        .disabled(style().opacity(1.0))
 }
 
 /// The combobox popup: the low shadow over the popover fill.
-fn combobox_surface(theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
+fn combobox_surface(theme: &Theme, _look: &Look<ComboboxSurfaceState>, _base: Style) -> Style {
     let dark = theme.mode() == ThemeMode::Dark;
     shadowed(
         style()
@@ -183,26 +192,8 @@ fn combobox_surface(theme: &Theme, _look: &Look<PartState>, _base: Style) -> Sty
     )
 }
 
-/// A combobox suggestion row: the body text, highlighted while it is active.
-fn combobox_option(_theme: &Theme, look: &Look<ListItemState>, _base: Style) -> Style {
-    let base = text(
-        style()
-            .min_height(32)
-            .padding_x(s::SPACE_S2)
-            .padding_y(s::SPACE_S1_5)
-            .border_radius(r::RADIUS_ELEMENT),
-        t::BODY,
-        c::TEXT_PRIMARY,
-    );
-    if look.active {
-        base.background(c::OVERLAY_HOVER)
-    } else {
-        base
-    }
-}
-
 /// A selected value's chip in the combobox field.
-fn chip(_theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
+fn chip(_theme: &Theme, _look: &Look<ComboboxChipState>, _base: Style) -> Style {
     style()
         .height(24)
         .padding_left(s::SPACE_S2)
@@ -240,7 +231,6 @@ pub(crate) fn install(theme: Theme) -> Theme {
             .frame(field)
             .input(input)
             .surface(combobox_surface)
-            .option(combobox_option)
             .chip(chip)
             .remove(remove)
             .empty(empty),

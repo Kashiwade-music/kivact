@@ -74,8 +74,8 @@ fn tokenizer_keeps_remote_labels_and_excludes_selected_keys() {
                 selected,
                 kivact::ui::combobox(Vec::new(), selected)
                     .label("Members")
-                    .chips()
-                    .exclude_selected()
+                    .layout(kivact::ui::ComboboxLayout::chips())
+                    .exclude_selected(true)
                     .style(style().width(260))
                     .search(|_| async {
                         Ok::<_, UiError>(vec![

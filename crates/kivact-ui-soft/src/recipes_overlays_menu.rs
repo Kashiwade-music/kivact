@@ -8,10 +8,11 @@ use crate::recipe_parts::{anchored, body_text, ring, shadowed, supporting_text, 
 use crate::shadows;
 use crate::space as s;
 use crate::type_scale as t;
-use kivact::custom::PartState;
-use kivact::interaction::{MenuItemState, PopupState, PressOver};
+use kivact::interaction::PressOver;
 use kivact::style::{Align, FlexDirection, Style, Theme, ThemeMode, auto, style};
-use kivact::ui::theme::{Look, MenuTheme};
+use kivact::ui::theme::{
+    Look, MenuKind, MenuPartState, MenuRowState, MenuSurfaceState, MenuTheme, MenuTriggerState,
+};
 
 const MENU_MIN_FLYOUT_WIDTH: f64 = 160.0;
 const MENU_MAX_HEIGHT: f64 = 300.0;
@@ -28,22 +29,19 @@ fn panel(theme: &Theme) -> Style {
         .max_height(MENU_MAX_HEIGHT)
 }
 
-/// The top level's surface: it opens below its trigger.
-fn surface(theme: &Theme, _look: &Look<PopupState>, _base: Style) -> Style {
-    anchored(panel(theme), 0.0, -theme.get(&s::SPACE_S2_VAR))
-}
-
-/// The surface of a menu opened by a context gesture: at least the flyout width.
-fn context_surface(theme: &Theme, _look: &Look<PopupState>, _base: Style) -> Style {
-    anchored(
-        panel(theme).min_width(MENU_MIN_FLYOUT_WIDTH),
-        0.0,
-        -theme.get(&s::SPACE_S2_VAR),
-    )
+/// The top level's surface: it opens below its trigger, or at the pointer
+/// with at least the flyout width.
+fn surface(theme: &Theme, look: &Look<MenuSurfaceState>, _base: Style) -> Style {
+    let panel = if look.kind == MenuKind::Context {
+        panel(theme).min_width(MENU_MIN_FLYOUT_WIDTH)
+    } else {
+        panel(theme)
+    };
+    anchored(panel, 0.0, -theme.get(&s::SPACE_S2_VAR))
 }
 
 /// A submenu's surface: it opens beside its item, at least the flyout width.
-fn sub_surface(theme: &Theme, _look: &Look<PopupState>, _base: Style) -> Style {
+fn sub_surface(theme: &Theme, _look: &Look<MenuSurfaceState>, _base: Style) -> Style {
     anchored(
         panel(theme).min_width(MENU_MIN_FLYOUT_WIDTH),
         -theme.get(&s::SPACE_S2_VAR),
@@ -52,7 +50,7 @@ fn sub_surface(theme: &Theme, _look: &Look<PopupState>, _base: Style) -> Style {
 }
 
 /// The menu's own trigger: a neutral field that darkens while the menu is open.
-fn trigger(_theme: &Theme, look: &Look<PopupState>, _base: Style) -> Style {
+fn trigger(_theme: &Theme, look: &Look<MenuTriggerState>, _base: Style) -> Style {
     let (hover, fill) = if look.open {
         (c::OVERLAY_PRESSED, c::OVERLAY_PRESSED)
     } else {
@@ -62,7 +60,7 @@ fn trigger(_theme: &Theme, look: &Look<PopupState>, _base: Style) -> Style {
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
         .gap(s::SPACE_S2)
-        .min_height(m::CONTROL_MD)
+        .min_height(crate::recipes_field::height(look.size))
         .padding_x(s::SPACE_S3)
         .font_weight(t::WEIGHT_MEDIUM)
         .border_radius(r::RADIUS_ELEMENT)
@@ -74,7 +72,7 @@ fn trigger(_theme: &Theme, look: &Look<PopupState>, _base: Style) -> Style {
 }
 
 /// An item row: its text, highlighted on hover and focus, and dimmed when disabled.
-fn item(theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
+fn item(theme: &Theme, look: &Look<MenuRowState>, _base: Style) -> Style {
     let highlight = style().background(c::OVERLAY_HOVER);
     let base = body_text(style())
         .flex_direction(FlexDirection::Row)
@@ -84,16 +82,16 @@ fn item(theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
         .padding_y(s::SPACE_S1_5)
         .gap(s::SPACE_S2)
         .border_radius(theme.get(&r::RADIUS_CONTAINER_VAR) - theme.get(&s::SPACE_S1_VAR))
-        .color(if look.destructive {
+        .color(if look.item.destructive {
             c::TEXT_ERROR
         } else {
             c::TEXT_PRIMARY
         });
-    let base = if look.input.is_disabled() {
+    let base = if look.item.input.is_disabled() {
         base.opacity(m::DISABLED_OPACITY)
-    } else if look.pressed_over == PressOver::Over {
+    } else if look.item.pressed_over == PressOver::Over {
         base.background(c::OVERLAY_HOVER)
-    } else if look.pressed_over == PressOver::Away {
+    } else if look.item.pressed_over == PressOver::Away {
         base
     } else {
         base.hover(highlight.clone())
@@ -105,7 +103,7 @@ fn item(theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
                     .outline_offset(-m::FOCUS_RING_WIDTH),
             )
     };
-    let base = if look.is_expanded() {
+    let base = if look.item.is_expanded() {
         base.merge(&highlight)
     } else {
         base
@@ -114,7 +112,7 @@ fn item(theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
 }
 
 /// The separator line between groups of items.
-fn separator(_theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
+fn separator(_theme: &Theme, _look: &Look<MenuPartState>, _base: Style) -> Style {
     style()
         .height(m::BORDER_WIDTH)
         .flex_shrink(0)
@@ -123,15 +121,15 @@ fn separator(_theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
 }
 
 /// A heading of a menu or of a group: the supporting text.
-fn label(_theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
+fn label(_theme: &Theme, _look: &Look<MenuPartState>, _base: Style) -> Style {
     supporting_text(style())
         .padding_x(s::SPACE_S2)
         .padding_y(s::SPACE_S1)
 }
 
 /// The secondary line of an item: the supporting text, in the error color when destructive.
-fn description(_theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
-    supporting_text(style()).color(if look.destructive {
+fn description(_theme: &Theme, look: &Look<MenuRowState>, _base: Style) -> Style {
+    supporting_text(style()).color(if look.item.destructive {
         c::TEXT_ERROR
     } else {
         c::TEXT_SECONDARY
@@ -139,11 +137,11 @@ fn description(_theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Styl
 }
 
 /// The keyboard shortcut at the item's end.
-fn shortcut(_theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
+fn shortcut(_theme: &Theme, look: &Look<MenuRowState>, _base: Style) -> Style {
     supporting_text(style())
         .margin_left(auto())
         .flex_shrink(0)
-        .color(if look.destructive {
+        .color(if look.item.destructive {
             c::TEXT_ERROR
         } else {
             c::TEXT_SECONDARY
@@ -151,11 +149,11 @@ fn shortcut(_theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
 }
 
 /// The icon box of a check, radio or submenu mark.
-fn mark(_theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
+fn mark(_theme: &Theme, look: &Look<MenuRowState>, _base: Style) -> Style {
     style()
         .size(m::ICON_SM, m::ICON_SM)
         .flex_shrink(0)
-        .color(if look.destructive {
+        .color(if look.item.destructive {
             c::TEXT_ERROR
         } else {
             c::ICON_SECONDARY
@@ -163,7 +161,7 @@ fn mark(_theme: &Theme, look: &Look<MenuItemState>, _base: Style) -> Style {
 }
 
 /// The empty box before the content of an inset item: as wide as a mark.
-fn inset(_theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style {
+fn inset(_theme: &Theme, _look: &Look<MenuPartState>, _base: Style) -> Style {
     style().width(m::ICON_SM).flex_shrink(0)
 }
 
@@ -174,7 +172,6 @@ pub(crate) fn install(theme: Theme) -> Theme {
             .trigger(trigger)
             .surface(surface)
             .sub_surface(sub_surface)
-            .context_surface(context_surface)
             .item(item)
             .separator(separator)
             .label(label)

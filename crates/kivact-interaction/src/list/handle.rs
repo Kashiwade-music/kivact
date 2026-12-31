@@ -297,6 +297,14 @@ impl<K: kivact_core::state::ItemKey> ListApi<K> {
         require_effectful("ListApi::key_selection");
         input::key_selection(&state, event)
     }
+    /// Move to the first option that continues the type-to-find prefix with
+    /// `c`, without choosing it. Returns whether there is one.
+    #[track_caller]
+    pub(crate) fn find_typed(self, c: char) -> bool {
+        let state = self.state();
+        require_effectful("ListApi::find_typed");
+        input::typed(&state, None, c, false) == Handled::Yes
+    }
     /// The selection gesture a pointer press or Space with these modifiers asks for.
     pub(crate) fn gesture(self, modifiers: kivact_core::view::Modifiers) -> ListGesture {
         input::gesture(&self.state(), modifiers)

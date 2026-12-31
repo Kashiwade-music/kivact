@@ -2,22 +2,25 @@
 
 use crate::control_size::ControlSize;
 use crate::layer::with_recipe_style;
+use crate::pane_limits::PaneLimits;
 use crate::slider::look::AxisState;
 use crate::split::look::SplitTheme;
+use crate::split::pane::{PaneSize, SplitPanes};
 use crate::splitter::look::SplitterTheme;
 use kivact_core::custom::Caller;
 use kivact_core::i18n::message;
 use kivact_core::state::{Callback, Signal, Value, binding, memo};
 use kivact_core::state::{IntoValue, callback};
-use kivact_core::style::{FlexDirection, pct, style};
+use kivact_core::style::{FlexDirection, Visibility, pct, style};
 use kivact_core::view::EditPhase;
 use kivact_core::view::Variants;
 use kivact_core::view::{
     IntoView, NodeRef, Orientation, ReadingDirection, Role, View, node_ref, show, use_direction,
 };
 use kivact_core::view::{Node, node};
-use kivact_interaction::{ScalarRange, use_splitter};
+use kivact_interaction::{ScalarRange, SplitterSide, use_splitter};
 use kivact_macros::component;
+use std::rc::Rc;
 
 /// The pixels used until the host has laid the panes out.
 const UNMEASURED: f64 = 800.0;
@@ -27,13 +30,16 @@ const UNMEASURED: f64 = 800.0;
 ///
 /// `sizes` holds one fraction per pane, kept by the application; the handles
 /// are the only writers and keep the sum of the two panes they separate.
-/// Fractions are normalized to sum to 1 when drawn, and a list of the wrong
-/// length draws equal panes. Each handle is a `Role::Splitter`
+/// Fractions are normalized to sum to 1 when drawn. A list of the wrong
+/// length, such as an empty one, draws every pane at its default size, and
+/// the panes without one share the rest equally. A pane with limits is a
+/// [`split_pane`](crate::split_pane); the others are plain views. Each handle is a `Role::Splitter`
 /// ([`use_splitter`](kivact_interaction::use_splitter)): dragging moves the
 /// boundary, the arrow keys along the group's axis move it by 1 % (Home and
-/// End jump to the limits), Enter collapses and restores the primary pane,
-/// a double click shares the two panes equally, and no pane gets smaller than
-/// `min_size` (a fraction from 0 to 0.5, 0.1 by default). Each key press,
+/// End jump to the limits), Enter shrinks the pane before the handle to its
+/// limit and restores it (the one after it when only that one is
+/// collapsible), and a double click gives the two panes their default sizes,
+/// or equal ones. Each key press,
 /// action and drag is one edit (`on_edit`); Escape or a canceled pointer
 /// during a drag writes the sizes from before the press back. The panes sit
 /// side by side (in a right-to-left subtree the first is on the right and the
@@ -60,14 +66,19 @@ const UNMEASURED: f64 = 800.0;
 #[component]
 pub fn split(
     sizes: Signal<Vec<f64>>,
-    panes: Vec<View>,
+    panes: SplitPanes,
     #[prop(default = Orientation::Horizontal)] orientation: Orientation,
     grip: Option<Value<bool>>,
-    #[prop(default = 0.1)] min_size: f64,
     on_edit: Option<Callback<EditPhase>>,
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
+    let (panes, pane_sizes): (Vec<View>, Vec<PaneSize>) = panes
+        .0
+        .into_iter()
+        .map(|pane| (pane.content, pane.size))
+        .unzip();
+    let pane_sizes: Rc<[PaneSize]> = pane_sizes.into();
     let count = panes.len();
     let stacked = orientation == Orientation::Vertical;
     let axis = if stacked {
@@ -76,7 +87,10 @@ pub fn split(
         Orientation::Horizontal
     };
     let current = sizes.into_value();
-    let shares_now = memo(move || current.with(|sizes| shares(sizes, count)));
+    let shares_now = memo({
+        let pane_sizes = pane_sizes.clone();
+        move || current.with(|sizes| shares(sizes, &pane_sizes))
+    });
     let refs: Vec<NodeRef> = (0..count).map(|_| node_ref()).collect();
     // `.disabled(..)` on the group ignores input and assistive technology
     // and cancels a drag in progress.
@@ -86,11 +100,7 @@ pub fn split(
         shared: shared_room(&refs, stacked),
         axis,
         grip: grip.unwrap_or_else(|| false.into_value()),
-        min_size: if min_size.is_finite() {
-            min_size.clamp(0.0, 0.5)
-        } else {
-            0.1
-        },
+        pane_sizes,
         on_edit,
         disabled: caller.disabled(),
         variants,
@@ -134,17 +144,25 @@ fn panes_and_handles(panes: Vec<View>, refs: &[NodeRef], group: &SplitGroupOptio
     let shares_now = group.shares;
     let mut children: Vec<View> = Vec::with_capacity(count * 2);
     for (at, (pane, reference)) in panes.into_iter().zip(refs.iter().copied()).enumerate() {
+        let share = memo(move || shares_now.with(|shares| shares.get(at).copied().unwrap_or(0.0)));
         children.push(
             node()
                 .role(Role::Group)
                 .node_ref(reference)
                 .style(move || {
-                    style()
+                    let share = share.get();
+                    let pane = style()
                         .flex_direction(FlexDirection::Column)
-                        .flex_grow(shares_now.get().get(at).copied().unwrap_or(0.0))
+                        .flex_grow(share)
                         .flex_basis(0)
                         .min_width(0)
-                        .min_height(0)
+                        .min_height(0);
+                    // Nothing of a pane without room is drawn or reached.
+                    if share > 0.0 {
+                        pane
+                    } else {
+                        pane.clip(true).visibility(Visibility::Hidden)
+                    }
                 })
                 .child(pane)
                 .into_view(),
@@ -156,16 +174,38 @@ fn panes_and_handles(panes: Vec<View>, refs: &[NodeRef], group: &SplitGroupOptio
     children
 }
 
-/// The normalized shares of `count` panes from the application's `sizes`.
-fn shares(sizes: &[f64], count: usize) -> Vec<f64> {
+/// The normalized shares of the `panes` from the application's `sizes`.
+fn shares(sizes: &[f64], panes: &[PaneSize]) -> Vec<f64> {
+    let count = panes.len();
     let valid = sizes.len() == count
         && sizes.iter().all(|s| s.is_finite() && *s >= 0.0)
         && sizes.iter().sum::<f64>() > 0.0;
     if !valid {
-        return vec![1.0 / count.max(1) as f64; count];
+        return default_shares(panes);
     }
     let total: f64 = sizes.iter().sum();
     sizes.iter().map(|s| *s / total).collect()
+}
+
+/// The shares of `panes` before the application has any: the default ones,
+/// and equal parts of what they leave for the panes without one.
+fn default_shares(panes: &[PaneSize]) -> Vec<f64> {
+    let taken: f64 = panes.iter().filter_map(|pane| pane.default_share()).sum();
+    let open = panes
+        .iter()
+        .filter(|pane| pane.default_share().is_none())
+        .count();
+    let rest = (1.0 - taken).max(0.0) / open.max(1) as f64;
+    let shares: Vec<f64> = panes
+        .iter()
+        .map(|pane| pane.default_share().unwrap_or(rest))
+        .collect();
+    let total: f64 = shares.iter().sum();
+    if total > 0.0 {
+        shares.iter().map(|share| share / total).collect()
+    } else {
+        vec![1.0 / panes.len().max(1) as f64; panes.len()]
+    }
 }
 
 /// What every handle of a group shares.
@@ -176,7 +216,7 @@ struct SplitGroupOptions {
     shared: Value<f64>,
     axis: Orientation,
     grip: Value<bool>,
-    min_size: f64,
+    pane_sizes: Rc<[PaneSize]>,
     on_edit: Option<Callback<EditPhase>>,
     disabled: Option<Value<bool>>,
     variants: Variants,
@@ -190,23 +230,31 @@ fn handle(at: usize, primary: NodeRef, group: &SplitGroupOptions) -> Node {
         shared,
         axis,
         grip,
-        min_size,
+        pane_sizes,
         on_edit,
         disabled,
         variants,
     } = group.clone();
     // The boundary after pane `at`, in percent of the shared room.
     let position = memo(move || shares_now.with(|s| s[..=at].iter().sum::<f64>() * 100.0));
+    let pair = PanePair {
+        first: pane_sizes[at].limits(),
+        second: pane_sizes[at + 1].limits(),
+    };
     let write = callback(move |boundary: f64| {
         let mut next = shares_now.get();
-        let before: f64 = next[..at].iter().sum();
-        let pair = next[at] + next[at + 1];
-        let first = (boundary / 100.0 - before).clamp(0.0, pair);
-        next[at] = first;
-        next[at + 1] = pair - first;
+        let before = next[..at].iter().sum::<f64>() * 100.0;
+        let both = (next[at] + next[at + 1]) * 100.0;
+        let first = pair.settle(boundary - before, both);
+        next[at] = first / 100.0;
+        next[at + 1] = (both - first) / 100.0;
         sizes.set(next);
     });
-    let range = memo(move || boundary_range(&shares_now.get(), at, min_size));
+    let range = memo(move || shares_now.with(|shares| boundary_range(shares, at, pair)));
+    let defaults = [
+        pane_sizes[at].default_share(),
+        pane_sizes[at + 1].default_share(),
+    ];
     let behavior = use_splitter(
         binding(position, move |value| write.try_call(value)),
         range,
@@ -218,8 +266,13 @@ fn handle(at: usize, primary: NodeRef, group: &SplitGroupOptions) -> Node {
         let s = shares_now.get();
         let low: f64 = s[..at].iter().sum::<f64>() * 100.0;
         let high: f64 = s[..at + 2].iter().sum::<f64>() * 100.0;
-        Some((low + high) / 2.0)
+        Some(match defaults {
+            [Some(first), _] => (low + first * 100.0).min(high),
+            [None, Some(second)] => (high - second * 100.0).max(low),
+            [None, None] => (low + high) / 2.0,
+        })
     }))
+    .collapse_side(pair.collapse_side())
     .pointer_scale(move || 100.0 / shared.get())
     .on_edit(move |phase| {
         if let Some(on_edit) = on_edit {
@@ -250,12 +303,41 @@ fn handle(at: usize, primary: NodeRef, group: &SplitGroupOptions) -> Node {
     .child(show(grip, mark))
 }
 
-/// Constrain one boundary while preserving both panes' minimum shares.
-fn boundary_range(shares: &[f64], at: usize, min_size: f64) -> ScalarRange {
+/// The limits of the two panes of a handle, in percent of the group.
+#[derive(Clone, Copy)]
+struct PanePair {
+    first: PaneLimits,
+    second: PaneLimits,
+}
+
+impl PanePair {
+    /// The size of the first pane when a drag asks for `first` of the room of
+    /// `both`: each pane keeps its limits, and one that collapses gives way.
+    fn settle(self, first: f64, both: f64) -> f64 {
+        let first = self.first.settle(first);
+        let second = self.second.settle(both - first);
+        (both - second).clamp(0.0, both)
+    }
+
+    /// The pane that Enter collapses: the first, or the second alone.
+    fn collapse_side(self) -> SplitterSide {
+        if self.first.collapsed.is_none() && self.second.collapsed.is_some() {
+            SplitterSide::Trailing
+        } else {
+            SplitterSide::Leading
+        }
+    }
+}
+
+/// Where the boundary after pane `at` may go: between the least and the
+/// greatest sizes of the two panes beside it.
+fn boundary_range(shares: &[f64], at: usize, pair: PanePair) -> ScalarRange {
     let low: f64 = shares[..at].iter().sum::<f64>() * 100.0;
     let high: f64 = shares[..at + 2].iter().sum::<f64>() * 100.0;
-    let least = min_size * 100.0;
-    ScalarRange::new(low + least, high - least)
+    let (first, second) = (pair.first, pair.second);
+    let least = (low + first.least()).max(high - second.max);
+    let most = (high - second.least()).min(low + first.max);
+    ScalarRange::new(least, most)
         .or_else(|_| ScalarRange::new(low, high))
         .or_else(|_| ScalarRange::new(0.0, 100.0))
         .expect("invariant: the whole 0 to 100 range is valid")

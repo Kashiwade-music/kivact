@@ -8,11 +8,11 @@ use crate::shadows;
 use crate::space as s;
 use crate::type_scale as t;
 use kivact::custom::PartState;
-use kivact::interaction::{ListItemState, PopupState};
+use kivact::interaction::ListItemState;
 use kivact::style::{
     Align, Color, FlexDirection, Overflow, Style, TextAlign, Theme, ThemeMode, auto, pct, style,
 };
-use kivact::ui::theme::{CommandPaletteTheme, Look};
+use kivact::ui::theme::{CommandPaletteTheme, CommandPanelState, Look};
 
 const PALETTE_WIDTH: f64 = 640.0;
 const PALETTE_MAX_HEIGHT: f64 = 480.0;
@@ -23,7 +23,13 @@ fn palette_scrim(theme: &Theme, _look: &Look<PartState>, _base: Style) -> Style 
 }
 
 /// The modal panel, which holds the search, the list and the footer.
-fn panel(theme: &Theme, _look: &Look<PopupState>, _base: Style) -> Style {
+fn panel(theme: &Theme, look: &Look<CommandPanelState>, _base: Style) -> Style {
+    if look.inline {
+        return body_text(style())
+            .flex_direction(FlexDirection::Column)
+            .width(pct(100))
+            .overflow(Overflow::Hidden);
+    }
     let dark = theme.mode() == ThemeMode::Dark;
     let gutter = theme.get(&s::SPACE_LAYER_VIEWPORT_GUTTER_VAR);
     modal(

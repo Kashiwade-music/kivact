@@ -18,6 +18,14 @@ fn options() -> Vec<ListItem<&'static str>> {
     ]
 }
 
+/// The first match is active, so that Enter chooses it.
+fn highlighting() -> ComboboxOptions {
+    ComboboxOptions {
+        auto_highlight: true,
+        ..ComboboxOptions::default()
+    }
+}
+
 /// A field over a popup list, and a button to leave it for.
 fn picker(
     open: Signal<bool>,
@@ -34,7 +42,7 @@ fn picker(
         selection,
         signal(String::new()),
         open,
-        ComboboxOptions::default(),
+        highlighting(),
     );
     column((
         node()
@@ -129,7 +137,7 @@ fn a_shared_query_survives_setup_and_a_hidden_hide() {
             Selection::Single(value),
             query,
             signal(false),
-            ComboboxOptions::default(),
+            highlighting(),
         );
         let view = column((
             node()
@@ -202,7 +210,7 @@ fn writing_the_query_while_closed_keeps_the_popup_closed() {
             Selection::Single(value),
             query,
             open,
-            ComboboxOptions::default(),
+            highlighting(),
         );
         let view = column((
             node()
@@ -268,7 +276,7 @@ fn a_second_input_part_drives_the_same_list() {
             Selection::Single(value),
             signal(String::new()),
             open,
-            ComboboxOptions::default(),
+            highlighting(),
         );
         let second = node_ref();
         let view = column((
@@ -344,7 +352,7 @@ fn a_note_does_not_outlive_a_hide_in_the_same_turn() {
             Selection::Single(value),
             signal(String::new()),
             open,
-            ComboboxOptions::default(),
+            highlighting(),
         );
         let query = combo.query();
         let view = column((

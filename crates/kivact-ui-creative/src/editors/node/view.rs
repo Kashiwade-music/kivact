@@ -4,7 +4,7 @@ use super::a11y::{semantic, targets};
 use crate::editors::node::gesture::{ConnectGuard, State};
 use crate::editors::node::gesture::{ControlKind, Target};
 use crate::editors::node::input::{key, pointer};
-use crate::editors::node::model::{NodeData, NodeLink, NodeRequest};
+use crate::editors::node::model::{NodeData, NodeLink, NodeRequest, NodeSelection};
 use crate::editors::shared::model::EditorEvent;
 use crate::editors::shared::selection;
 use crate::editors::shared::targets::{self};
@@ -13,7 +13,7 @@ use kivact::custom::NodeRefExt;
 use kivact::custom::part;
 use kivact::interaction::ListItem;
 use kivact::interaction::{DragCoordinates, EditSession, use_drag, use_zoom_pan};
-use kivact::state::{Callback, Value, memo, signal};
+use kivact::state::{Callback, Signal, Value, binding, memo, signal};
 use kivact::state::{IntoValue, callback};
 use kivact::style::{Overflow, style};
 use kivact::view::EditPhase;
@@ -82,7 +82,7 @@ impl NodeCanvas {
         let data = state.nodes;
         let edges = state.links;
         let selected = state.selected;
-        let selected_link = state.selected_link;
+        let selection = state.selection;
         let transform = state.transform;
         let scene = state.scene;
         let reference = state.reference;
@@ -93,7 +93,7 @@ impl NodeCanvas {
                 data.get(),
                 edges.get(),
                 selected.get(),
-                selected_link.get(),
+                selection.with(NodeSelection::link),
                 scene.get().ok().as_deref(),
                 state.texts,
             )
@@ -149,8 +149,7 @@ impl NodeCanvas {
             links,
             state:
                 crate::NodeState {
-                    selection: selected,
-                    link: selected_link,
+                    selection,
                     transform,
                 },
             snap,
@@ -165,13 +164,14 @@ impl NodeCanvas {
                 .map(|n| ListItem::new(n.id, n.label))
                 .collect::<Vec<_>>()
         });
-        let choose = selection::controller(order, selected);
         let targets =
             targets::targets::<crate::editors::node::gesture::Target, (u64, usize)>(move || {
                 targets(&data.get(), &edges.get())
             });
         let scene = targets.scene();
         let active = targets.active();
+        let selected = selected_nodes(selection, active);
+        let choose = selection::controller(order, selected);
         let reference = node_ref();
         let phase = phase_observer(observer);
         let edit =
@@ -207,8 +207,8 @@ impl NodeCanvas {
             can_connect,
             nodes,
             links,
+            selection,
             selected,
-            selected_link,
             choose,
             transform,
             scene,
@@ -226,6 +226,22 @@ impl NodeCanvas {
         (state, root_part)
     }
 }
+
+/// The selected nodes as a signal of their own. Writing it selects nodes in
+/// place of a link and takes the keys back from the active control.
+fn selected_nodes<T: PartialEq + 'static>(
+    selection: Signal<NodeSelection>,
+    active: Signal<Option<T>>,
+) -> Signal<Vec<u64>> {
+    binding(
+        move || selection.with(|selection| selection.nodes().to_vec()),
+        move |ids| {
+            active.set(None);
+            selection.set(NodeSelection::Nodes(ids));
+        },
+    )
+}
+
 fn phase_observer(
     observer: Option<Callback<crate::editors::shared::model::EditorEvent<NodeRequest>>>,
 ) -> Callback<EditPhase> {

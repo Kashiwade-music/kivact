@@ -153,7 +153,7 @@ fn wizard_steps(step: kivact::state::Signal<usize>) -> impl kivact::view::Elemen
                         step.set(0);
                         use_toaster().push(
                             Toast::new("Setup complete")
-                                .body("The workspace setup is complete.")
+                                .description("The workspace setup is complete.")
                                 .tone(Tone::Success)
                                 .duration(Some(Duration::from_secs(4))),
                         );

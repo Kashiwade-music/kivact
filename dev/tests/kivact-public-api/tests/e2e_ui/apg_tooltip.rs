@@ -17,8 +17,7 @@ fn tooltip_remains_open_while_pointer_is_over_tooltip() {
             (),
             column((
                 kivact::ui::tooltip("Helpful hint", trigger)
-                    .placement(Placement::Below)
-                    .offset(0)
+                    .placement(Placement::Below.offset(0.0))
                     .content(|| {
                         node()
                             .style(style().size(200, 60))

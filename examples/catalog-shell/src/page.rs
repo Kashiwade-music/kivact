@@ -1,12 +1,9 @@
 //! Role: Render one documentation page: header, usage and example panels with code.
 
-use crate::model::{Example, Page, PreviewAlign};
+use crate::model::{BLEED_HEIGHT, Example, Page, PreviewAlign};
 use kivact::prelude::*;
-use kivact::style::StyledRange;
-use kivact::ui::SyntaxKind;
 use kivact::view::Node;
 use kivact::view::Scroll;
-use std::ops::Range;
 
 /// The scrolling page of `page`; a new page starts at the top.
 pub(crate) fn page_view(page: &Page) -> Scroll {
@@ -14,6 +11,9 @@ pub(crate) fn page_view(page: &Page) -> Scroll {
         .test_id("catalog-page")
         .style(style().flex_grow(1).min_height(0))
 }
+
+/// The width of a [`PreviewAlign::Fill`] demo that is not wide, padding included.
+const DEMO_WIDTH: f64 = 448.0;
 
 fn content(page: &Page) -> Node {
     let header = column((
@@ -37,7 +37,11 @@ fn content(page: &Page) -> Node {
     column((header, usage, examples)).style(
         style()
             .width(pct(100))
-            .max_width(768)
+            .max_width(if page.align == PreviewAlign::Fill {
+                1024
+            } else {
+                768
+            })
             .padding_x(48)
             .padding_y(40)
             .gap(40),
@@ -79,24 +83,53 @@ fn prose(content: &'static str) -> Node {
     )
 }
 
+/// The demo of `example` in the box of shadcn's example pages: 48 px of
+/// padding around a column that starts its parts at the left, or centers them
+/// ([`centered`](Example::centered)), 24 px apart. A [`bleed`](Example::bleed) demo fills a box of a fixed height instead.
+pub fn demo(example: &Example) -> Node {
+    if example.bleed {
+        return column(example.view()).style(
+            style()
+                .width(pct(100))
+                .height(BLEED_HEIGHT)
+                .flex_shrink(0)
+                .overflow(Overflow::Hidden),
+        );
+    }
+    column(example.view()).style(
+        style()
+            .width(pct(100))
+            .flex_shrink(0)
+            .padding(48)
+            .gap(24)
+            .align_items(if example.centered {
+                Align::Center
+            } else {
+                Align::Start
+            }),
+    )
+}
+
 /// An example's heading, its explanation, the live preview and the code that built it.
 fn example_section(page: &Page, example: &Example) -> Node {
     let prefix = format!("example-{}-{}", page.slug, example.id);
-    let along = match page.align {
-        PreviewAlign::Center => Justify::Center,
-        PreviewAlign::Start => Justify::Start,
-        PreviewAlign::End => Justify::End,
-    };
-    let preview = column(example.view())
-        .test_id(format!("{prefix}-preview"))
-        .style(
-            style()
-                .min_height(200)
-                .padding(40)
-                .align_items(Align::Center)
-                .justify_content(along)
-                .border(1, color::BORDER),
-        );
+    let boxed = style()
+        .min_height(200)
+        .align_items(Align::Center)
+        .border(1, color::BORDER);
+    let aligned =
+        |along| column(example.view()).style(boxed.clone().padding(40).justify_content(along));
+    let preview = match page.align {
+        _ if example.bleed => column(demo(example)).style(boxed),
+        PreviewAlign::Center => aligned(Justify::Center),
+        PreviewAlign::Start => aligned(Justify::Start),
+        PreviewAlign::End => aligned(Justify::End),
+        PreviewAlign::Fill if example.wide => column(demo(example)).style(boxed),
+        PreviewAlign::Fill => {
+            column(demo(example).style(style().max_width(DEMO_WIDTH))).style(boxed)
+        }
+    }
+    .test_id(format!("{prefix}-preview"));
     let code = code_block(page.snippet(example.id), format!("{prefix}-code"))
         .style(style().margin_top(-1));
     column((
@@ -107,24 +140,10 @@ fn example_section(page: &Page, example: &Example) -> Node {
     .style(style().gap(12))
 }
 
-/// A "Rust" block whose copy button writes `snippet` to the clipboard, its
-/// tokens colored from the core's Rust tokens (`kivact::ui::rust_tokens`).
+/// A "Rust" block whose copy button writes `snippet` to the clipboard.
 fn code_block(snippet: String, test_id: String) -> kivact::ui::CodeBlock {
-    let tokens = kivact::ui::rust_tokens(&snippet);
     kivact::ui::code_block(snippet)
-        .highlight(kivact::ui::highlighter(tokens, |tokens, text, index| {
-            rust_line(tokens, text, index)
-        }))
+        .highlight(kivact::ui::syntax_highlighter(kivact::ui::rust_tokens))
         .title("Rust")
         .test_id(test_id)
-}
-
-/// The colored ranges of line `index` of `text`, and the index of the next line.
-fn rust_line(
-    tokens: &[Vec<(Range<usize>, SyntaxKind)>],
-    text: &str,
-    index: &usize,
-) -> (Vec<StyledRange>, usize) {
-    let line = tokens.get(*index).map_or(&[][..], Vec::as_slice);
-    (kivact::ui::syntax_ranges(text, line), index + 1)
 }

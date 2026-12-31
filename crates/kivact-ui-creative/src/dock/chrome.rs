@@ -381,7 +381,7 @@ where
     .with_node(move |node| node.style(style().width(24).height(22).padding(0).flex_shrink(0)));
     kivact::ui::menu("", entries)
         .on_activate(move |value| choose.try_call(value))
-        .offset(0.0)
+        .placement(kivact::view::Placement::Below.offset(0.0))
         .attach(trigger)
         .into_view()
 }

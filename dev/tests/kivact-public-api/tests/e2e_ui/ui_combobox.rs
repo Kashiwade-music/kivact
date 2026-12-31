@@ -1,7 +1,7 @@
 //! Role: Verify the standard combobox family and the touch select sheet.
 use kivact::prelude::*;
-use kivact::ui::SelectPresentation;
 use kivact::ui::combobox;
+use kivact::ui::{ComboboxLayout, SelectPresentation};
 use kivact::view::PointerKind;
 use kivact_public_api_tests::support::mount;
 use std::time::Duration;
@@ -19,7 +19,8 @@ fn combobox_filters_options_and_selects_many_as_chips() {
             (chosen, options),
             combobox(options, chosen)
                 .label("Colors")
-                .chips()
+                .layout(ComboboxLayout::chips())
+                .auto_highlight(true)
                 .style(style().width(300)),
         )
     });
@@ -100,7 +101,10 @@ fn combobox_touch_tap_opens_the_sheet() {
                 chosen,
             )
             .label("Team")
-            .presentation(SelectPresentation::BottomSheet)
+            .layout(ComboboxLayout::Field {
+                toggle: true,
+                presentation: SelectPresentation::BottomSheet,
+            })
             .style(style().width(280)),
         )
     });
@@ -133,7 +137,7 @@ fn free_text_is_kept_when_the_list_closes() {
             )
             .label("Fruit")
             .query(query)
-            .free_text(),
+            .free_text(true),
         )
     });
     let input = screen.get_by_role(Role::ComboBox, "Fruit");
@@ -143,5 +147,67 @@ fn free_text_is_kept_when_the_list_closes() {
     input.press_key(Key::Escape);
     screen.run_until_idle();
     assert_eq!(query.get_untracked(), "Kiwi");
+    assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+}
+
+#[test]
+fn a_combobox_that_becomes_disabled_shows_no_list_in_any_layout() {
+    for searches_in_popup in [false, true] {
+        let (screen, (chosen, disabled)) = mount(move || {
+            let (chosen, disabled) = (signal(None::<&str>), signal(false));
+            let layout = if searches_in_popup {
+                ComboboxLayout::trigger()
+            } else {
+                ComboboxLayout::field()
+            };
+            let view = combobox(
+                vec![ListItem::new("a", "Alpha"), ListItem::new("b", "Beta")],
+                chosen,
+            )
+            .label("Team")
+            .layout(layout)
+            .open(signal(true))
+            .disabled(disabled);
+            ((chosen, disabled), view)
+        });
+        screen.run_until_idle();
+        screen.get_by_role(Role::Option, "Alpha");
+        disabled.set(true);
+        screen.advance(Duration::from_millis(350));
+        assert!(
+            screen.query_by_role(Role::Option, "Alpha").is_none(),
+            "searches in a popup: {searches_in_popup}"
+        );
+        assert_eq!(chosen.get_untracked(), None);
+        assert!(screen.errors().is_empty(), "{:?}", screen.errors());
+    }
+}
+
+#[test]
+fn a_combobox_field_can_leave_its_chevron_out() {
+    let (screen, ()) = mount(|| {
+        let team = |label: &'static str, layout: ComboboxLayout| {
+            combobox(vec![ListItem::new("a", "Alpha")], signal(None::<&str>))
+                .label(label)
+                .layout(layout)
+                .test_id(label)
+        };
+        let bare = ComboboxLayout::Field {
+            toggle: false,
+            presentation: SelectPresentation::Popover,
+        };
+        let view = column((team("With", ComboboxLayout::field()), team("Without", bare)));
+        ((), view)
+    });
+    let toggles = |id: &str| {
+        screen
+            .within(screen.get_by_test_id(id))
+            .all_by_role(Role::Button, "Toggle options")
+            .len()
+    };
+    assert_eq!((toggles("With"), toggles("Without")), (1, 0));
+    screen.get_by_role(Role::ComboBox, "Without").focus();
+    screen.press_key(Key::ArrowDown);
+    screen.get_by_role(Role::Option, "Alpha");
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
 }

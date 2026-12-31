@@ -39,7 +39,8 @@ impl PointerEvent {
         }
     }
 
-    /// Suppress the click activation of this primary gesture at its target.
+    /// Suppress the click activation of this primary gesture on the node that
+    /// handles it and on everything inside it.
     /// Call from a pointer handler when it takes over the press or drag.
     /// Keyboard and accessibility activations are independent.
     pub fn suppress_activation(&self) {

@@ -5,14 +5,14 @@ use crate::radius as r;
 use crate::space as s;
 use crate::type_scale as t;
 use kivact::custom::PartState;
-use kivact::interaction::{CalendarDayState, CalendarSpan, DaySelection};
+use kivact::interaction::{CalendarSpan, DaySelection};
 use kivact::style::{Align, Color, FlexDirection, Justify, Position, Style, Theme, style};
-use kivact::ui::theme::{CalendarDayVisual, CalendarTheme, Look, calendar};
+use kivact::ui::theme::{CalendarDayVisual, CalendarTheme, Look};
 use kivact::view::{ReadingDirection, use_direction};
 
 /// One day of the calendar: a round cell in the accent when it is an edge of a range.
-fn day(theme: &Theme, s: &Look<CalendarDayVisual>, _base: Style) -> Style {
-    let size = theme.get(&calendar::CELL_SIZE_VAR);
+fn day(_theme: &Theme, s: &Look<CalendarDayVisual>, _base: Style) -> Style {
+    let size = s.cell_size;
     let inset = 2.0;
     let edge = s.day.selection == DaySelection::Edge;
     let mut base = style()
@@ -58,15 +58,15 @@ fn day(theme: &Theme, s: &Look<CalendarDayVisual>, _base: Style) -> Style {
 }
 
 /// The band of a range behind its days, from the span's edge to the cell edge in the reading direction.
-fn range(theme: &Theme, s: &Look<CalendarDayState>, _base: Style) -> Style {
-    let size = theme.get(&calendar::CELL_SIZE_VAR);
+fn range(_theme: &Theme, s: &Look<CalendarDayVisual>, _base: Style) -> Style {
+    let size = s.cell_size;
     let base = style()
         .position(Position::Absolute)
         .top(2)
         .height(size - 4.0)
         .background(c::ACCENT_MUTED);
     let rtl = use_direction() == ReadingDirection::Rtl;
-    match s.span {
+    match s.day.span {
         CalendarSpan::Start if rtl => base.left(0).width(size / 2.0),
         CalendarSpan::End if rtl => base.left(size / 2.0).width(size / 2.0),
         CalendarSpan::Start => base.left(size / 2.0).width(size / 2.0),

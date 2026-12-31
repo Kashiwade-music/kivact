@@ -1,11 +1,11 @@
 //! Demonstrate Neutral typography and icon sizes and colors.
 use super::labelled;
 use kivact::style::style;
-use kivact::ui::{avatar, avatar_group, kbd};
+use kivact::ui::{avatar, avatar_group, kbd, link};
 use kivact::view::{Element, IntoView, Node, column, row, text};
 use kivact_ui_soft::{
-    HeadingDisplay, IconColor, IconSize, TextColor, TextKind, icon_view, link, styled_text,
-    thumbnail, visually_hidden,
+    HeadingDisplay, IconColor, IconSize, TextColor, TextKind, icon_view, styled_text, thumbnail,
+    visually_hidden,
 };
 
 // example: text
@@ -112,7 +112,10 @@ pub(super) fn example_visually_hidden() -> Node {
 
 // example: link
 pub(super) fn example_link() -> Node {
-    labelled("External link", link("Reference").external(true))
+    labelled(
+        "External link",
+        link("Reference").external(true).on_press(|| {}),
+    )
 }
 // end example
 
@@ -164,7 +167,6 @@ pub(super) fn example_code_block() -> Node {
                 },
             ))
             .title("Example source")
-            .language_label(false)
             .collapsible(true)
             .collapsible_threshold(3),
     )

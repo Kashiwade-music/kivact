@@ -12,8 +12,8 @@ use kivact::style::{
     Align, BorderStyle, Color, FlexDirection, Position, Style, TextAlign, Theme, pct, style,
 };
 use kivact::ui::theme::{
-    DropzoneTheme, InputGroupMemberState, InputGroupState, InputGroupTheme, Look, NumberInputTheme,
-    TagInputTheme,
+    DropzoneTheme, InputGroupMemberState, InputGroupState, InputGroupTheme, Look, NumberInputState,
+    NumberInputTheme, TagInputTheme,
 };
 
 /// Install the input group, tag input, number input and dropzone recipes.
@@ -151,7 +151,7 @@ fn tag_field(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
         )
 }
 
-fn number_root(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+fn number_root(_: &Theme, _: &Look<NumberInputState>, _base: Style) -> Style {
     style()
         .align_items(Align::Center)
         .border(1, LINE_STRONG)
@@ -159,7 +159,7 @@ fn number_root(_: &Theme, _: &Look<PartState>, _base: Style) -> Style {
         .clip(true)
 }
 
-fn number_field(t: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+fn number_field(t: &Theme, _: &Look<NumberInputState>, _base: Style) -> Style {
     style()
         .width(64)
         .border_width(0)

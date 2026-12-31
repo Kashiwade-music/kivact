@@ -130,7 +130,6 @@ pub(super) fn example_text_area() -> Node {
             "Automatic height",
             text_area(signal(String::new()))
                 .label("Notes")
-                .wrap(true)
                 .rows(2..=5)
                 .placeholder("Add notes")
                 .style(style().width(280)),
@@ -139,7 +138,6 @@ pub(super) fn example_text_area() -> Node {
             "Disabled notes",
             text_area(signal("First line\nSecond line".to_owned()))
                 .label("Archived notes")
-                .wrap(true)
                 .rows(2..=5)
                 .disabled(true)
                 .style(style().width(280)),
@@ -230,7 +228,7 @@ pub(super) fn example_complex_selector() -> Node {
         "Custom selector content",
         kivact::ui::select(teams(), signal(Some("design")))
             .label("Workspace")
-            .trigger(kivact::view::text("Workspace details")),
+            .value(kivact::view::text("Workspace details")),
     )
 }
 // end example
@@ -241,7 +239,7 @@ pub(super) fn example_multi_selector() -> Node {
         "Multiple selections",
         kivact::ui::combobox(teams(), signal(vec!["design"]))
             .label("Teams")
-            .chips()
+            .layout(kivact::ui::ComboboxLayout::chips())
             .style(style().width(280)),
     )
 }
@@ -280,13 +278,11 @@ pub(super) fn example_checkbox_list() -> Node {
 pub(super) fn example_input_group() -> Node {
     labelled(
         "Address with prefix",
-        input_group(
-            "Website",
-            (
-                input_addon("https://"),
-                text_input(signal("example.com".to_owned())).label("Domain"),
-            ),
-        )
+        input_group((
+            input_addon("https://"),
+            text_input(signal("example.com".to_owned())).label("Domain"),
+        ))
+        .label("Website")
         .style(style().width(280)),
     )
 }
@@ -339,8 +335,8 @@ pub(super) fn example_tokenizer() -> Node {
         "Add and remove tags",
         kivact::ui::combobox(teams(), signal(vec!["design"]))
             .label("Teams")
-            .chips()
-            .exclude_selected()
+            .layout(kivact::ui::ComboboxLayout::chips())
+            .exclude_selected(true)
             .style(style().width(320)),
     )
 }

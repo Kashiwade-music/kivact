@@ -152,7 +152,7 @@ pub(crate) fn time_panel(value: Signal<Option<TimeOfDay>>, seconds: Value<bool>)
             row(wheels)
         },
     );
-    column((wheels,))
+    column(wheels)
 }
 
 /// Render the five visible wheel rows from the authoritative scalar and settle offset.

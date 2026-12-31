@@ -140,7 +140,7 @@ fn contract_view() -> (Handles, impl IntoView) {
             ui::progress(Some(0.5))
                 .name("Progress")
                 .style(style().width(280)),
-            ui::disclosure("Details", open).content(|| text("Disclosed content")),
+            ui::disclosure("Details", open, || text("Disclosed content")),
             ui::list("Items", choices(), signal(Some("a"))).style(style().width(280)),
         ))
         .style(
@@ -494,7 +494,7 @@ fn toast_lifetime(kit: &str, theme: Theme) {
     toaster.push(
         Toast::new("Event has been created")
             .tone(Tone::Info)
-            .body("Sunday, December 03, 2023 at 9:00 AM"),
+            .description("Sunday, December 03, 2023 at 9:00 AM"),
     );
     screen.run_until_idle();
     screen.get_by_role(Role::Status, "Event has been created");

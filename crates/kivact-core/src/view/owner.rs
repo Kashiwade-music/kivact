@@ -125,6 +125,13 @@ impl Owner {
             .report(UiError::new(kind, message, Some(Location::caller())));
     }
 
+    /// Deliver `error`, which says where it was made, the same way.
+    #[track_caller]
+    pub(crate) fn report_error(self, error: UiError) {
+        self.runtime();
+        self.0.report(error);
+    }
+
     /// Register cleanup under this owner. While the owner is being
     /// disposed, `f` runs at once.
     #[track_caller]

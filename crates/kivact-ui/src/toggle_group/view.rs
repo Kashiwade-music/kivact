@@ -1,5 +1,6 @@
 //! Role: The toggle group component: toggles over a keyed selection.
 
+use crate::control_scope::control_disabled;
 use crate::control_size::{ControlSize, default_control_size};
 use crate::layer::with_base_recipe_style;
 use crate::toggle_button::look::ToggleButtonState;
@@ -17,17 +18,22 @@ use std::rc::Rc;
 /// The view of one item of a group, given the item and its toggle state.
 type ToggleItemSlot<K> = Rc<dyn Fn(Value<ListItem<K>>, Value<ToggleButtonState>) -> View>;
 
+/// The caller's modifiers of one item's button.
+type ToggleItemNode<K> = Rc<dyn Fn(Node, Value<ListItem<K>>, Value<ToggleButtonState>) -> Node>;
+
 /// The shared inputs of every item of one group.
 struct ItemCtx<K: ItemKey> {
     selection: Selection<K>,
     options: Value<Vec<ListItem<K>>>,
     orientation: Value<Orientation>,
     size: Value<ControlSize>,
-    spacing: Option<Value<f64>>,
+    gap: Option<Value<f64>>,
     icon_only: Value<bool>,
     disabled: Option<Value<bool>>,
+    invalid: Option<Value<bool>>,
     on_edit: Option<Callback<EditPhase>>,
     slot: Option<ToggleItemSlot<K>>,
+    modify: Option<ToggleItemNode<K>>,
     variants: kivact_core::view::Variants,
     rtl: bool,
 }
@@ -38,6 +44,8 @@ struct ItemCtx<K: ItemKey> {
 /// toggle the focused item. Missing keys remain in the caller's selection.
 ///
 /// `item` replaces the content of each item, keeping its behavior and name.
+/// `gap` is the room between the items in logical px, without it the theme's.
+/// `item_node` adds modifiers, such as a style, to the button of each item.
 #[component]
 pub fn toggle_group<K: ItemKey, S: IntoSelection<K>>(
     label: Value<String>,
@@ -45,15 +53,16 @@ pub fn toggle_group<K: ItemKey, S: IntoSelection<K>>(
     selected: S,
     orientation: Option<Value<Orientation>>,
     size: Option<Value<ControlSize>>,
-    spacing: Option<Value<f64>>,
+    gap: Option<Value<f64>>,
     icon_only: Option<Value<bool>>,
     on_edit: Option<Callback<EditPhase>>,
     item: Option<Rc<dyn Fn(Value<ListItem<K>>, Value<ToggleButtonState>) -> View>>,
+    item_node: Option<Rc<dyn Fn(Node, Value<ListItem<K>>, Value<ToggleButtonState>) -> Node>>,
     #[caller] caller: Caller,
 ) -> impl Element {
     let variants = caller.variants();
     let orientation = orientation.unwrap_or_else(|| Orientation::Horizontal.into_value());
-    let size = size.unwrap_or_else(|| default_control_size().into_value());
+    let size = size.unwrap_or_else(default_control_size);
     let icon_only = icon_only.unwrap_or_else(|| false.into_value());
     let direction = use_direction();
     let ctx = ItemCtx {
@@ -61,11 +70,13 @@ pub fn toggle_group<K: ItemKey, S: IntoSelection<K>>(
         options: items,
         orientation,
         size,
-        spacing,
+        gap,
         icon_only,
-        disabled: caller.disabled(),
+        disabled: control_disabled(&caller),
+        invalid: caller.invalid(),
         on_edit,
         slot: item,
+        modify: item_node,
         variants: variants.clone(),
         rtl: direction == ReadingDirection::Rtl,
     };
@@ -85,7 +96,7 @@ pub fn toggle_group<K: ItemKey, S: IntoSelection<K>>(
         move || ToggleGroupState {
             orientation: orientation.get(),
             size: size.get(),
-            spacing: spacing.map(|spacing| spacing.get().max(0.0)),
+            gap: gap.map(|gap| gap.get().max(0.0)),
             rtl: direction == ReadingDirection::Rtl,
         },
     )
@@ -127,7 +138,7 @@ fn toggle_item<K: ItemKey>(ctx: &ItemCtx<K>, item: Value<ListItem<K>>) -> Node {
     let key = item.with_untracked(|item| item.key().clone());
     let at = key.clone();
     let pressed = member(ctx.selection, key);
-    let disabled = ctx.disabled;
+    let (disabled, invalid) = (ctx.disabled, ctx.invalid);
     let mut behavior = use_toggle_button(pressed).disabled(move || {
         disabled.is_some_and(|disabled| disabled.get()) || item.get().is_disabled()
     });
@@ -144,15 +155,16 @@ fn toggle_item<K: ItemKey>(ctx: &ItemCtx<K>, item: Value<ListItem<K>>) -> Node {
             input: state.input,
             pressed: state.checked.is_checked(),
             size: size.get(),
-            leading_icon: item.get().icon().is_some() || item.get().pressed_icon().is_some(),
+            has_icon: item.get().icon().is_some() || item.get().pressed_icon().is_some(),
             label_hidden: hide.get(),
+            invalid: invalid.is_some_and(|invalid| invalid.get()),
         });
     let state = part.state();
     let content = item_content(ctx.slot.as_ref(), item, state, pressed, hide);
-    let (orientation, spacing, options) = (ctx.orientation, ctx.spacing, ctx.options);
+    let (orientation, gap, options) = (ctx.orientation, ctx.gap, ctx.options);
     let rtl = ctx.rtl;
     let variants = ctx.variants.clone();
-    with_base_recipe_style(
+    let button = with_base_recipe_style(
         node().name(move || item.get().label()),
         |r: &ToggleGroupTheme| r.item_recipe(),
         &variants,
@@ -161,7 +173,7 @@ fn toggle_item<K: ItemKey>(ctx: &ItemCtx<K>, item: Value<ListItem<K>>) -> Node {
             layout: ToggleGroupState {
                 orientation: orientation.get(),
                 size: size.get(),
-                spacing: spacing.map(|spacing| spacing.get().max(0.0)),
+                gap: gap.map(|gap| gap.get().max(0.0)),
                 rtl,
             },
             first: options.with(|options| options.first().is_some_and(|item| item.key() == &at)),
@@ -169,7 +181,11 @@ fn toggle_item<K: ItemKey>(ctx: &ItemCtx<K>, item: Value<ListItem<K>>) -> Node {
         },
     )
     .part(part)
-    .child(content)
+    .child(content);
+    match &ctx.modify {
+        Some(modify) => modify(button, item, state),
+        None => button,
+    }
 }
 
 fn item_content<K: ItemKey>(

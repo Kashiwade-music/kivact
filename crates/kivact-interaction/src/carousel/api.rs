@@ -1,7 +1,9 @@
 //! Role: Provide binding-backed carousel commands and observable state.
+use super::autoplay::{self, Autoplay};
 use super::machine::{CarouselState, Effect, Event, Machine};
-use kivact_core::state::{IntoValue, MachineHandle, Signal, Value, machine, memo};
+use kivact_core::state::{IntoValue, MachineHandle, Signal, Value, machine, memo, on_mount};
 use kivact_macros::Prop;
+use std::time::Duration;
 /// How scrolling settles between slides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Prop)]
 pub enum Snap {
@@ -77,6 +79,31 @@ impl CarouselApi {
         } else {
             (at + delta).clamp(0, count - 1)
         } as usize);
+    }
+    /// Call `advance` each time `interval` has passed while `running` is true.
+    ///
+    /// The time starts again when the slide changes, whatever changed it, and
+    /// when `running` becomes true. The caller keeps `running` false while the
+    /// pointer or the focus is in the carousel and under reduced motion. An
+    /// interval of zero never runs. Setup only.
+    #[track_caller]
+    pub fn autoplay(
+        self,
+        interval: Duration,
+        running: impl IntoValue<bool>,
+        advance: impl Fn() + 'static,
+    ) {
+        let timer = machine(
+            Autoplay::Held,
+            move || autoplay::Machine { interval },
+            move |_, autoplay::Effect::Advance| advance(),
+        );
+        let running = running.into_value();
+        let runs = memo(move || !interval.is_zero() && running.get());
+        timer.feed(self.index(), |_| autoplay::Event::Moved);
+        timer.feed(runs, autoplay::Event::Run);
+        // `feed` leaves out the first value.
+        on_mount(move || timer.send(autoplay::Event::Run(runs.get_untracked())));
     }
     /// Record the nearest slide during scrolling; commits after 120 ms of idle.
     pub fn scrolling(self, nearest: usize) {

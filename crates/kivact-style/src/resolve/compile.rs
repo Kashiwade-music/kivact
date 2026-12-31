@@ -186,13 +186,7 @@ fn text(g: &Groups, theme: &Theme, misplaced: &mut u32) -> (TextStyle, u32) {
         weight: text.weight,
         color: text.color.map(|c| c.resolve(theme)),
         line_height: text.line_height,
-        wrap: text.text_wrap.map(|wrap| {
-            if wrap {
-                p::TextWrap::Wrap
-            } else {
-                p::TextWrap::NoWrap
-            }
-        }),
+        wrap: text.text_wrap,
         align: text.text_align,
         family: text.font_family.clone(),
         italic: text.italic,
@@ -437,6 +431,9 @@ pub fn compile_style(mut s: Style, theme: &Theme, mut state: Interactive) -> Com
             t.line_height = t
                 .line_height
                 .or(Some(theme.get(&crate::font::LINE_HEIGHT_VAR)));
+            t.optical_sizing = t
+                .optical_sizing
+                .or(Some(theme.get(&crate::font::OPTICAL_SIZING_VAR)));
         }
         t
     });

@@ -86,9 +86,15 @@ impl Writer {
         } = event
         {
             let adopted = self.app.borrow_mut().with_node(*node, |model, _| {
+                let within = |adopter: NodeId| {
+                    model.tree.get(*node).is_some_and(|activated| {
+                        let mut up = model.tree.ancestors(activated.index);
+                        up.any(|(index, _)| model.tree.nodes.id_at(index) == adopter)
+                    })
+                };
                 model
                     .admission
-                    .take_adoption(route.input.id, *node, *region)
+                    .take_adoption(route.input.id, *node, *region, within)
             });
             route.activation = Some(crate::contract::Activation(adopted.unwrap_or(false)));
         }
@@ -104,7 +110,9 @@ impl Writer {
         self.adopt_pointer_target(node, Some(region), pointer);
     }
 
-    /// Adopt a primary gesture on a node or one of its canvas regions.
+    /// Adopt a primary gesture on a node or one of its canvas regions. A node
+    /// takes it from everything inside it: a drawer that is swiped by a button
+    /// in it does not press the button.
     pub fn adopt_pointer_target(&self, node: NodeId, region: Option<RegionId>, pointer: PointerId) {
         self.app.borrow_mut().with_node(node, |model, _| {
             model.admission.adopt(pointer, node, region);

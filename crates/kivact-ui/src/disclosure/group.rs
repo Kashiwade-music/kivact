@@ -1,66 +1,126 @@
-//! Role: Render accordion panels over one headless selection controller.
-use kivact_core::state::IntoText;
-use kivact_core::view::{Element, IntoView, Node, View, column};
-use kivact_interaction::{DisclosureGroupApi, IntoSelection, use_disclosure_group};
+//! Role: The disclosure group (accordion): sections over one selection.
 
-/// A sequence of labelled disclosure panels sharing one selection.
-pub struct DisclosureGroup<K: 'static> {
-    root: Node,
-    group: DisclosureGroupApi<K>,
-    panels: Vec<crate::Disclosure>,
-    heading_level: u32,
+use crate::disclosure::look::DisclosureGroupPosition;
+use crate::disclosure::view::{GroupPlace, Section};
+use kivact_core::custom::Caller;
+use kivact_core::state::{IntoText, IntoValue, Value};
+use kivact_core::style::Style;
+use kivact_core::view::{IntoView, IntoViewFn, View, ViewFn, column};
+use kivact_interaction::{IntoSelection, use_disclosure_group};
+use kivact_macros::component;
+
+/// One section of a [`disclosure_group`]: its key, its title and what builds
+/// its content.
+pub struct DisclosureItem<K> {
+    key: K,
+    title: Value<String>,
+    title_content: Option<View>,
+    content: ViewFn,
+    disabled: Option<Value<bool>>,
+    style: Option<Value<Style>>,
 }
-/// Create a single-selection or multiple-selection accordion.
-pub fn disclosure_group<K: Clone + PartialEq + 'static>(
-    selected: impl IntoSelection<K>,
-) -> DisclosureGroup<K> {
-    DisclosureGroup {
-        root: column(()),
-        group: use_disclosure_group(selected),
-        panels: Vec::new(),
-        heading_level: 3,
+
+impl<K> DisclosureItem<K> {
+    /// A section titled `title` that shows what `content` builds while `key`
+    /// is selected.
+    #[track_caller]
+    pub fn new<V: IntoView>(key: K, title: impl IntoText, content: impl IntoViewFn<V>) -> Self {
+        Self {
+            key,
+            title: title.into_text_value(),
+            title_content: None,
+            content: content.into_view_fn(),
+            disabled: None,
+            style: None,
+        }
     }
-}
-impl<K: Clone + PartialEq + 'static> DisclosureGroup<K> {
-    /// Set the semantic level of all accordion headings (default 3).
-    pub fn heading_level(mut self, level: u32) -> Self {
-        self.heading_level = level;
+
+    /// Shows `content` in the title row in place of the title's text, for an
+    /// icon or a badge beside it. The title still names the section.
+    pub fn title_content(mut self, content: impl IntoView) -> Self {
+        self.title_content = Some(content.into_view());
         self
     }
-    /// Append a labelled panel whose content is rebuilt on every opening.
-    pub fn panel<V: IntoView>(
-        mut self,
-        key: K,
-        title: impl IntoText,
-        content: impl Fn() -> V + 'static,
-    ) -> Self {
-        self.panels
-            .push(crate::disclosure(title, self.group.panel_open(key)).content(content));
+
+    /// Keeps the section as it is: while `disabled` is true its trigger takes
+    /// no input.
+    #[track_caller]
+    pub fn disabled(mut self, disabled: impl IntoValue<bool>) -> Self {
+        self.disabled = Some(disabled.into_value());
+        self
+    }
+
+    /// The look of this section, over the theme's: a padding, or a background
+    /// that follows the open state.
+    #[track_caller]
+    pub fn style(mut self, style: impl IntoValue<Style>) -> Self {
+        self.style = Some(style.into_value());
         self
     }
 }
-impl<K: 'static> Element for DisclosureGroup<K> {
-    fn node_mut(&mut self) -> &mut Node {
-        &mut self.root
-    }
-}
-impl<K: 'static> IntoView for DisclosureGroup<K> {
-    fn into_view(self) -> View {
-        let variants = self.root.authored().variants();
-        let level = self.heading_level;
-        let count = self.panels.len();
-        let panels = self
-            .panels
-            .into_iter()
-            .enumerate()
-            .map(|(index, panel)| {
-                panel
-                    .group_position(index, count)
-                    .heading(level)
-                    .group_variants(variants.clone())
-                    .into_view()
-            })
-            .collect::<Vec<_>>();
-        self.root.child(panels).into_view()
-    }
+
+/// An accordion: titled sections whose open ones are the keys in `selected`.
+///
+/// A `Signal<Option<K>>` holds one key, so opening a section closes the open
+/// one; a `Signal<Vec<K>>` holds many. A section's title toggles its key, and
+/// a selected key without a section is left alone. The theme sees where each
+/// section stands in the group, so it can draw a rule between two of them.
+///
+/// `heading_level` is the level of the titles for assistive technology
+/// (default 3). `animated` and `keep_mounted` are those of
+/// [`disclosure`](crate::disclosure), for every section.
+///
+/// ```no_run
+/// use kivact::prelude::*;
+/// use kivact::ui::{DisclosureItem, disclosure_group};
+///
+/// fn faq() -> impl IntoView {
+///     let open = signal(Some("shipping"));
+///     disclosure_group(
+///         [
+///             DisclosureItem::new("shipping", "Shipping", || text("Ships in 2 days.")),
+///             DisclosureItem::new("returns", "Returns", || text("30 day returns.")),
+///         ],
+///         open,
+///     )
+/// }
+/// ```
+#[component]
+pub fn disclosure_group<K: Clone + PartialEq, S: IntoSelection<K>>(
+    items: Vec<DisclosureItem<K>>,
+    selected: S,
+    #[prop(default = 3u32)] heading_level: u32,
+    animated: Option<Value<bool>>,
+    #[prop(default = false)] keep_mounted: bool,
+    #[caller] caller: Caller,
+) -> impl Element {
+    let group = use_disclosure_group(selected);
+    let variants = caller.variants();
+    let count = items.len();
+    let sections: Vec<_> = items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let section = Section {
+                title: item.title,
+                title_content: item.title_content,
+                open: group.panel_open(item.key),
+                content: item.content,
+                animated,
+                keep_mounted,
+                disabled: item.disabled,
+                variants: variants.clone(),
+                group: Some(GroupPlace {
+                    position: DisclosureGroupPosition { index, count },
+                    heading_level,
+                }),
+            }
+            .titled();
+            match item.style {
+                Some(style) => section.style(style),
+                None => section,
+            }
+        })
+        .collect();
+    column(sections)
 }

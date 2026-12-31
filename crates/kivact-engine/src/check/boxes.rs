@@ -98,8 +98,8 @@ pub(super) fn reach(r: Rect, limit: Rect, axes: Axes) -> f64 {
     most
 }
 
-/// The padding box of `id` (its border box inside its visible border), in
-/// the layout space.
+/// The padding box of `id` (its border box inside its border), in the
+/// layout space.
 pub(super) fn padding_box(host: &Model, id: NodeId) -> Option<Rect> {
     let bounds = host.rect(id)?;
     let paint = host.node(id)?.paint().cloned().unwrap_or_default();

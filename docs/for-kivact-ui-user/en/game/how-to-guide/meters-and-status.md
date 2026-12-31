@@ -105,7 +105,7 @@ fn statuses() -> impl Element {
 # fn main() {}
 ```
 
-Use `kivact::ui::avatar(name).fallback_content(..)` for exact initials. `.variant(game::AvatarVariant { side: 32., color })` chooses logical-pixel dimensions and fill; `.status(Some(Tone::Success))` adds the square presence marker. Group avatars with `avatar_group(children).max(3usize)`. For partially loaded groups, `.total(8usize)` states the total participant count, including supplied avatars: three visible avatars show the cut-corner `+5` tile. The theme sets six logical pixels of overlap.
+Use `kivact::ui::avatar(name).initials(..)` for exact initials. `.variant(game::AvatarVariant { side: 32., color })` chooses logical-pixel dimensions and fill; `.status(Some(Tone::Success))` adds the square presence marker. Group avatars with `avatar_group(children).max(3usize)`. For partially loaded groups, `.total(8usize)` states the total participant count, including supplied avatars: three visible avatars show the cut-corner `+5` tile. The theme sets six logical pixels of overlap.
 
 ## Show feedback
 

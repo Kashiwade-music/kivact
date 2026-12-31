@@ -751,7 +751,10 @@ fn column_combobox<K: kivact::state::ItemKey>(
         Selection::Single(value),
         query,
         signal(true),
-        ComboboxOptions { inline: true },
+        ComboboxOptions {
+            inline: true,
+            auto_highlight: true,
+        },
     )
     .filter(move |query, option| {
         let query = query.trim().to_lowercase();

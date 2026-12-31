@@ -6,7 +6,7 @@ use crate::recipe::recipe_table;
 use kivact_core::draw::{LineCap, Path, Stroke};
 use kivact_core::geometry::{Point, Rect};
 use kivact_core::motion::Easing;
-use kivact_core::style::{Align, Justify, Position, Style, Theme, pct, style};
+use kivact_core::style::{Align, FlexDirection, Justify, Position, Style, Theme, pct, style};
 use kivact_core::view::Variant;
 use kivact_macros::Prop;
 
@@ -142,6 +142,16 @@ pub(crate) fn progress_fill(_: &Theme, s: &Look<ProgressState>) -> Style {
         })
 }
 
+/// The column of the label row over the track.
+pub(crate) fn progress_root(t: &Theme, _: &Look<ProgressState>) -> Style {
+    style()
+        .flex_direction(FlexDirection::Column)
+        .gap(t.get(&kivact_core::style::space::SM_VAR))
+        .width(pct(100))
+        .min_width(0)
+}
+
+/// The label and the percentage.
 pub(crate) fn progress_label(t: &Theme, _: &Look<ProgressState>) -> Style {
     style()
         .font_size(t.get(&kivact_core::style::font::SIZE_SMALL_VAR))
@@ -156,7 +166,8 @@ pub struct ProgressState {
     /// The completed fraction from 0 to 1 (a value outside it is clamped),
     /// or `None` while the bar is indeterminate.
     pub value: Option<f64>,
-    /// The size the caller chose with `.size(..)` (default `Medium`).
+    /// The size the caller chose with `.size(..)` (by default the size
+    /// of the group around it).
     pub size: ControlSize,
     /// The fraction the bar is shown at, from 0 to 1: it moves toward
     /// `value` over a short time (at once under reduced motion), starting
@@ -201,13 +212,19 @@ impl kivact_core::view::Variant for ProgressMotion {}
 recipe_table! {
     /// The recipes of a [`progress`](super::progress) bar.
     ProgressTheme {
-        /// The bar itself: the track the fill moves in, which clips it.
+        /// The column of the label row over the track, for a bar that draws
+        /// its label or its value; a bar without them is its track.
+        root(root_recipe): ProgressState = progress_root,
+        /// The track the fill moves in, which clips it.
         track(track_recipe): ProgressState = progress_track,
         /// The fill, the track's one child: the whole track, painted or
         /// sized to the value.
         fill(fill_recipe): ProgressState = progress_fill,
-        /// Percentage text in a ring.
+        /// The label over the track.
         label(label_recipe): ProgressState = progress_label,
+        /// The percentage: in the centre of a ring, else at the end of the
+        /// label row.
+        value(value_recipe): ProgressState = progress_label,
     }
     settings {
         /// The motion of the bar; see [`ProgressMotion`].

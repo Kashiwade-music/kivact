@@ -17,9 +17,10 @@ use kivact_ui_soft::{
 pub(super) fn example_collapsible() -> Node {
     labelled(
         "Open by default",
-        kivact::ui::disclosure("Delivery details", signal(true))
-            .animated(true)
-            .content(|| text("Ships in two business days.")),
+        kivact::ui::disclosure("Delivery details", signal(true), || {
+            text("Ships in two business days.")
+        })
+        .animated(true),
     )
 }
 // end example
@@ -284,13 +285,13 @@ pub(super) fn example_chat() -> Node {
     labelled(
         "Messages and composer",
         kivact::ui::chat_thread(kivact::view::column((
-            kivact::ui::chat_message("")
-                .sender(kivact::ui::ChatSender::System)
-                .content(text("Conversation started")),
-            kivact::ui::chat_message("You")
+            kivact::ui::chat_message(kivact::ui::chat_bubble("Conversation started"))
+                .sender(kivact::ui::ChatSender::System),
+            kivact::ui::chat_message(kivact::ui::chat_bubble("Can you review the notes?"))
                 .sender(kivact::ui::ChatSender::User)
-                .content(text("Can you review the notes?")),
-            kivact::ui::chat_message("Assistant").content(text("The notes are ready.")),
+                .author("You"),
+            kivact::ui::chat_message(kivact::ui::chat_bubble("The notes are ready."))
+                .author("Assistant"),
         )))
         .composer(kivact::ui::chat_composer(signal(String::new())))
         .style(style().width(440).height(300)),
@@ -400,7 +401,7 @@ fn table_pinned() -> Node {
                 .collect(),
         )
         .sticky_columns(vec![0], vec![3])
-        .density(DataTableDensity::Compact)
+        .variant(DataTableDensity::Compact)
         .style(style().width(350)),
     )
 }
@@ -429,19 +430,21 @@ fn table_static() -> Node {
     labelled(
         "Static rows with Soft appearance",
         kivact::ui::table((
-            kivact::ui::table_header((kivact::ui::table_row((
+            kivact::ui::table_header(kivact::ui::table_row((
                 kivact::ui::table_head(text("Project")),
                 kivact::ui::table_head(text("Status")),
-            )),)),
-            kivact::ui::table_body((kivact::ui::table_row((
-                kivact::ui::table_cell(text("Design")),
-                kivact::ui::table_cell(kivact_ui_soft::table_row_status(
-                    "Passed",
-                    kivact_ui_soft::RowStatusTone::Success,
-                )),
-            ))
-            .variant(kivact_ui_soft::TableRowDividers(true))
-            .variant(kivact_ui_soft::TableRowHover(true)),)),
+            ))),
+            kivact::ui::table_body(
+                kivact::ui::table_row((
+                    kivact::ui::table_cell(text("Design")),
+                    kivact::ui::table_cell(kivact_ui_soft::table_row_status(
+                        "Passed",
+                        kivact_ui_soft::RowStatusTone::Success,
+                    )),
+                ))
+                .variant(kivact_ui_soft::TableRowDividers(true))
+                .variant(kivact_ui_soft::TableRowHover(true)),
+            ),
         )),
     )
 }
@@ -456,10 +459,12 @@ pub(super) fn example_resizable() -> Node {
                 kivact::ui::splitter(
                     "Navigation width",
                     width,
-                    kivact::interaction::ScalarRange::new(88.0, 216.0)
+                    kivact::interaction::ScalarRange::new(120.0, 216.0)
                         .expect("invariant: ordered panel bounds"),
                 )
-                .collapsible(0.2)
+                .collapsible(true)
+                .collapsed_size(88)
+                .default_size(144)
                 .snaps(vec![0.0, 0.4375, 1.0])
                 .start(text("Navigation"))
                 .end(text("Content"))

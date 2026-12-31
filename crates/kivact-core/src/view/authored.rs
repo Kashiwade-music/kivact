@@ -15,6 +15,7 @@ pub struct Authored {
     disabled: Option<Value<bool>>,
     expanded: Option<Value<bool>>,
     invalid: Option<Value<bool>>,
+    required: Option<Value<bool>>,
     name: Option<Value<String>>,
     description: Option<Value<String>>,
     labelled_by: Vec<NodeRef>,
@@ -41,6 +42,7 @@ impl Node {
             disabled: self.disabled_source().map(IntoValue::into_value),
             expanded: self.expanded_source().map(IntoValue::into_value),
             invalid: self.invalid_source().map(IntoValue::into_value),
+            required: self.required_source().map(IntoValue::into_value),
             name: self.name_source().map(IntoValue::into_value),
             description: self.description_source().map(IntoValue::into_value),
             labelled_by: self.labelled_by_sources(),
@@ -99,6 +101,10 @@ impl Authored {
     /// The invalid state the authors gave, if any.
     pub fn invalid(&self) -> Option<Value<bool>> {
         self.invalid
+    }
+    /// Whether the authors said that a value is required, if they did.
+    pub fn required(&self) -> Option<Value<bool>> {
+        self.required
     }
     /// The accessible name the authors gave, if any.
     pub fn name(&self) -> Option<Value<String>> {

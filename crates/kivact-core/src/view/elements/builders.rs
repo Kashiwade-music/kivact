@@ -27,8 +27,9 @@ use crate::state::IntoValue;
 use crate::view::descriptor::Mcx;
 use crate::view::descriptor::view_fn;
 use crate::view::element_data::Common;
-use crate::view::element_data::{Content, Node};
+use crate::view::element_data::{Content, Modifier, Node};
 use crate::view::mount::mount_host;
+use crate::view::owner::Owner;
 use crate::view::{IntoView, Role, View};
 use kivact_runtime::Prop as InputProp;
 use kivact_runtime::{ErrorKind, UiError};
@@ -86,6 +87,52 @@ impl Node {
 }
 
 impl Node {
+    /// The modifiers written on this empty node, for the root of a surface
+    /// that is built again each time it opens: each call gives a copy to
+    /// [`absorb`](Self::absorb). A part, a text editor and a canvas region
+    /// belong to one node, so they are reported here
+    /// (`ErrorKind::Unsupported`), at the node, and left out. Setup only.
+    #[doc(hidden)]
+    #[track_caller]
+    pub fn reusable_modifiers(self) -> impl Fn() -> Node + 'static {
+        let at = self.at.unwrap_or_else(Location::caller);
+        let mut authored = Common::default();
+        let mut has_part = false;
+        for modifier in self.modifiers {
+            match modifier {
+                Modifier::Caller(caller) => authored.apply_caller(*caller),
+                Modifier::Part(_) => has_part = true,
+            }
+        }
+        authored.apply_caller(self.common);
+        for (given, what) in [
+            (
+                has_part || !authored.deferred_parts.is_empty(),
+                "a part (`.part(..)`)",
+            ),
+            (authored.text_editing.is_some(), "text editing"),
+            (!authored.regions.is_empty(), "a canvas region"),
+        ] {
+            if given {
+                let message = format!(
+                    "{what} on a surface that is built again each time it opens: it belongs to one node; ignored (attach it to a node of the content)"
+                );
+                Owner::current().report_error(UiError::new(
+                    ErrorKind::Unsupported,
+                    message,
+                    Some(at),
+                ));
+            }
+        }
+        move || Node {
+            content: Content::Box,
+            common: authored.copy_authored(),
+            children: Vec::new(),
+            modifiers: Vec::new(),
+            semantic_reads: Vec::new(),
+            at: Some(at),
+        }
+    }
     fn semantic_inputs(
         &self,
     ) -> impl DoubleEndedIterator<Item = &crate::view::semantics_data::SemanticsPatch> {
@@ -184,6 +231,15 @@ impl Node {
     pub(crate) fn invalid_source(&self) -> Option<InputProp<bool>> {
         self.semantic_inputs().rev().find_map(|p| match &p.input {
             crate::view::semantics_data::SemanticInput::Invalid(v) => Some(v.clone()),
+            _ => None,
+        })
+    }
+
+    /// The required state set so far, if any (a field sets it on the root of
+    /// a component whose control is inside that root).
+    pub(crate) fn required_source(&self) -> Option<InputProp<bool>> {
+        self.semantic_inputs().rev().find_map(|p| match &p.input {
+            crate::view::semantics_data::SemanticInput::Required(v) => Some(v.clone()),
             _ => None,
         })
     }

@@ -76,6 +76,8 @@ pub struct Command<K> {
     /// A disabled command is skipped by the arrow keys, never active and
     /// never run.
     pub(crate) disabled: bool,
+    /// The row carries a check mark: the command's choice is in effect.
+    pub(crate) checked: Option<bool>,
 }
 
 impl<K> Command<K> {
@@ -89,6 +91,7 @@ impl<K> Command<K> {
             keywords: Vec::new(),
             icon: None,
             disabled: false,
+            checked: None,
         }
     }
 
@@ -121,6 +124,13 @@ impl<K> Command<K> {
     /// Whether the command cannot be chosen.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Make the command a choice that is in effect or not: its row says so, and
+    /// shows a check mark while it is.
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
         self
     }
 
@@ -162,6 +172,12 @@ impl<K> Command<K> {
     pub fn is_disabled(&self) -> bool {
         self.disabled
     }
+
+    /// Whether the command's choice is in effect ([`checked`](Self::checked));
+    /// `None` for a command that is no choice.
+    pub fn is_checked(&self) -> Option<bool> {
+        self.checked
+    }
 }
 
 /// The default search: the query, trimmed and lowercased, is part of the
@@ -192,7 +208,37 @@ pub struct CommandGroup<K> {
 type CommandFilter<K> = Rc<dyn Fn(&str, &Command<K>) -> bool>;
 type CloseOn = fn(&KeyEvent) -> bool;
 
-// xtask-allow(state): independent: open is the caller's binding, written by the caller, by show, hide and toggle, by a successful run's close and by the input's close_on key; run is set once by on_activate; filter is set once by filter(); close_on is set once by close_on(); the combobox and the dialog follow open one way, each holding its own opening's state
+/// A search field over a list of commands: a part of the page
+/// ([`use_command_list`]), or the content of a [`CommandPaletteApi`], which
+/// derefs to it.
+///
+/// [`input`](Self::input) goes on a caller-owned editing node bound to
+/// [`query`](Self::query), [`list`](Self::list) on the node that holds the
+/// rows, [`group`](Self::group) on each run of [`visible`](Self::visible)
+/// that has a heading, and [`item`](Self::item) on each row. Keys and pointer
+/// follow [`ComboboxApi`]: the arrow keys move the active row and wrap at the
+/// ends, Home and End move the caret, typing makes the first enabled match
+/// active again, and Enter or a click runs a command.
+///
+/// Semantics: the field is named by the message `palette.search` (`Search
+/// commands`), the list is a `Role::ListBox` named `palette.label` (`Command
+/// palette`), a group is a `Role::Group` named by its heading, and a row is a
+/// `Role::Option` named by its label, `selected` while active.
+pub struct CommandListApi<K: kivact_core::state::ItemKey> {
+    run: kivact_core::state::Var<kivact_core::state::Callback<K>>,
+    combobox: ComboboxApi<K>,
+    filter: Signal<CommandFilter<K>>,
+    groups: Value<Vec<CommandGroup<K>>>,
+}
+
+impl<K: kivact_core::state::ItemKey> Clone for CommandListApi<K> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<K: kivact_core::state::ItemKey> Copy for CommandListApi<K> {}
+
+// xtask-allow(state): independent: open is the caller's binding, written by the caller, by show, hide and toggle, by a successful run's close and by the input's close_on key; close_on is set once by close_on(); the list and the dialog follow open one way, each holding its own opening's state
 /// Unstyled behavior and semantics of a command palette, the counterpart of
 /// cmdk's `Command.Dialog`.
 ///
@@ -203,13 +249,14 @@ type CloseOn = fn(&KeyEvent) -> bool;
 /// when it closes. The shortcut that opens it (Ctrl K in most apps) is the
 /// application's to bind.
 ///
-/// It joins a modal [`DialogApi`] and a [`ComboboxApi`]: [`surface`](Self::surface)
-/// mounts the caller's content while it is open, with
-/// [`content`](Self::content) on the surface,
-/// [`input`](Self::input) on a caller-owned editing node bound to [`query`](Self::query),
-/// [`list`](Self::list) on the node that holds the rows, [`group`](Self::group)
-/// on each run of [`visible`](Self::visible) that has a heading, and
-/// [`item`](Self::item) on each row. Running a command and closing stay
+/// It joins a modal [`DialogApi`] and a [`CommandListApi`], which it derefs
+/// to: [`surface`](Self::surface) mounts the caller's content while it is
+/// open, with [`content`](Self::content) on the surface,
+/// [`input`](Self::input) on a caller-owned editing node bound to
+/// [`query`](CommandListApi::query), [`list`](CommandListApi::list) on the
+/// node that holds the rows, [`group`](CommandListApi::group) on each run of
+/// [`visible`](CommandListApi::visible) that has a heading, and
+/// [`item`](CommandListApi::item) on each row. Running a command and closing stay
 /// here, so a kit draws only the look: Enter or a click calls the callback
 /// with the key of the active command and closes the palette; if the callback
 /// fails the error is reported and the palette stays open.
@@ -258,12 +305,9 @@ type CloseOn = fn(&KeyEvent) -> bool;
 /// ```
 pub struct CommandPaletteApi<K: kivact_core::state::ItemKey> {
     open: Signal<bool>,
-    run: kivact_core::state::Var<kivact_core::state::Callback<K>>,
+    commands: CommandListApi<K>,
     dialog: DialogApi,
-    combobox: ComboboxApi<K>,
-    filter: Signal<CommandFilter<K>>,
     close_on: Signal<Option<CloseOn>>,
-    groups: Value<Vec<CommandGroup<K>>>,
 }
 
 impl<K: kivact_core::state::ItemKey> Clone for CommandPaletteApi<K> {
@@ -273,14 +317,49 @@ impl<K: kivact_core::state::ItemKey> Clone for CommandPaletteApi<K> {
 }
 impl<K: kivact_core::state::ItemKey> Copy for CommandPaletteApi<K> {}
 
-/// A palette shown while `open` is true over `commands`, calling `run` with
-/// the key of the command the user chooses. Setup only.
+/// The search field and the rows of the palette.
+impl<K: kivact_core::state::ItemKey> std::ops::Deref for CommandPaletteApi<K> {
+    type Target = CommandListApi<K>;
+    fn deref(&self) -> &CommandListApi<K> {
+        &self.commands
+    }
+}
+
+/// A search field over a list of `commands` that is always there, as a part
+/// of the page. Setup only.
+#[track_caller]
+pub fn use_command_list<K: kivact_core::state::ItemKey>(
+    commands: impl IntoValue<Vec<Command<K>>>,
+) -> CommandListApi<K> {
+    command_list(commands.into_value(), signal(true), || ())
+}
+
+/// A palette over `commands` shown while `open` is true;
+/// [`on_activate`](CommandPaletteApi::on_activate) says what running a
+/// command does. Setup only.
 #[track_caller]
 pub fn use_command_palette<K: kivact_core::state::ItemKey>(
     commands: impl IntoValue<Vec<Command<K>>>,
     open: kivact_core::state::Signal<bool>,
 ) -> CommandPaletteApi<K> {
-    let commands = commands.into_value();
+    let commands = command_list(commands.into_value(), open, move || open.set(false));
+    let input = commands.combobox.input_ref();
+    CommandPaletteApi {
+        open,
+        commands,
+        dialog: use_dialog(open, DialogMode::Modal).initial_focus(input),
+        close_on: signal(None),
+    }
+}
+
+/// The search field and the rows over `commands`, shown while `open` is true;
+/// `ran` runs after a command that did not fail.
+#[track_caller]
+fn command_list<K: kivact_core::state::ItemKey>(
+    commands: Value<Vec<Command<K>>>,
+    open: Signal<bool>,
+    ran: impl Fn() + 'static,
+) -> CommandListApi<K> {
     let run = kivact_core::state::var(callback(|_: K| ()));
     let filter = signal::<CommandFilter<K>>(Rc::new(filter_commands));
     let index = memo(move || {
@@ -302,31 +381,35 @@ pub fn use_command_palette<K: kivact_core::state::ItemKey>(
                     icon: None,
                     pressed_icon: None,
                     description: None,
+                    group: None,
                 })
                 .collect::<Vec<_>>()
         })
     });
-    // The palette runs the chosen command and closes; it keeps no chosen
-    // value. A failing run is reported and leaves the palette open.
+    // The list runs the chosen command; it keeps no chosen value. A failing
+    // run is reported and leaves a palette open.
     let chosen = binding(
         None::<K>.into_value(),
         move |key: Option<K>| -> Result<(), UiError> {
             if let Some(key) = key {
                 run.get().try_call(key)?;
-                open.set(false);
+                ran();
             }
             Ok(())
         },
     );
     let query = signal(String::new());
-    // The caller's `open` opens and closes the inline combobox, which clears
-    // the query when it closes.
+    // `open` opens and closes the inline combobox, which clears the query when
+    // it closes.
     let combobox = use_combobox(
         options,
         Selection::Single(chosen),
         query,
         open,
-        ComboboxOptions { inline: true },
+        ComboboxOptions {
+            inline: true,
+            auto_highlight: true,
+        },
     )
     .filter(move |query, option| {
         let at = index.with(|index| index.source(&option.key));
@@ -339,23 +422,116 @@ pub fn use_command_palette<K: kivact_core::state::ItemKey>(
     });
     let visible = combobox.visible();
     let groups = memo(move || command_groups(visible, commands, index));
-    CommandPaletteApi {
+    CommandListApi {
         run,
-        open,
-        dialog: use_dialog(open, DialogMode::Modal).initial_focus(combobox.input_ref()),
         combobox,
         filter,
-        close_on: signal(None),
         groups,
     }
 }
 
-impl<K: kivact_core::state::ItemKey> CommandPaletteApi<K> {
+impl<K: kivact_core::state::ItemKey> CommandListApi<K> {
     /// Handle activation of a command.
     pub fn on_activate<R: HandlerResult>(self, f: impl Fn(K) -> R + 'static) -> Self {
         self.run.set(callback(f));
         self
     }
+
+    /// Choose which commands the query shows. It receives the query as typed
+    /// and a command, and reads the command's reactive texts with `get()`, so
+    /// the list follows a locale switch. The default is [`filter_commands`].
+    /// Setup only.
+    #[track_caller]
+    pub fn filter(self, filter: impl Fn(&str, &Command<K>) -> bool + 'static) -> Self {
+        let filter: CommandFilter<K> = Rc::new(filter);
+        self.filter.update(move |slot| *slot = filter);
+        self
+    }
+
+    /// The commands the query shows, in runs of neighbouring commands with
+    /// the same group, for the caller's `for_each`.
+    pub fn visible(self) -> Value<Vec<CommandGroup<K>>> {
+        self.groups
+    }
+
+    /// The active command, the one Enter runs.
+    pub fn active(self) -> Value<Option<K>> {
+        self.combobox.active()
+    }
+
+    /// The query: bind the field's text to it.
+    pub fn query(self) -> Signal<String> {
+        self.combobox.query()
+    }
+
+    /// The search field, named by the message `palette.search`. Bind its text
+    /// to [`query`](Self::query). Setup only.
+    #[track_caller]
+    pub fn input(self) -> Part<PartState> {
+        let base = self.combobox.input();
+        let part_state = base.state();
+        Part::new(part_state, move |host| {
+            host.part(base)
+                .name(message("palette.search", "Search commands"))
+        })
+    }
+
+    /// The list box that holds the rows, named by the message
+    /// `palette.label`. Setup only.
+    #[track_caller]
+    pub fn list(self) -> Part<PartState> {
+        let base = self.combobox.content();
+        let part_state = base.state();
+        Part::new(part_state, move |host| {
+            host.part(base)
+                .name(message("palette.label", "Command palette"))
+        })
+    }
+
+    /// The run `index` of [`visible`](Self::visible), which has a heading:
+    /// a `Role::Group` named by it. Setup only, in the run's row.
+    #[track_caller]
+    pub fn group(self, index: usize) -> Part<PartState> {
+        let groups = self.groups;
+        let input = part(|input| input);
+        let part_state = input.state();
+        Part::new(part_state, move |host| {
+            host.part(input).role(Role::Group).name(move || {
+                groups.with(|groups| {
+                    groups
+                        .get(index)
+                        .and_then(|group| group.heading.as_ref())
+                        .map(|heading| heading.get())
+                        .unwrap_or_default()
+                })
+            })
+        })
+    }
+
+    /// The row of the command `key`; see [`ComboboxApi::item`]. Its state's
+    /// `active` is whether it is the active command. Setup only.
+    #[track_caller]
+    pub fn item(self, key: K) -> Part<ListItemState> {
+        self.combobox.item(key)
+    }
+}
+
+impl<K: kivact_core::state::ItemKey> CommandPaletteApi<K> {
+    /// Handle activation of a command, which closes the palette unless it
+    /// fails.
+    pub fn on_activate<R: HandlerResult>(self, f: impl Fn(K) -> R + 'static) -> Self {
+        self.commands.on_activate(f);
+        self
+    }
+
+    /// Choose which commands the query shows; see
+    /// [`CommandListApi::filter`]. Setup only.
+    #[track_caller]
+    pub fn filter(self, filter: impl Fn(&str, &Command<K>) -> bool + 'static) -> Self {
+        self.commands.filter(filter);
+        self
+    }
+
     /// Whether the palette is open.
     pub fn is_open(self) -> Value<bool> {
         self.open.into_value()
@@ -402,17 +578,6 @@ impl<K: kivact_core::state::ItemKey> CommandPaletteApi<K> {
         .into_view()
     }
 
-    /// Choose which commands the query shows. It receives the query as typed
-    /// and a command, and reads the command's reactive texts with `get()`, so
-    /// the list follows a locale switch. The default is [`filter_commands`].
-    /// Setup only.
-    #[track_caller]
-    pub fn filter(self, filter: impl Fn(&str, &Command<K>) -> bool + 'static) -> Self {
-        let filter: CommandFilter<K> = Rc::new(filter);
-        self.filter.update(move |slot| *slot = filter);
-        self
-    }
-
     /// Close the palette on a key that `matches`, the same way Escape does.
     ///
     /// A modal keeps the keys to itself, so the application's own shortcut
@@ -425,22 +590,6 @@ impl<K: kivact_core::state::ItemKey> CommandPaletteApi<K> {
         self
     }
 
-    /// The commands the query shows, in runs of neighbouring commands with
-    /// the same group, for the caller's `for_each`.
-    pub fn visible(self) -> Value<Vec<CommandGroup<K>>> {
-        self.groups
-    }
-
-    /// The active command, the one Enter runs.
-    pub fn active(self) -> Value<Option<K>> {
-        self.combobox.active()
-    }
-
-    /// The query: bind the field's text to it.
-    pub fn query(self) -> Signal<String> {
-        self.combobox.query()
-    }
-
     /// The modal surface, for the caller's centered `overlay(..)`: a
     /// `Role::Dialog` named by the message `palette.label`. Setup only.
     #[track_caller]
@@ -450,68 +599,33 @@ impl<K: kivact_core::state::ItemKey> CommandPaletteApi<K> {
         Part::new(part_state, move |host| {
             host.part(base)
                 .name(message("palette.label", "Command palette"))
-                .focus_on_press(self.combobox.input_ref())
+                .focus_on_press(self.commands.combobox.input_ref())
         })
     }
 
-    /// The search field, named by the message `palette.search`, with
-    /// [`close_on`](Self::close_on) before the combobox's keys. Bind its
-    /// text to [`query`](Self::query). Setup only.
+    /// A button that closes the dialog. Setup only.
+    #[track_caller]
+    pub fn close_trigger(self) -> Part<PopupState> {
+        self.dialog.close_trigger()
+    }
+
+    /// The search field as [`CommandListApi::input`], with
+    /// [`close_on`](Self::close_on) before its keys. Setup only.
     #[track_caller]
     pub fn input(self) -> Part<PartState> {
         let close_on = self.close_on;
         let open = self.open;
-        let base = self.combobox.input();
+        let base = self.commands.input();
         let part_state = base.state();
         Part::new(part_state, move |host| {
-            host.part(base)
-                .name(message("palette.search", "Search commands"))
-                .on_key(move |event: KeyEvent| {
-                    if close_on.get().is_some_and(|matches| matches(&event)) {
-                        open.set(false);
-                        return Handled::Yes;
-                    }
-                    Handled::No
-                })
-        })
-    }
-
-    /// The list box that holds the rows, named like the dialog. Setup only.
-    #[track_caller]
-    pub fn list(self) -> Part<PartState> {
-        let base = self.combobox.content();
-        let part_state = base.state();
-        Part::new(part_state, move |host| {
-            host.part(base)
-                .name(message("palette.label", "Command palette"))
-        })
-    }
-
-    /// The run `index` of [`visible`](Self::visible), which has a heading:
-    /// a `Role::Group` named by it. Setup only, in the run's row.
-    #[track_caller]
-    pub fn group(self, index: usize) -> Part<PartState> {
-        let groups = self.groups;
-        let input = part(|input| input);
-        let part_state = input.state();
-        Part::new(part_state, move |host| {
-            host.part(input).role(Role::Group).name(move || {
-                groups.with(|groups| {
-                    groups
-                        .get(index)
-                        .and_then(|group| group.heading.as_ref())
-                        .map(|heading| heading.get())
-                        .unwrap_or_default()
-                })
+            host.part(base).on_key(move |event: KeyEvent| {
+                if close_on.get().is_some_and(|matches| matches(&event)) {
+                    open.set(false);
+                    return Handled::Yes;
+                }
+                Handled::No
             })
         })
-    }
-
-    /// The row of the command `key`; see [`ComboboxApi::item`]. Its state's
-    /// `active` is whether it is the active command. Setup only.
-    #[track_caller]
-    pub fn item(self, key: K) -> Part<ListItemState> {
-        self.combobox.item(key)
     }
 }
 

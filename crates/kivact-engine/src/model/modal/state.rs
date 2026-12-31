@@ -50,17 +50,21 @@ impl Admission {
     }
 
     /// End the adoption of `pointer`, if any; whether it covers the
-    /// activation of `region` of `node`, or the node itself for `None`.
+    /// activation of `region` of `node`, or the node itself for `None`. A node
+    /// that adopted the gesture took it from everything in it, so `within`
+    /// says whether `node` is the given node or inside it.
     pub(crate) fn take_adoption(
         &self,
         pointer: PointerId,
         node: NodeId,
         region: Option<RegionId>,
+        within: impl Fn(NodeId) -> bool,
     ) -> bool {
-        self.adoptions
-            .borrow_mut()
-            .remove(&pointer.0)
-            .is_some_and(|adoption| adoption.node == node && region == adoption.region)
+        let adoption = self.adoptions.borrow_mut().remove(&pointer.0);
+        adoption.is_some_and(|adoption| match adoption.region {
+            Some(adopted) => adoption.node == node && region == Some(adopted),
+            None => within(adoption.node),
+        })
     }
 
     /// End the adoption of `pointer`, if any.

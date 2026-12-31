@@ -4,17 +4,18 @@
 
 This guide shows how to put something above the page: a dialog, a confirmation, a side sheet, a bottom drawer, a popover, a hover card, a menu and a toast. It assumes you have done the [tutorial](../getting-started/README.md) and that the app uses `basic::theme`.
 
-Most of these are not kit components. Dialogs, alert dialogs and sheets are the standard `dialog(title, open)` with a different `.mode(..)`, and a popover is a `use_popup` surface, menus are the standard `menu(..)`, and toasts are the standard `toast_region` and `use_toaster`. The theme draws them in the Lyra look. Swipe drawers also use this standard dialog; hover previews use standard `kivact::ui::hover_card` with the Basic surface recipe.
+Most of these are not kit components. Dialogs, alert dialogs and sheets are the standard `dialog(title, open)` with a different `.kind(..)`, a popover is one attached to its trigger, menus are the standard `menu(..)`, and toasts are the standard `toast_region` and `use_toaster`. The theme draws them in the Lyra look. Drawers that are swiped away also use this standard dialog; hover previews use standard `kivact::ui::hover_card` with the Basic surface recipe.
 
 Two rules hold for all of them:
 
-- **You own the open state.** A dialog, sheet or drawer shows while a `signal(bool)` is `true`. A button sets it to `true`, and the buttons inside set it to `false`. Escape also closes them (and writes `false`), and the focus returns to the control that opened it.
+- **You own the open state.** A dialog, sheet or drawer shows while a `signal(bool)` is `true`. A button sets it to `true`. A `dialog_close(label)` in the content or the footer closes the overlay it stands in, without the signal. Escape also closes them (and writes `false`), and the focus returns to the control that opened it.
 - **The content is built each time it opens.** `.content(..)` and `.footer(..)` take functions that run when the overlay opens, so a closed overlay costs nothing and a reopened one starts fresh. Keep what must survive in a signal outside the closure.
 
 ## Show a dialog
 
 ```rust,no_run
 use kivact::prelude::*;
+use kivact::ui::dialog_close;
 
 #[component]
 fn edit_profile() -> impl Element {
@@ -27,20 +28,20 @@ fn edit_profile() -> impl Element {
         dialog("Edit profile", open)
             .description("Make changes to your profile here.")
             .content(move || text_input(name).label("Name"))
-            .footer(move || button("Save changes").on_press(move || open.set(false))),
+            .footer(|| dialog_close("Save changes").variant(ButtonVariant::Primary)),
     ))
 }
 ```
 
-The dialog is modal: focus stays inside until it closes, and it starts on the first focusable control of the content (here the input). It draws a close button in the corner; `.closable(false)` removes it. The title is also the dialog's accessible name. `.hide_title(true)` keeps the name but does not show the heading.
+The dialog is modal: focus stays inside until it closes, and it starts on the first focusable control of the content (here the input). It draws a close button in the corner; `.closable(false)` removes it. `dialog_close` is a button with the `Outline` look and takes the options of `button`. The title is also the dialog's accessible name. `.hide_title(true)` keeps the name but does not show the heading.
 
 ## Ask for confirmation
 
-An alert dialog is a dialog of kind `AlertModal`. A click outside it does not close it, so the user has to answer with one of the footer buttons (Escape still cancels). It has no corner close button, so pass `.closable(false)`:
+An alert dialog is a dialog of kind `AlertModal`. A click outside it does not close it, so the user has to answer with one of the footer buttons (Escape still cancels). It has no close button in the corner:
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact::ui::DialogKind;
+use kivact::ui::{DialogKind, dialog_close};
 use kivact_ui_basic as basic;
 
 #[component]
@@ -53,20 +54,14 @@ fn delete_chat() -> impl Element {
             .on_press(move || open.set(true)),
         basic::muted(move || if deleted.get() { "Chat deleted." } else { "Chat kept." }),
         dialog("Delete chat?", open)
-            .mode(DialogKind::AlertModal)
-            .closable(false)
+            .kind(DialogKind::AlertModal)
             .description("This will permanently delete this conversation.")
             .footer(move || {
                 (
-                    button("Cancel")
-                        .variant(kivact::ui::ButtonVariant::Outline)
-                        .on_press(move || open.set(false)),
-                    button("Delete")
-                        .variant(kivact::ui::ButtonVariant::Danger)
-                        .on_press(move || {
-                            deleted.set(true);
-                            open.set(false);
-                        }),
+                    dialog_close("Cancel"),
+                    dialog_close("Delete")
+                        .variant(ButtonVariant::Danger)
+                        .on_press(move || deleted.set(true)),
                 )
             }),
     ))
@@ -74,19 +69,19 @@ fn delete_chat() -> impl Element {
 }
 ```
 
-The footer returns a tuple of buttons. The focus starts on the first one, so put the safe choice (Cancel) first. Variants of the alert dialog:
+The footer returns a tuple of buttons. An `.on_press(..)` on a `dialog_close` runs before the dialog closes, and one that returns an error keeps it open. The focus starts on the first one, so put the safe choice (Cancel) first. Variants of the alert dialog:
 
-- `.variant(basic::AlertDialogSize::Sm)` makes it a narrow, centered 320 px dialog. Give both footer buttons `style().flex_grow(1).flex_basis(0)` to share the width.
-- `.media(|| icon("trash-2").style(style().size(24, 24)))` shows an icon beside the title.
+- `.variant(basic::AlertDialogSize::Sm)` makes it a narrow, centered 320 px dialog whose two footer buttons share the width.
+- `.media(|| basic::alert_dialog_media("trash-2"))` shows an icon beside the title; `.variant(basic::AlertDialogMediaVariant::Destructive)` on the dialog tints its box red.
 
 ## Open a sheet from the edge
 
-A sheet is a dialog of kind `Drawer(side)`:
+A sheet is a dialog of kind `Sheet(edge)`:
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact::ui::DialogKind;
-use kivact::geometry::{Edge};
+use kivact::ui::{DialogKind, dialog_close};
+use kivact::geometry::Edge;
 use kivact_ui_basic as basic;
 
 #[component]
@@ -97,19 +92,19 @@ fn notifications() -> impl Element {
             .variant(kivact::ui::ButtonVariant::Outline)
             .on_press(move || open.set(true)),
         dialog("Notifications", open)
-            .mode(DialogKind::Drawer(Edge::Right))
+            .kind(DialogKind::Sheet(Edge::Right))
             .description("Choose what you want to hear about.")
             .content(|| basic::muted("No new notifications."))
-            .footer(move || button("Close").on_press(move || open.set(false))),
+            .footer(|| dialog_close("Close")),
     ))
 }
 ```
 
-`Edge` is `Left`, `Right`, `Top` or `Bottom`. For a bottom panel that the user can swipe away, use the kit's `kivact::ui::dialog(title, open).mode(DialogKind::Drawer(Edge::Bottom))` instead. It takes the same `.description(..)`, `.content(..)` and `.footer(..)` and `.mode(DialogKind::Drawer(Edge::..))` (bottom by default):
+`Edge` is `Left`, `Right`, `Top` or `Bottom`. For a panel that the user can swipe back over its edge, use the kind `Drawer(edge)`. A finger swipes it anywhere; `.drag_handle(true)` adds a handle that a mouse can drag. `.snap_points([..])` gives it several sizes to rest at, and a drawer opened from inside another one stacks on it:
 
 ```rust,no_run
 use kivact::prelude::*;
-use kivact_ui_basic as basic;
+use kivact::ui::dialog_close;
 
 #[component]
 fn move_goal() -> impl Element {
@@ -120,57 +115,44 @@ fn move_goal() -> impl Element {
             .variant(kivact::ui::ButtonVariant::Outline)
             .on_press(move || open.set(true)),
         kivact::ui::dialog("Move goal", open)
-            .mode(kivact::ui::DialogKind::Drawer(kivact::geometry::Edge::Bottom))
-            .variant(basic::DrawerVariant::Drawer)
-            .closable(false)
+            .kind(kivact::ui::DialogKind::Drawer(kivact::geometry::Edge::Bottom))
+            .drag_handle(true)
             .description("Set your daily activity goal.")
             .content(move || text(move || format!("{} calories/day", goal.get())))
             .footer(move || {
                 (
-                    button("Submit").on_press(move || open.set(false)),
-                    button("Cancel")
-                        .variant(kivact::ui::ButtonVariant::Outline)
-                        .on_press(move || open.set(false)),
+                    dialog_close("Submit").variant(ButtonVariant::Primary),
+                    dialog_close("Cancel"),
                 )
             }),
     ))
 }
 ```
 
-`kivact::ui::dialog` and `kivact::ui::hover_card` are not `Element`s: they draw nothing where you place them, so `.style(..)` and `.test_id(..)` do not apply to them.
+A dialog and a hover card draw nothing where you place them: their `.style(..)`, `.variant(..)` and `.test_id(..)` go to the panel, so `.style(style().width(480))` makes the panel 480 px wide.
 
 ## Anchor a popover to a button
 
-A popover is a surface anchored to a node of the page. `use_popup(open)` opens and closes it with the `open` signal, `.anchor(node)` names the node it hangs from, and `surface(placement, content)` builds it. Bind the node to the trigger with `.node_ref(..)`:
+A popover is a dialog of kind `Popover`. `.attach(trigger)` opens it from the trigger, and `.placement(..)` chooses the side of the trigger and how it lines up with it:
 
 ```rust,no_run
-use kivact::interaction::use_popup;
 use kivact::prelude::*;
-use kivact::view::Placement;
+use kivact::ui::DialogKind;
+use kivact::view::{OverlayAlign, Placement};
 
 #[component]
-fn dimensions() -> impl Element {
-    let open = signal(false);
+fn dimensions() -> impl IntoView {
     let width = signal(String::from("100%"));
-    let anchor = node_ref();
-    let popup = use_popup(open).anchor(anchor);
-    column((
-        button("Open popover")
-            .variant(kivact::ui::ButtonVariant::Outline)
-            .node_ref(anchor)
-            .on_press(move || open.set(true)),
-        popup.surface(Placement::Below, move || {
-            column((
-                kivact::ui::heading("Dimensions", 4),
-                text_input(width).label("Width"),
-            ))
-            .style(style().gap(8).width(240))
-        }),
-    ))
+    dialog("Dimensions", signal(false))
+        .kind(DialogKind::Popover)
+        .placement(Placement::Below.align(OverlayAlign::Start))
+        .description("Set the dimensions for the layer.")
+        .content(move || field("Width", text_input(width)))
+        .attach(button("Open popover").variant(ButtonVariant::Outline))
 }
 ```
 
-- The `Placement` you pass to `surface` (`Above`, `Below`, `Start`, `End`) picks the side of the anchor. If the popover does not fit in the window it flips to the other side.
+- The placement is `Placement::Above`, `Below` (the default), `Start` or `End`; `.align(OverlayAlign::Start)` lines the popover up with the start of the trigger instead of its middle. If it does not fit in the window it flips to the other side.
 - A popover is not modal. It closes on Escape, on a click outside, and when the focus leaves both it and the trigger.
 
 ## Preview something on hover
@@ -194,7 +176,7 @@ fn mention() -> impl IntoView {
 }
 ```
 
-It takes `.placement(..)` and `.align(..)` like a popover. It is a preview, so use a popover for anything the user has to interact with.
+It takes `.placement(..)` like a popover, for example `Placement::Below.align(OverlayAlign::Start)`. It is a preview, so use a popover for anything the user has to interact with.
 
 ## Open a menu from a button or a right click
 
@@ -218,7 +200,6 @@ fn account_menu() -> impl Element {
         menu("Account", entries).on_activate(move |key: &'static str| {
             picked.set(format!("Chosen: {key}"))
         })
-        .at_least_anchor_width()
         .attach(button("Account").variant(kivact::ui::ButtonVariant::Outline)),
         basic::muted(picked),
     ))
@@ -238,7 +219,7 @@ fn context_menu() -> impl IntoView {
 }
 ```
 
-- Entries: `item`, `checkbox(key, label, checked)`, `radio`, `heading` (a label), `separator` and `submenu(key, label, entries)`. An item can have `.icon(name)`, `.shortcut(text)`, `.disabled(true)` and `.destructive(true)`. A modifier that does not apply to the entry's kind is a usage error.
+- Entries: `item`, `checkbox(key, label, checked)`, `radio`, `heading` (a label), `separator` and `submenu(key, label, entries)`. An item can have `.with_icon(name)`, `.with_shortcut(text)`, `.disabled(true)` and `.destructive(true)`. A modifier that does not apply to the entry's kind is a usage error.
 - A menu does not keep state. For check and radio items, make `entries` a closure that reads your signals, and add `.keep_open(true)` so a pick does not close the menu; your `choose` closure updates the signal and the next list shows the new marks:
 
 ```rust,no_run
@@ -265,7 +246,39 @@ fn view_menu() -> impl IntoView {
 }
 ```
 
-- A menu bar across the top of a window is `basic::menubar(menus).on_activate(choose)`; see [Navigation](navigation.md).
+- A menu bar across the top of a window is `kivact::ui::menubar(menus)`; see [Navigation](navigation.md).
+
+## Run a command from a searchable list
+
+`kivact::ui::command_palette(commands)` is a search field over a list of commands. With `.open(signal)` it is a dialog, without it a part of the page:
+
+```rust,no_run
+use kivact::interaction::Command;
+use kivact::prelude::*;
+use kivact::ui::command_palette;
+
+#[component]
+fn commands(open: Signal<bool>) -> impl Element {
+    let last = signal("none");
+    column((
+        text(move || format!("Last command: {}", last.get())),
+        command_palette(vec![
+            Command::new("new", "New file").with_group("File").with_hint("Ctrl N"),
+            Command::new("open", "Open file").with_group("File"),
+            Command::new("theme", "Toggle theme").with_group("View"),
+        ])
+        .title("Command Palette")
+        .description("Search for a command to run...")
+        .closable(true)
+        .open(open)
+        .on_activate(move |key| last.set(key)),
+    ))
+}
+```
+
+- `on_activate` receives the key of the command, the first argument of `Command::new`. Running a command closes the dialog.
+- `.title(..)` and `.description(..)` are read by assistive technology and not drawn. `.closable(true)` adds a close button; Escape and a press outside always close it.
+- Neighbouring commands with the same `with_group` stand under one heading, with a line between two groups. `with_hint` only shows a shortcut; bind the keys yourself.
 
 ## Show a toast
 
@@ -285,10 +298,10 @@ fn root() -> impl Element {
                 use_toaster().push(
                     Toast::new("Event has been created")
                         .tone(Tone::Success)
-                        .body("Sunday, December 03, 2023 at 9:00 AM"),
+                        .description("Sunday, December 03, 2023 at 9:00 AM"),
                 );
             }),
-        toast_region(use_toaster()).hold_all_on_hover(true),
+        toast_region(use_toaster()),
     ))
 }
 ```
@@ -296,12 +309,12 @@ fn root() -> impl Element {
 - `.tone(..)` is `Neutral` (no icon), `Success`, `Info`, `Warning` or `Danger`. The theme draws the icon of the tone, and `Warning` and `Danger` are announced more urgently to screen readers.
 - A toast closes after five seconds. `.duration(Some(Duration::from_secs(2)))` changes that and `.duration(None)` keeps it until it is dismissed. `push` returns an id: `use_toaster().dismiss(id)` removes the toast.
 - `.action("Undo", move || ..)` adds a button. Pressing it runs the closure and dismisses the toast. The closure belongs to the toast, so a press handler can build and push one.
-- For a toast that shows work in progress, use `.icon(|| kivact::ui::spinner())` with `.duration(None)`, then dismiss it when the work finishes.
-- Several toasts stack behind the newest, up to three. They open into a list while the pointer is over them or focus is inside, and with `hold_all_on_hover(true)` the time of every toast pauses while they are open.
+- For work in progress, push `Toast::loading("Saving…")`: it shows a spinner and stays. When the work is done, `use_toaster().update(id, Toast::new("Saved"))` gives the same toast its new content and starts its time.
+- Several toasts stack behind the newest, up to three. They open into a list while the pointer is over them or focus is inside, and the time of every toast pauses while they are open. A swipe to the right with a finger or a pen dismisses a toast.
 
 ## See also
 
 - [Forms](forms.md): put a dialog's content into fields, and validate before closing it.
 - [Navigation](navigation.md): menu bars, the navigation menu and sidebars.
 - [Theme and tokens](theme-and-tokens.md): how overlays follow a theme switch.
-- Rustdoc: `cargo doc -p kivact-ui-basic --open` for `drawer` and `hover_card`; `cargo doc -p kivact-ui --open` for `dialog`, `menu` and `Toast`.
+- Rustdoc: `cargo doc -p kivact-ui --open` for `dialog`, `drawer`, `hover_card`, `menu` and `Toast`; `cargo doc -p kivact-ui-basic --open` for the variants of the kit.

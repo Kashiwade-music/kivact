@@ -144,7 +144,8 @@ impl BoxShape {
 }
 
 /// The widths of the visible border sides (a side without width or color
-/// draws nothing and insets nothing).
+/// draws nothing), for drawing the border. What is inside it is the
+/// [`padding_box`].
 pub(crate) fn border_widths(border: Option<&Border>) -> Edges<f64> {
     let Some(b) = border else {
         return Edges::all(0.0);
@@ -156,6 +157,19 @@ pub(crate) fn border_widths(border: Option<&Border>) -> Edges<f64> {
         bottom: side(b.widths.bottom, b.colors.bottom.a),
         left: side(b.widths.left, b.colors.left.a),
     }
+}
+
+/// The padding box of a node painted with `paint` in its border box `rect`:
+/// inside its border, whatever the border's color. As in CSS, a transparent
+/// border takes its width too.
+pub(crate) fn padding_box(rect: Rect, paint: &PaintProps) -> BoxShape {
+    let widths = paint.border.as_ref().map_or(Edges::all(0.0), |b| b.widths);
+    BoxShape::of(rect, &paint.radius).inset(Edges {
+        top: widths.top.max(0.0),
+        right: widths.right.max(0.0),
+        bottom: widths.bottom.max(0.0),
+        left: widths.left.max(0.0),
+    })
 }
 
 /// Whether a node painted with `paint` in its box `rect` is hit at `p`
@@ -183,9 +197,35 @@ pub(crate) fn in_clip_path(paint: &PaintProps, rect: Rect, p: Point) -> bool {
 /// can be hit at `p`: inside its padding box (rounded by its inner radii).
 pub(crate) fn in_child_clip(paint: Option<&PaintProps>, rect: Rect, p: Point) -> bool {
     match paint {
-        Some(paint) => BoxShape::of(rect, &paint.radius)
-            .inset(border_widths(paint.border.as_ref()))
-            .contains(p),
+        Some(paint) => padding_box(rect, paint).contains(p),
         None => rect.contains(p),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Role: Check that a border takes its width whatever its color.
+
+    use super::{border_widths, in_child_clip, padding_box};
+    use kivact_types::{Border, Edges, PaintProps, Point, Rect, Rgba};
+
+    #[test]
+    fn a_transparent_border_insets_the_padding_box_and_the_child_clip() {
+        let rect = Rect::new(10.0, 10.0, 100.0, 50.0);
+        let clear = Rgba {
+            a: 0.0,
+            ..Rgba::default()
+        };
+        let paint = PaintProps {
+            border: Some(Border::uniform(4.0, clear)),
+            ..PaintProps::default()
+        };
+        assert_eq!(border_widths(paint.border.as_ref()), Edges::all(0.0));
+        assert_eq!(
+            padding_box(rect, &paint).rect(),
+            Rect::new(14.0, 14.0, 92.0, 42.0)
+        );
+        assert!(!in_child_clip(Some(&paint), rect, Point::new(12.0, 30.0)));
+        assert!(in_child_clip(Some(&paint), rect, Point::new(15.0, 30.0)));
     }
 }

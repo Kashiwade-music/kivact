@@ -40,4 +40,4 @@ pub use compare::{Geometry, LayoutDifference};
 pub use image::{image_content_size, style_known};
 pub use layout::Layout;
 pub(crate) use pass_state::LayoutState;
-pub use placement::{anchor_clear_size, place_overlay};
+pub use placement::{anchor_clear_size, line_up_overlay, place_overlay};

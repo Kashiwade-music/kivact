@@ -1,8 +1,9 @@
 //! Role: Lyra recipes of the standard button: root, content row, icon box, busy ring.
 
-use crate::recipe_parts::{ButtonLook, metrics, stroke_loader, trigger_style};
+use crate::color::FOREGROUND;
+use crate::recipe_parts::{ButtonLook, metrics, stroke_loader, trigger_style, with_invalid};
 use kivact::geometry::Point;
-use kivact::style::{Align, FlexDirection, Justify, Position, Style, Theme, pct, style};
+use kivact::style::{Align, FlexDirection, Justify, Position, Style, Theme, ThemeMode, pct, style};
 use kivact::ui::ButtonVariant;
 use kivact::ui::ControlSize;
 use kivact::ui::theme::{ButtonState, ButtonTheme, Look};
@@ -18,12 +19,12 @@ fn button(t: &Theme, state: &Look<ButtonState>, _base: Style) -> Style {
         ControlSize::ExtraSmall | ControlSize::Small => 6.0,
         ControlSize::Medium | ControlSize::Large => 8.0,
     };
-    let s = if state.leading_icon {
+    let s = if state.has_icon {
         s.padding_left(edge)
     } else {
         s
     };
-    let s = if state.trailing_icon {
+    let s = if state.has_end {
         s.padding_right(edge)
     } else {
         s
@@ -41,21 +42,20 @@ fn button(t: &Theme, state: &Look<ButtonState>, _base: Style) -> Style {
     } else {
         s
     };
-    // A button inside an input group takes that group's size.
-    match crate::recipes_input::button(state) {
+    let s = match crate::recipes_input::button(state) {
         Some(look) => s.merge(&look),
         None => s,
+    };
+    if state.invalid {
+        with_invalid(s, t.mode() == ThemeMode::Dark, 1.0)
+    } else {
+        s
     }
 }
 
 /// The row of the button's icon and label.
 fn button_content(_: &Theme, state: &Look<ButtonState>, _base: Style) -> Style {
     let (_, _, gap, _) = metrics(state.size);
-    let gap = if crate::recipes_input::button_icon(state).is_some() {
-        4.0
-    } else {
-        gap
-    };
     style()
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
@@ -63,10 +63,15 @@ fn button_content(_: &Theme, state: &Look<ButtonState>, _base: Style) -> Style {
         .gap(gap)
 }
 
-/// The box of a button's icons: `size-4`, `size-3.5` in a small button.
+/// The box of a button's icons: `size-4`, `size-3.5` in a small button with a
+/// label (`icon-sm` keeps the full size).
 fn button_icon(_: &Theme, state: &Look<ButtonState>, _base: Style) -> Style {
     let (_, _, _, side) = metrics(state.size);
-    let side = crate::recipes_input::button_icon(state).unwrap_or(side);
+    let side = if state.size == ControlSize::Small && state.is_icon_only() {
+        16.0
+    } else {
+        crate::recipes_input::button_icon(state).unwrap_or(side)
+    };
     style()
         .size(side, side)
         .flex_shrink(0.0)
@@ -77,7 +82,9 @@ fn button_icon(_: &Theme, state: &Look<ButtonState>, _base: Style) -> Style {
 /// A three-quarter ring the button turns while busy.
 fn button_busy(_: &Theme, state: &Look<ButtonState>, _base: Style) -> Style {
     let (_, pad, _, side) = metrics(state.size);
-    let color = ButtonLook::of(state.variant::<ButtonVariant>().unwrap_or_default()).foreground();
+    let color = ButtonLook::of(state.variant::<ButtonVariant>().unwrap_or_default())
+        .foreground()
+        .unwrap_or(FOREGROUND);
     // The button turns the indicator while busy.
     style()
         .position(Position::Absolute)

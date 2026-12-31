@@ -57,7 +57,7 @@ fn app() -> impl IntoView {
             toaster.push(
                 Toast::new("Saved")
                     .tone(Tone::Success)
-                    .body("Your draft is stored.")
+                    .description("Your draft is stored.")
                     .duration(Some(Duration::from_secs(4))),
             );
         }),
@@ -73,7 +73,7 @@ fn main() -> kivact::Result<()> {
 }
 ```
 
-- `Toast::new(title)` is the first line; `.body(text)` adds a second line and
+- `Toast::new(title)` is the first line; `.description(text)` adds a second line and
   `.tone(Tone::..)` picks the icon and color. The Pop theme draws a
   rounded card with the tone's icon at the bottom right.
 - `.duration(Some(d))` sets how long it stays (5 seconds by default);
@@ -181,7 +181,7 @@ is a core topic, covered in the core guide on asynchronous work.
   `cargo doc -p kivact --open`; all Pop components: `cargo doc -p kivact-ui-pop
   --open`
 
-Use standard `chat_thread`, `chat_message(author)`, `chat_composer` and `typing_indicator` for message logs. `ChatBubbleVariant` selects compact conversation bubbles; `.sender(..)` is independent of the author, `.content(..)` accepts views and `.time(..)` preserves application-formatted timestamps. For grouped paragraphs, render individual messages with `ChatBubbleGroup::First`, `Middle` and `Last`, an avatar on the first and time on the last. The shared log owns scroll following; the application owns message history, streaming and revisions. `pop::thread` remains a conversation-preview row, with selection, unread count and a preview. Standard `code_block` provides line numbering, highlighting, wrapping and copy feedback.
+Use standard `chat_thread`, `chat_message(content)`, `chat_bubble(..)`, `chat_composer` and `typing_indicator` for message logs. `.sender(..)` is independent of the `.author(..)`, a bubble accepts a string or any view and `.time(..)` preserves application-formatted timestamps. For grouped paragraphs, put several bubbles in one message and give them `ChatBubbleGroup::First`, `Middle` and `Last`; they share its avatar and time. The shared log owns scroll following; the application owns message history, streaming and revisions. `pop::thread` remains a conversation-preview row, with selection, unread count and a preview. Standard `code_block` provides line numbering, highlighting, wrapping and copy feedback.
 
 ```rust,no_run
 use kivact::prelude::*;
@@ -191,11 +191,10 @@ fn conversation() -> impl Element {
     let draft=signal(String::new());
     let sent=signal(Vec::<String>::new());
     kivact::ui::chat_thread((
-        kivact::ui::chat_message("Haruka").content(text("The report is ready."))
-            .time("09:12").variant(pop::ChatBubbleVariant),
-        for_index(sent,|_,message|kivact::ui::chat_message("You")
-            .sender(kivact::ui::ChatSender::User)
-            .content(text(message)).variant(pop::ChatBubbleVariant)),
+        kivact::ui::chat_message(kivact::ui::chat_bubble("The report is ready."))
+            .author("Haruka").time("09:12"),
+        for_index(sent,|_,message|kivact::ui::chat_message(kivact::ui::chat_bubble(text(message)))
+            .sender(kivact::ui::ChatSender::User)),
     )).composer(kivact::ui::chat_composer(draft)
         .on_submit(move|message|sent.update(|sent|sent.push(message))))
 }

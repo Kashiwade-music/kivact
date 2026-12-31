@@ -1,117 +1,106 @@
-//! Catalog page of Sheet: the standard dialog attached to a side of the window.
+//! Catalog page of Sheet: a form, one without a close button and the four sides.
 
-use catalog_shell::{Example, Page};
+use catalog_shell::{Example, Page, PreviewAlign};
+use kivact::geometry::Edge;
+use kivact::platform::window_size;
 use kivact::prelude::*;
-use kivact::ui::DialogKind;
+use kivact::ui::{DialogKind, dialog_close};
 use kivact_ui_basic as basic;
 
 pub(crate) fn page() -> Page {
     Page::new("sheet", "Sheet", "Components", include_str!("sheet.rs"))
-        .description("A modal panel that slides in from the edge of the screen. Make the standard kivact::ui::dialog a DialogKind::Drawer(Side) and this theme draws it in the look of sheet.tsx. It has a title, a description, a body and a footer, and it closes on Escape, the close button or a press on the background.")
-        .usage("use kivact::geometry::Edge;\nuse kivact::prelude::*;\nuse kivact::ui::DialogKind;\nuse kivact_ui_basic as basic;")
+        .description("A dialog along an edge of the window, for content beside the page.")
+        .usage("use kivact::geometry::Edge;\nuse kivact::prelude::*;\nuse kivact::ui::DialogKind;")
+        .align(PreviewAlign::Fill)
         .example(Example::new(
-            "default",
-            "Default",
-            "DialogKind::Drawer(kivact::geometry::Edge::Right) attaches it at the right edge. Pass content and footer as functions that are called each time it opens.",
-            default,
-        ))
-        .example(Example::new(
-            "side",
-            "Side",
-            "Pass a kivact::geometry::Edge to DialogKind::Drawer to choose the edge it attaches to: Top, Right, Bottom or Left.",
-            side,
+            "form",
+            "With Form",
+            "A dialog of DialogKind::Sheet with the edge it stands at.",
+            with_form,
         ))
         .example(Example::new(
             "no-close-button",
-            "No close button",
-            "closable(false) hides the close button at the top right. Close it with a footer button.",
+            "No Close Button",
+            "closable(false) leaves the button in the corner out.",
             no_close_button,
         ))
-}
-
-// example: default
-fn default() -> impl IntoView {
-    let open = signal(false);
-    let name = signal(String::from("Pedro Duarte"));
-    let username = signal(String::from("@peduarte"));
-    column((
-        button("Open")
-            .variant(ButtonVariant::Outline)
-            .on_press(move || open.set(true)),
-        dialog("Edit profile", open)
-            .mode(DialogKind::Drawer(kivact::geometry::Edge::Right))
-            .description("Make changes to your profile here. Click save when you're done.")
-            .content(move || {
-                column((
-                    column((
-                        basic::label("Name"),
-                        text_input(name)
-                            .label("Name")
-                            .style(style().width(pct(100))),
-                    ))
-                    .style(style().gap(8)),
-                    column((
-                        basic::label("Username"),
-                        text_input(username)
-                            .label("Username")
-                            .style(style().width(pct(100))),
-                    ))
-                    .style(style().gap(8)),
-                ))
-                .style(style().gap(16))
-            })
-            .footer(move || {
-                (
-                    button("Save changes").on_press(move || open.set(false)),
-                    button("Close")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(move || open.set(false)),
-                )
-            }),
-    ))
-}
-// end example
-
-// example: side
-fn side() -> impl IntoView {
-    let sides = [
-        ("Top", kivact::geometry::Edge::Top),
-        ("Right", kivact::geometry::Edge::Right),
-        ("Bottom", kivact::geometry::Edge::Bottom),
-        ("Left", kivact::geometry::Edge::Left),
-    ];
-    row(Vec::from(sides.map(|(label, side)| {
-        let open = signal(false);
-        column((
-            button(label)
-                .variant(ButtonVariant::Outline)
-                .on_press(move || open.set(true)),
-            dialog(format!("{label} sheet"), open)
-                .mode(DialogKind::Drawer(side))
-                .description("This sheet is attached to one edge of the window.")
-                .content(|| basic::muted("Press Escape or the close button to dismiss it.")),
+        .example(Example::new(
+            "sides",
+            "Sides",
+            "A sheet at the top or the bottom is as high as its content; style limits it.",
+            sides,
         ))
-    })))
-    .style(style().gap(8).align_items(Align::Start))
+}
+
+// example: form
+fn with_form() -> impl IntoView {
+    let name = signal("Pedro Duarte".to_owned());
+    let username = signal("@peduarte".to_owned());
+    dialog("Edit profile", signal(false))
+        .kind(DialogKind::Sheet(Edge::Right))
+        .description("Make changes to your profile here. Click save when you're done.")
+        .content(move || {
+            basic::field_group((
+                field("Name", text_input(name)),
+                field("Username", text_input(username)),
+            ))
+        })
+        .footer(|| {
+            (
+                dialog_close("Save changes").variant(ButtonVariant::Primary),
+                dialog_close("Close"),
+            )
+        })
+        .attach(button("Open").variant(ButtonVariant::Outline))
 }
 // end example
 
 // example: no-close-button
 fn no_close_button() -> impl IntoView {
-    let open = signal(false);
-    column((
-        button("Open")
-            .variant(ButtonVariant::Outline)
-            .on_press(move || open.set(true)),
-        dialog("Terms of service", open)
-            .mode(DialogKind::Drawer(kivact::geometry::Edge::Right))
-            .closable(false)
-            .description("Please read the terms before you continue.")
-            .footer(move || {
-                button("I understand")
-                    .variant(ButtonVariant::Secondary)
-                    .on_press(move || open.set(false))
-            }),
+    dialog("No Close Button", signal(false))
+        .kind(DialogKind::Sheet(Edge::Right))
+        .description("This sheet doesn't have a close button in the top-right corner. You can only close it using the button below.")
+        .closable(false)
+        .attach(button("No Close Button").variant(ButtonVariant::Outline))
+}
+// end example
+
+// example: sides
+fn sides() -> impl IntoView {
+    let side = |label: &'static str, edge: Edge| {
+        let window = window_size();
+        let sheet = dialog("Edit profile", signal(false))
+            .kind(DialogKind::Sheet(edge))
+            .description("Make changes to your profile here. Click save when you're done.")
+            .content(paragraphs)
+            .footer(|| {
+                (
+                    dialog_close("Save changes").variant(ButtonVariant::Primary),
+                    dialog_close("Cancel"),
+                )
+            });
+        let sheet = match edge {
+            Edge::Top | Edge::Bottom => {
+                sheet.style(move || style().max_height(window.get().height / 2.0))
+            }
+            Edge::Left | Edge::Right => sheet,
+        };
+        sheet.attach(button(label).variant(ButtonVariant::Outline))
+    };
+    row((
+        side("Top", Edge::Top),
+        side("Right", Edge::Right),
+        side("Bottom", Edge::Bottom),
+        side("Left", Edge::Left),
     ))
+    .style(style().flex_wrap(true).gap(8))
+}
+
+fn paragraphs() -> impl IntoView {
+    let line = || {
+        text("Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.")
+            .style(style().margin_bottom(8))
+    };
+    (0..10).map(|_| line()).collect::<Vec<_>>()
 }
 // end example

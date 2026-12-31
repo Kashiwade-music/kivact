@@ -143,7 +143,7 @@ fn app() -> impl IntoView {
 
     column((
         field("Name", text_input(name)).error(name_error),
-        field("Bio", text_area(bio).wrap(true).rows(2..=5)),
+        field("Bio", text_area(bio).rows(2..=5)),
         field(
             "Plan",
             select(
@@ -403,7 +403,8 @@ fn dates() -> impl IntoView {
 `calendar` accepts single-date and ordered-range signals. `month` is the
 paging signal; `today`, `min`, `max` and `week_start` accept reactive values.
 `disabled_dates` rejects dates; `marks` decorates them. `range_span` limits the
-inclusive day count. Use `caption(CalendarCaption::Dropdown)` for month/year menus.
+inclusive day count. Use `caption(CalendarCaption::Dropdown)` for month/year menus, or `DropdownMonths`
+and `DropdownYears` for only one of them.
 
 Fields parse ISO and locale text through `Locale::parse_date`. Enter commits;
 Arrow Down opens the date calendar. Calendar arrows, Home/End and Page Up/Down
@@ -430,7 +431,7 @@ fn editor_actions() -> impl IntoView {
     column((
         toolbar("Document actions")
             .start((button("Undo"), button("Redo")))
-            .end((button("Save"),)),
+            .end(button("Save")),
         toggle_group("Formatting", vec![
             ListItem::new("bold", "Bold").with_icon("bold"),
             ListItem::new("italic", "Italic").with_icon("italic"),
@@ -448,14 +449,15 @@ replaces its icon while pressed. `icon_only(true)` retains accessible labels.
 For exclusive choices that always choose when navigating, use
 `radio_group(..).variant(kivact::ui::RadioGroupVariant::Segmented)`.
 
-`button_group` accepts arbitrary controls, separators and text cells through
-`IntoChildren`. `button_group_separator()` and `button_group_text(..)` are
-non-focusable cells. `.orientation(Orientation::Vertical)` changes both the
+`button_group` accepts arbitrary controls, separators and text cells as its
+children. `button_group_separator()` and `button_group_text(..)` are
+non-focusable cells. A text field in a row takes the width the other controls
+leave, and groups inside a group stand apart. `.orientation(Orientation::Vertical)` changes both the
 layout and arrow navigation of any of these groups. `.disabled(source)` is
 the standard `Element` modifier. Themes customize the corresponding
 component theme variables and `<Name>Theme` tables of `kivact::ui::theme`; caller styles still override them.
 
-`radio_group(...).item_node(|target, item, state| target.with_node(...))` exposes the complete canonical target for advanced attachments, such as a kit keyboard hint. Return that target with modifiers; do not create another native focus or selection owner. `.item(...)` continues to replace only inner content, and the two slots compose.
+`radio_group(...).item_node(|target, item, state| target.with_node(...))` exposes the complete canonical target for advanced attachments, such as a kit keyboard hint. Return that target with modifiers; do not create another native focus or selection owner. `.item(...)` continues to replace only inner content, and the two slots compose. `toggle_group` has the same two slots.
 
 ### Picker interaction and touch sheets
 

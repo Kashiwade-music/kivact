@@ -54,6 +54,8 @@ recipe_table! {
         root(root_recipe): SpinnerState = spinner,
     }
     settings {
+        /// The icon that turns, in the text color. `None` has no icon: the root recipe paints the spinner itself.
+        glyph(glyph_value): Option<kivact_core::style::Icon> = None,
         /// The turn period under reduced motion, in milliseconds. `None` keeps the spinner's decorative motion paused under reduced motion; `Some` keeps the essential turn running at this period.
         reduced_period(reduced_period_value): Option<f64> = None,
     }

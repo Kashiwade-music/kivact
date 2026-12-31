@@ -7,9 +7,7 @@ use kivact::component;
 use kivact::custom::{Caller, PartState};
 use kivact::geometry::Rect;
 use kivact::i18n::{interpolate, message};
-use kivact::interaction::ScalarRange;
-use kivact::interaction::ScalarStep;
-use kivact::interaction::{RangeThumb, use_range_scalar};
+use kivact::interaction::{RangeScalarApi, ScalarApi, ScalarRange, ScalarStep, use_range_scalar};
 use kivact::state::Signal;
 use kivact::state::{Callback, Value, binding, machine, memo};
 use kivact::state::{IntoValue, callback};
@@ -207,7 +205,7 @@ fn range_key(
     movable: Value<bool>,
     pair: impl Fn() -> (f64, f64),
     state: Signal<(f64, f64)>,
-    ends: kivact::interaction::RangeScalarApi,
+    ends: RangeScalarApi<2>,
     bounds: (Value<f64>, Value<f64>, Value<f64>),
 ) -> Handled {
     let (min, max, step) = bounds;
@@ -235,11 +233,7 @@ fn range_key(
         });
         return Handled::Yes;
     }
-    let scalar = ends.end(if part == RangePart::Start {
-        RangeThumb::Low
-    } else {
-        RangeThumb::High
-    });
+    let scalar = endpoint(ends, part);
     match e.key() {
         Key::ArrowLeft | Key::ArrowDown => ends.once(|| scalar.step_by(-factor)),
         Key::ArrowRight | Key::ArrowUp => ends.once(|| scalar.step_by(factor)),
@@ -250,16 +244,15 @@ fn range_key(
     Handled::Yes
 }
 
-fn range_action(
-    event: A11yEvent,
-    active: Value<RangePart>,
-    ends: kivact::interaction::RangeScalarApi,
-) {
-    let scalar = ends.end(if active.get_untracked() == RangePart::Start {
-        RangeThumb::Low
-    } else {
-        RangeThumb::High
-    });
+/// The scalar that edits `part`: the start's, else the end's (the body has
+/// no single value).
+fn endpoint(ends: RangeScalarApi<2>, part: RangePart) -> ScalarApi {
+    let [start, end] = ends.thumbs();
+    if part == RangePart::Start { start } else { end }
+}
+
+fn range_action(event: A11yEvent, active: Value<RangePart>, ends: RangeScalarApi<2>) {
+    let scalar = endpoint(ends, active.get_untracked());
     match &event.request {
         A11yRequest::SetValue(text) => {
             if let Some(v) = text.parse::<f64>().ok().filter(|v| v.is_finite()) {
@@ -280,7 +273,7 @@ fn range_regions(
     mut root: Node,
     label: Value<String>,
     interval: bool,
-    ends: kivact::interaction::RangeScalarApi,
+    ends: RangeScalarApi<2>,
     controller: kivact::state::MachineHandle<machine::Machine>,
 ) -> Node {
     let end_template = message("creative.range.end", "{label} end");
@@ -311,11 +304,7 @@ fn range_regions(
         root = root.region(RangePart::Body.region(), body);
     }
     for part in [RangePart::Start, RangePart::End] {
-        let endpoint = ends.end(if part == RangePart::Start {
-            RangeThumb::Low
-        } else {
-            RangeThumb::High
-        });
+        let scalar = endpoint(ends, part);
         let template = if part == RangePart::Start {
             start_template
         } else {
@@ -323,7 +312,7 @@ fn range_regions(
         };
         // The root keeps the one keyboard focus of the control; an
         // endpoint is reached by assistive technology and the pointer.
-        let control = endpoint.thumb();
+        let control = scalar.thumb();
         let control = kivact::custom::Part::new(control.state(), move |node| {
             node.part(control)
                 .focusable(false)
@@ -346,7 +335,7 @@ fn range_ends(
     max: Value<f64>,
     step: Value<f64>,
     on_edit: Option<Callback<EditPhase>>,
-) -> kivact::interaction::RangeScalarApi {
+) -> RangeScalarApi<2> {
     let value = state.into_value();
     let bounded = move |v| bounded_pair(v, range, min, max);
     // One end of the value. The range scalar stops each end at the
@@ -361,7 +350,7 @@ fn range_ends(
             state.set(if side == 0 { (v, b) } else { (a, v) });
         })
     };
-    let ends = use_range_scalar(end(0), end(1), range)
+    let ends = use_range_scalar([end(0), end(1)], range)
         .key_step(memo(move || ScalarStep::Value(step.get())))
         .expect("invariant: positive finite range step");
     match on_edit {

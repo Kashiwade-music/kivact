@@ -205,6 +205,20 @@ impl TestApp {
                     .unwrap_or_default(),
                 geometry
             );
+            // The lines of an editor, which assistive technology reads as text.
+            for run in n.semantics.text.iter().flat_map(|text| text.runs.iter()) {
+                let b = n.transform.then(above).bounds(run.bounds);
+                let _ = writeln!(
+                    out,
+                    "{}Line {:?} [{} {} {}x{}]",
+                    "  ".repeat(depth + 1),
+                    run.value,
+                    b.x,
+                    b.y,
+                    b.width,
+                    b.height
+                );
+            }
             let below = Affine::translate(-n.scroll.x, -n.scroll.y)
                 .then(n.transform)
                 .then(above);

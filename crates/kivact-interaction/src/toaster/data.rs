@@ -18,13 +18,21 @@ pub(super) type DismissHandler =
 pub(super) struct QueuedToast {
     pub id: ToastId,
     pub toast: Toast,
+    /// The region that shows it, from the tone it was pushed with: an update
+    /// does not move a shown toast to the other region.
+    pub assertive: bool,
     pub options: ToastOptions,
     pub focus: FocusAttachment,
+    /// How many times it was given other content.
+    pub updates: u64,
 }
 
 impl PartialEq for QueuedToast {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && self.focus == other.focus
+        self.id == other.id
+            && self.focus == other.focus
+            && self.updates == other.updates
+            && self.toast == other.toast
     }
 }
 
@@ -91,25 +99,27 @@ pub struct ToastId(pub(super) Generation);
 /// The content of one notification: what it says, how urgent it is, how long
 /// it stays and an optional action.
 ///
-/// A toast is plain data built before [`crate::ToasterApi::push`]; it does not change
-/// afterwards. Its fields are what the caller's drawing of a toast reads.
+/// A toast is plain data built before [`crate::ToasterApi::push`]; give a shown
+/// one other content with [`crate::ToasterApi::update`]. Its fields are what the
+/// caller's drawing of a toast reads.
 ///
 /// ```no_run
 /// use std::time::Duration;
 /// use kivact::interaction::{Toast, Tone};
 ///
 /// let saved = Toast::new("Saved")
-///     .body("The document was written to disk.")
+///     .description("The document was written to disk.")
 ///     .tone(Tone::Success)
 ///     .duration(Some(Duration::from_secs(3)));
 /// assert_eq!(saved.title, "Saved");
 /// ```
 #[derive(Clone)]
 pub struct Toast {
-    /// What the toast says. It names the toast for assistive technology.
+    /// What the toast says. It names the toast for assistive technology. An
+    /// empty title is not drawn, and the description names the toast.
     pub title: String,
     /// The second line, if there is one.
-    pub body: Option<String>,
+    pub description: Option<String>,
     /// The tone.
     pub tone: Tone,
     /// How long it stays; `None` until it is dismissed.
@@ -124,6 +134,9 @@ pub struct Toast {
     /// The name in the theme's icon set of the icon a kit draws instead of
     /// the icon of its tone, if there is one.
     pub icon_name: Option<&'static str>,
+    /// Whether what it tells of is still going on: a kit draws a spinner in
+    /// place of the icon.
+    pub loading: bool,
 }
 
 /// Toasts are equal when their text, tone and duration are, their icon names
@@ -134,7 +147,8 @@ impl PartialEq for Toast {
         let action = self.action == other.action;
         let icon = self.icon_name == other.icon_name;
         self.title == other.title
-            && self.body == other.body
+            && self.description == other.description
+            && self.loading == other.loading
             && self.tone == other.tone
             && self.duration == other.duration
             && action
@@ -147,17 +161,52 @@ impl Toast {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
-            body: None,
+            description: None,
             tone: Tone::Neutral,
             duration: Some(DEFAULT_DURATION),
             action: None,
             icon_name: None,
+            loading: false,
+        }
+    }
+
+    /// A toast for work that is still going on: a spinner before `title`, and
+    /// no end. [`crate::ToasterApi::update`] it when the work is done.
+    ///
+    /// ```no_run
+    /// use kivact::interaction::{Toast, Tone, use_toaster};
+    /// # async fn save() -> Result<(), ()> { Ok(()) }
+    ///
+    /// fn save_with_a_toast() {
+    ///     let toaster = use_toaster();
+    ///     let id = toaster.push(Toast::loading("Saving…"));
+    ///     kivact::task::spawn(async move {
+    ///         toaster.update(id, match save().await {
+    ///             Ok(()) => Toast::new("Saved").tone(Tone::Success),
+    ///             Err(()) => Toast::new("Could not save").tone(Tone::Danger),
+    ///         });
+    ///     });
+    /// }
+    /// ```
+    pub fn loading(title: impl Into<String>) -> Self {
+        Self {
+            loading: true,
+            duration: None,
+            ..Self::new(title)
+        }
+    }
+
+    /// What names the toast: its title, else its description.
+    pub fn name(&self) -> &str {
+        match &self.description {
+            Some(description) if self.title.is_empty() => description,
+            _ => &self.title,
         }
     }
 
     /// A second line below the title.
-    pub fn body(mut self, text: impl Into<String>) -> Self {
-        self.body = Some(text.into());
+    pub fn description(mut self, text: impl Into<String>) -> Self {
+        self.description = Some(text.into());
         self
     }
 

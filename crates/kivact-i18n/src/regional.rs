@@ -145,7 +145,9 @@ impl Locale {
                 .expect("invariant: compiled ICU date names include locale fallback");
             let (length, pattern) = match width {
                 NameWidth::Narrow => (MonthNameLength::StandaloneNarrow, "LLLLL"),
-                NameWidth::Short => (MonthNameLength::StandaloneAbbreviated, "LLL"),
+                NameWidth::Compact | NameWidth::Short => {
+                    (MonthNameLength::StandaloneAbbreviated, "LLL")
+                }
                 NameWidth::Long => (MonthNameLength::StandaloneWide, "LLLL"),
             };
             names
@@ -173,6 +175,7 @@ impl Locale {
                 .expect("invariant: compiled ICU date names include locale fallback");
             let (length, pattern) = match width {
                 NameWidth::Narrow => (WeekdayNameLength::StandaloneNarrow, "ccccc"),
+                NameWidth::Compact => (WeekdayNameLength::StandaloneShort, "cccccc"),
                 NameWidth::Short => (WeekdayNameLength::StandaloneAbbreviated, "ccc"),
                 NameWidth::Long => (WeekdayNameLength::StandaloneWide, "cccc"),
             };

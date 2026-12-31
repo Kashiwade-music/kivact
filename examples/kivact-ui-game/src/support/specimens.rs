@@ -38,6 +38,8 @@ pub(crate) fn specimen_frame(
                 style()
                     .font_size(10.5)
                     .font_weight(500)
+                    .single_line()
+                    .flex_shrink(0)
                     .color(g::color::TEXT_3),
             ),
         ))

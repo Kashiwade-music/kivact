@@ -20,7 +20,7 @@ fn main() -> kivact::Result<()> {
 }
 ```
 
-The theme carries the Neutral palette, 12 px text, square corners, 32 px controls and the drawing rules (recipes) for every standard component in `kivact::ui`: `button`, `toggle`, `checkbox`, `switch`, `text_input`, `text_area`, `select`, `menu`, `dialog`, `tooltip`, `tabs`, `radio_group`, `slider`, `range_slider`, `toast_region`, `splitter`, `split`, `progress`, `disclosure`, `data_table` and more. The kit has no copies of these components. That is why a `kivact::ui::button` and a `kivact::ui::card` sit together without any glue, and why changing the theme restyles both.
+The theme carries the Neutral palette, 12 px text, square corners, 32 px controls and the drawing rules (recipes) for every standard component in `kivact::ui`: `button`, `toggle`, `checkbox`, `switch`, `text_input`, `text_area`, `select`, `menu`, `dialog`, `tooltip`, `tabs`, `radio_group`, `slider`, `toast_region`, `splitter`, `split`, `progress`, `disclosure`, `data_table` and more. The kit has no copies of these components. That is why a `kivact::ui::button` and a `kivact::ui::card` sit together without any glue, and why changing the theme restyles both.
 
 To limit the look to one part of the window, wrap that part in `kivact::style::provide_theme(theme, || ..)`. Siblings outside it keep the theme from above.
 
@@ -89,7 +89,7 @@ fn app(fonts: &[&'static [u8]]) -> App {
 
 Pass the bytes from `include_bytes!` files in your `main` (`app(&[include_bytes!("../assets/Inter[opsz,wght].ttf") as &[u8], include_bytes!("../assets/GeistMono[wght].ttf")])`). The family name is the name written inside the font file, not the file name. A family that is not registered falls back to the system fonts.
 
-The texts the components show themselves (Loading, Close, Copy, Next, ...) are English. Replace them with `App::messages`; the keys have the prefix `basic.` and are listed in the kit's README:
+The texts the components show themselves (Loading, Close, Copy, Next, ...) are English. Replace them with `App::messages`; the keys of the kit's own texts have the prefix `basic.` and are listed in its API documentation (`cargo doc -p kivact-ui-basic --open`), and those of a standard component start with its name:
 
 ```rust,no_run
 use kivact::i18n::Messages;
@@ -98,8 +98,8 @@ use kivact_ui_basic as basic;
 
 fn main() -> kivact::Result<()> {
     let messages = Messages::new()
-        .with("basic.pagination.next", "Weiter")
-        .with("basic.pagination.previous", "Zurück");
+        .with("pagination.forward", "Weiter")
+        .with("pagination.back", "Zurück");
     App::new("Basic")
         .theme(basic::theme(kivact::style::ThemeMode::Light))
         .messages(messages)
@@ -192,7 +192,7 @@ For a single instance, skip the theme and pass `.style(..)`: a caller's style al
 
 ## Use the icons
 
-Every Lucide icon of `basic::ICON_NAMES` (about 125 names such as `check`, `search`, `settings`, `trash-2`) is in the theme's icon set. Draw one with the core `icon(name)`:
+Every Lucide icon of `basic::ICON_NAMES` (181 names such as `check`, `search`, `settings`, `trash-2`) is in the theme's icon set. Draw one with the core `icon(name)`:
 
 ```rust,no_run
 use kivact::prelude::*;

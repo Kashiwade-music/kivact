@@ -1,13 +1,13 @@
 //! Role: The Pop looks of the text fields, the number input and the field labels.
 
 use crate::color;
-use kivact::custom::PartState;
 use kivact::style::Shadow;
 use kivact::style::color as core;
 use kivact::style::{Align, Color, FlexDirection, Style, TextAlign, Theme, pct, style};
 use kivact::ui::ControlSize;
 use kivact::ui::theme::{
-    FieldState, FieldTheme, Look, NumberInputTheme, TextAreaTheme, TextInputState, TextInputTheme,
+    FieldState, FieldTheme, Look, NumberInputState, NumberInputTheme, TextAreaTheme,
+    TextInputState, TextInputTheme,
 };
 
 /// Install the kit's recipes of the text fields, the number input and the field.
@@ -62,9 +62,18 @@ fn text_area(theme: &Theme, state: &Look<TextInputState>, base: Style) -> Style 
         .line_height(1.5)
 }
 
-fn number_root(_theme: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+/// The heights of the text inputs of the same size.
+fn number_height(size: ControlSize) -> f64 {
+    match size {
+        ControlSize::ExtraSmall => 26.0,
+        ControlSize::Small => 32.0,
+        ControlSize::Medium | ControlSize::Large => 36.0,
+    }
+}
+
+fn number_root(_theme: &Theme, s: &Look<NumberInputState>, _base: Style) -> Style {
     style()
-        .height(36)
+        .height(number_height(s.size))
         .align_items(Align::Center)
         .border(1, color::LINE)
         .border_radius(8)
@@ -72,10 +81,10 @@ fn number_root(_theme: &Theme, _: &Look<PartState>, _base: Style) -> Style {
         .clip(true)
 }
 
-fn number_field(_theme: &Theme, _: &Look<PartState>, _base: Style) -> Style {
+fn number_field(_theme: &Theme, s: &Look<NumberInputState>, _base: Style) -> Style {
     style()
         .flex_grow(1)
-        .height(34)
+        .height(number_height(s.size) - 2.0)
         .min_width(40)
         .width(40)
         .border(0, Color::TRANSPARENT)

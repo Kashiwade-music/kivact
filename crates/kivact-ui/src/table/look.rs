@@ -3,7 +3,7 @@
 use crate::recipe::recipe_table;
 use crate::theme::Look;
 use kivact_core::custom::PartState;
-use kivact_core::style::{Align, FlexDirection, Style, Theme, pct, style};
+use kivact_core::style::{Align, FlexDirection, Style, TextAlign, Theme, pct, style};
 use kivact_core::style::{Length, ThemeVar, control, font, space};
 
 /// The padding of a table cell, in logical px.
@@ -30,6 +30,14 @@ pub(crate) fn table(_: &Theme, _: &Look<PartState>) -> Style {
         .font_size(FONT_SIZE)
 }
 
+pub(crate) fn caption(_: &Theme, _: &Look<PartState>) -> Style {
+    style()
+        .margin_top(space::SM)
+        .align_items(Align::Center)
+        .text_align(TextAlign::Center)
+        .color(kivact_core::style::color::TEXT_MUTED)
+}
+
 pub(crate) fn group(_: &Theme, _: &Look<PartState>) -> Style {
     style().flex_direction(FlexDirection::Column)
 }
@@ -53,7 +61,6 @@ pub(crate) fn cell(_: &Theme, _: &Look<PartState>) -> Style {
     style()
         .flex_direction(FlexDirection::Row)
         .align_items(Align::Center)
-        .min_width(0)
         .padding(CELL_PADDING)
         .color(kivact_core::style::color::TEXT)
 }
@@ -66,9 +73,13 @@ recipe_table! {
     /// Static table part recipes.
     TableTheme {
         root(root_recipe): PartState = table,
+        /// The text under the table.
+        caption(caption_recipe): PartState = caption,
         header(header_recipe): PartState = group,
         body(body_recipe): PartState = group,
         footer(footer_recipe): PartState = footer,
+        /// The rows inside a body or a footer.
+        rows(rows_recipe): PartState = group,
         row(row_recipe): PartState = row,
         head(head_recipe): PartState = head,
         cell(cell_recipe): PartState = cell,

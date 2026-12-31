@@ -43,6 +43,10 @@ type Filter<K> = Rc<dyn Fn(&str, &ListItem<K>) -> bool>;
 pub struct ComboboxOptions {
     /// The list is always part of the layout (a palette, a picker): no popup keys, roles or focus-out close.
     pub inline: bool,
+    /// Without an option moved to by the keys or the pointer, the first
+    /// enabled one is active, so Enter chooses it. Otherwise only the chosen
+    /// option is, until the user types.
+    pub auto_highlight: bool,
 }
 
 /// What the setup calls of a [`ComboboxApi`] store.
@@ -81,15 +85,17 @@ fn contains_query<K>(query: &str, option: &ListItem<K>) -> bool {
 /// The list shows the options the [`filter`](Self::filter) accepts, in their
 /// order. The focus stays in the field: the active option is shown to
 /// assistive technology as the field's `active_descendant`, and the options
-/// cannot be focused. The first enabled option that matches is active from
-/// the start, and again after every change of the query; when the options
-/// change under it, the active option stays on its key, or else the first
-/// enabled match takes over. With no match nothing is active.
+/// cannot be focused. An opening list starts on the chosen option; with
+/// [`ComboboxOptions::auto_highlight`] the first enabled match is active
+/// otherwise, and again after every change of the query. When the options
+/// change under it, the active option stays on its key. With no match nothing
+/// is active.
 ///
 /// Keys in the field: ArrowDown and ArrowUp move the active option to the
 /// next and the previous enabled one and wrap at the ends (from no active
 /// option, ArrowDown goes to the first and ArrowUp to the last); Home and End
-/// move the caret; Enter chooses the active option. Escape is left to the
+/// move the caret; Enter chooses the active option, and
+/// closes a popup list with no active one. Escape is left to the
 /// surrounding dialog or popup. Moving the pointer onto an enabled option
 /// makes it active, and a click chooses it. A disabled option is never active
 /// and cannot be chosen.
@@ -112,7 +118,7 @@ fn contains_query<K>(query: &str, option: &ListItem<K>) -> bool {
 /// use kivact::interaction::{ComboboxOptions, ListItem, use_combobox, use_text_edit};
 /// let options = vec![ListItem::new("red", "Red"), ListItem::new("green", "Green")];
 /// let chosen = signal(None::<&'static str>);
-/// let colors = use_combobox(options.clone(), chosen, signal(String::new()), signal(true), ComboboxOptions { inline: true });
+/// let colors = use_combobox(options.clone(), chosen, signal(String::new()), signal(true), ComboboxOptions { inline: true, auto_highlight: true });
 /// let rows = for_each(colors.visible(), |key| *key, move |item| {
 ///     let key = item.get();
 ///     let label = options.iter().find(|o| *o.key() == key).map(|o| o.label());
@@ -139,6 +145,8 @@ pub struct ComboboxApi<K: kivact_core::state::ItemKey> {
     filter: Signal<Filter<K>>,
     /// The options that match, in order.
     shown: Value<Vec<ListItem<K>>>,
+    /// The options that match, by key.
+    shown_index: Value<Index<K>>,
     visible: Value<Vec<K>>,
     active: Value<Option<K>>,
     /// The options by key: one index shared by every option part.
@@ -178,7 +186,10 @@ pub fn use_combobox<K: kivact_core::state::ItemKey>(
     options: ComboboxOptions,
 ) -> ComboboxApi<K> {
     let selection = selected.into_selection();
-    let inline = options.inline;
+    let ComboboxOptions {
+        inline,
+        auto_highlight,
+    } = options;
     let settings = OptionsCell::new(SearchOptions {
         source: items.into_value(),
         debounce: std::time::Duration::from_millis(150).into_value(),
@@ -216,7 +227,9 @@ pub fn use_combobox<K: kivact_core::state::ItemKey>(
         }
     });
     let filter = signal::<Filter<K>>(Rc::new(contains_query));
-    let (shown, visible, active) = shown_rows(options, query, filter, session);
+    let (shown, visible) = shown_rows(options, query, filter);
+    let shown_index = memo(move || shown.with(|rows| Index::of_items(rows)));
+    let active = active_row(shown, shown_index, selection, session, auto_highlight);
     let index = memo(move || options.with(|all| Index::of_items(all)));
     let active_key = selector(active);
     let membership = Membership::new(selection);
@@ -230,6 +243,7 @@ pub fn use_combobox<K: kivact_core::state::ItemKey>(
         session,
         filter,
         shown,
+        shown_index,
         visible,
         active,
         index,
@@ -241,15 +255,13 @@ pub fn use_combobox<K: kivact_core::state::ItemKey>(
     }
 }
 
-type Shown<K> = (Value<Vec<ListItem<K>>>, Value<Vec<K>>, Value<Option<K>>);
+type Shown<K> = (Value<Vec<ListItem<K>>>, Value<Vec<K>>);
 
-/// The options the query shows, their keys, and the active option: the
-/// highlighted one while it is shown and enabled, else the first enabled one.
+/// The options the query shows, and their keys.
 fn shown_rows<K: kivact_core::state::ItemKey>(
     options: Value<Vec<ListItem<K>>>,
     query: Signal<String>,
     filter: Signal<Filter<K>>,
-    session: MachineHandle<machine::Machine<K>>,
 ) -> Shown<K> {
     let shown = memo(move || {
         let typed = query.get();
@@ -270,15 +282,41 @@ fn shown_rows<K: kivact_core::state::ItemKey>(
                 .collect::<Vec<_>>()
         })
     });
-    let active = memo(move || {
-        let highlight = session.state().with(|state| state.highlight().cloned());
-        shown.with(|rows| {
+    (shown, visible)
+}
+
+/// The active option: the highlighted one while it is shown and enabled; else
+/// the first chosen one until the user types; else, with `auto_highlight`, the
+/// first enabled one.
+fn active_row<K: kivact_core::state::ItemKey>(
+    shown: Value<Vec<ListItem<K>>>,
+    index: Value<Index<K>>,
+    selection: Selection<K>,
+    session: MachineHandle<machine::Machine<K>>,
+    auto_highlight: bool,
+) -> Value<Option<K>> {
+    memo(move || {
+        let state = session.state();
+        let highlight = state.with(|state| state.highlight().cloned());
+        let browsing = !state.with(machine::ComboState::filtering);
+        index.with(|index| {
+            let enabled = |key: &K| index.enabled(key);
+            let chosen = || match selection {
+                Selection::Single(value) => value.get().filter(&enabled),
+                Selection::Multiple(values) => {
+                    values.with(|keys| keys.iter().find(|key| enabled(key)).cloned())
+                }
+            };
             highlight
-                .filter(|key| rows.iter().any(|row| row.key == *key && !row.disabled))
-                .or_else(|| first_enabled(rows))
+                .filter(&enabled)
+                .or_else(|| browsing.then(chosen).flatten())
+                .or_else(|| {
+                    auto_highlight
+                        .then(|| shown.with(|rows| first_enabled(rows)))
+                        .flatten()
+                })
         })
-    });
-    (shown, visible, active)
+    })
 }
 
 impl<K: kivact_core::state::ItemKey> ComboboxApi<K> {
@@ -483,6 +521,11 @@ impl<K: kivact_core::state::ItemKey> ComboboxApi<K> {
         self.visible
     }
 
+    /// The options the query shows, in order: the ones [`visible`](Self::visible) names.
+    pub fn visible_items(self) -> Value<Vec<ListItem<K>>> {
+        self.shown
+    }
+
     /// The active option, the one Enter chooses.
     pub fn active(self) -> Value<Option<K>> {
         self.active.into_value()
@@ -491,12 +534,7 @@ impl<K: kivact_core::state::ItemKey> ComboboxApi<K> {
     /// Choose `key` if it is an enabled option the list shows now. A
     /// binding that fails the write reports its error.
     fn choose(self, key: K) {
-        let enabled = self.shown.with_untracked(|shown| {
-            shown
-                .iter()
-                .any(|option| option.key == key && !option.disabled)
-        });
-        if !enabled {
+        if !self.shown_index.with_untracked(|index| index.enabled(&key)) {
             return;
         }
         match self.selection {
@@ -606,11 +644,10 @@ impl<K: kivact_core::state::ItemKey> ComboboxApi<K> {
                         Key::ArrowUp => self.step(-1),
                         // A closed list has nothing to choose.
                         Key::Enter if closed => {}
-                        Key::Enter => {
-                            if let Some(key) = self.active.get() {
-                                self.choose(key);
-                            }
-                        }
+                        Key::Enter => match self.active.get() {
+                            Some(key) => self.choose(key),
+                            None => self.hide(),
+                        },
                         Key::Escape if !self.inline && !closed => {
                             self.hide();
                         }

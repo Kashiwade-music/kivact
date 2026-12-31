@@ -48,37 +48,41 @@ fn table_demo() -> impl IntoView {
             "06",
             "Data Table",
             "Table: search, sort, select and page",
-            column((kivact::ui::data_table(
-                visible,
-                |s: &Student| s.id,
-                vec![
-                    student_name_column(),
-                    student_academy_column(),
-                    student_role_column(),
-                    student_level_column(),
-                    student_bond_column(),
-                    student_status_column(),
-                ],
-            )
-            .row_actions(54.0, move |s: Value<Student>| {
-                let s = s.get_untracked();
-                let name = s.name.to_owned();
-                kivact::ui::button("Open student details")
-                    .variant(kivact::ui::ButtonVariant::Ghost)
-                    .hide_label(true)
-                    .icon(kivact::view::icon("dots-vertical"))
-                    .test_id(format!("pop-student-detail-{}", s.id))
-                    .on_press(move || {
-                        drawer_title.set(name.clone());
-                        sheet.set(true);
-                    })
-            })
-            .selection(selected)
-            .sort(sort)
-            .filter(query)
-            .page(page, 6)
-            .toolbar(move |context| student_toolbar(context, status, page, query, sheet, visible))
-            .footer(student_footer),)),
+            column(
+                kivact::ui::data_table(
+                    visible,
+                    |s: &Student| s.id,
+                    vec![
+                        student_name_column(),
+                        student_academy_column(),
+                        student_role_column(),
+                        student_level_column(),
+                        student_bond_column(),
+                        student_status_column(),
+                    ],
+                )
+                .row_actions(54.0, move |s: Value<Student>| {
+                    let s = s.get_untracked();
+                    let name = s.name.to_owned();
+                    kivact::ui::button("Open student details")
+                        .variant(kivact::ui::ButtonVariant::Ghost)
+                        .hide_label(true)
+                        .icon(kivact::view::icon("dots-vertical"))
+                        .test_id(format!("pop-student-detail-{}", s.id))
+                        .on_press(move || {
+                            drawer_title.set(name.clone());
+                            sheet.set(true);
+                        })
+                })
+                .selection(selected)
+                .sort(sort)
+                .filter(query)
+                .page(page, 6)
+                .toolbar(move |context| {
+                    student_toolbar(context, status, page, query, sheet, visible)
+                })
+                .footer(student_footer),
+            ),
         ),
         student_drawer(drawer_title, sheet, notify),
     ))
@@ -95,9 +99,7 @@ pub(crate) fn student_drawer(
     let pin_student = signal(true);
     let auto_skill = signal(false);
     kivact::ui::dialog(drawer_title, sheet)
-        .mode(kivact::ui::DialogKind::Drawer(
-            kivact::geometry::Edge::Right,
-        ))
+        .kind(kivact::ui::DialogKind::Sheet(kivact::geometry::Edge::Right))
         .content(move || {
             column((
                 student_identity(),

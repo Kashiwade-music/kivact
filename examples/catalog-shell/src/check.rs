@@ -26,15 +26,29 @@ pub fn mount(
 /// title is its name, every example has its preview and code, the screen
 /// has no errors and no layout violation outside `clipped` (slugs whose
 /// previews clip on purpose).
+///
+/// The pages are shared out to several catalogs, each in a thread of its own,
+/// as a catalog of a hundred pages would otherwise take minutes.
 pub fn every_page_opens_cleanly(
     title: &'static str,
     pages: fn() -> Vec<Page>,
     theme: CatalogTheme,
     clipped: &[&str],
 ) {
-    visit_every_page(title, pages, theme, ThemeMode::Light, clipped);
-    visit_every_page(title, pages, theme, ThemeMode::Dark, clipped);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let shards = (threads / 4).clamp(1, MAX_SHARDS);
+    std::thread::scope(|scope| {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            for shard in 0..shards {
+                let mine = move |index: usize| index % shards == shard;
+                scope.spawn(move || visit_pages(title, pages, theme, mode, clipped, mine));
+            }
+        }
+    });
 }
+
+/// The most catalogs open at once in each mode.
+const MAX_SHARDS: usize = 6;
 
 /// Every visible character above ASCII of the page sources is drawn by one of the theme's fonts.
 pub fn every_page_character_is_in_the_fonts(pages: fn() -> Vec<Page>, theme: CatalogTheme) {
@@ -89,12 +103,14 @@ pub fn open(screen: &Screen, slug: &str) {
     screen.advance(Duration::from_millis(100));
 }
 
-fn visit_every_page(
+/// Open the pages whose index `mine` accepts in one catalog in `mode`.
+fn visit_pages(
     title: &'static str,
     pages: fn() -> Vec<Page>,
     theme: CatalogTheme,
     mode: ThemeMode,
     clipped: &[&str],
+    mine: impl Fn(usize) -> bool,
 ) {
     let all = pages();
     let screen = mount(title, pages, theme, mode);
@@ -108,7 +124,7 @@ fn visit_every_page(
     };
     assert!(screen.errors().is_empty(), "{:?}", screen.errors());
     screen.assert_layout_with(&layout_check(&all, clipped));
-    for page in &all {
+    for (_, page) in all.iter().enumerate().filter(|(index, _)| mine(*index)) {
         open(&screen, page.slug);
         let nav = screen.get_by_test_id(&format!("catalog-nav-{}", page.slug));
         assert!(nav.is_selected(), "{} is selected in the list", page.slug);

@@ -2,27 +2,29 @@
 //! typing indicator.
 
 use crate::color;
-use crate::variants::ChatBubbleVariant;
 use kivact::geometry::Rect;
 use kivact::style::{
     Align, Color, Display, FlexDirection, Length, Style, Theme, Track, pct, style,
 };
 use kivact::ui::theme::{
-    ChatComposerState, ChatComposerTheme, ChatMessageState, ChatMessageTheme, ChatThreadState,
-    ChatThreadTheme, Look, TypingIndicatorState, TypingIndicatorTheme,
+    ChatBubbleState, ChatBubbleTheme, ChatComposerState, ChatComposerTheme, ChatMessageState,
+    ChatMessageTheme, ChatThreadButtonState, ChatThreadState, ChatThreadTheme, Look,
+    TypingIndicatorState, TypingIndicatorTheme,
 };
-use kivact::ui::{ChatAlign, ChatBubbleGroup, ChatMessageVariant};
+use kivact::ui::{BubbleVariant, ChatAlign};
 
 /// Install the kit's recipes of the conversation.
 pub(crate) fn install(theme: Theme) -> Theme {
     let theme = theme
         .with(
+            ChatBubbleTheme::default()
+                .root(bubble_root)
+                .content(bubble_content),
+        )
+        .with(
             ChatMessageTheme::default()
                 .root(message_root)
                 .body(message_body)
-                .author(message_author)
-                .avatar(message_avatar)
-                .content(message_content)
                 .time(message_time),
         )
         .with(
@@ -46,81 +48,18 @@ pub(crate) fn install(theme: Theme) -> Theme {
     )
 }
 
-/// Whether the message is a bubble of the kit's conversation look.
-fn is_bubble(s: &Look<ChatMessageState>) -> bool {
-    s.variant::<ChatBubbleVariant>().is_some()
-}
-
-fn message_root(_theme: &Theme, s: &Look<ChatMessageState>, base: Style) -> Style {
-    let base = base.gap(10).align_items(Align::Start).min_width(0);
-    if is_bubble(s) {
-        base.max_width(pct(78))
-            .align_self(if s.align == ChatAlign::End {
-                Align::End
-            } else {
-                Align::Start
-            })
-            .padding_left(
-                if s.align == ChatAlign::Start
-                    && matches!(s.group, ChatBubbleGroup::Middle | ChatBubbleGroup::Last)
-                {
-                    34
-                } else {
-                    0
-                },
-            )
-    } else {
-        base
-    }
-}
-
-fn message_body(_theme: &Theme, s: &Look<ChatMessageState>, base: Style) -> Style {
-    let base = base.border_radius(14).gap(4);
-    if is_bubble(s) {
-        base.padding(0)
-            .background(Color::TRANSPARENT)
-            .max_width(pct(100))
-    } else if s.variant::<ChatMessageVariant>() == Some(ChatMessageVariant::Plain) {
-        base
-    } else {
-        base.background(if s.align == ChatAlign::End {
-            color::BLUE
-        } else {
-            color::SURFACE_ACTIVE
-        })
-        .color(if s.align == ChatAlign::End {
-            Color::WHITE
-        } else {
-            color::TEXT
-        })
-    }
-}
-
-fn message_author(_theme: &Theme, s: &Look<ChatMessageState>, base: Style) -> Style {
-    if is_bubble(s) {
-        base.position(kivact::style::Position::Absolute)
-            .visibility(kivact::style::Visibility::Hidden)
-    } else {
-        base.color(color::TEXT)
-    }
-}
-
-fn message_avatar(_theme: &Theme, s: &Look<ChatMessageState>, base: Style) -> Style {
-    if is_bubble(s) && s.align == ChatAlign::End {
-        base.position(kivact::style::Position::Absolute)
-            .visibility(kivact::style::Visibility::Hidden)
-    } else {
-        base
-    }
+/// The bubble's place: at most 78% of the conversation's width.
+fn bubble_root(_theme: &Theme, _: &Look<ChatBubbleState>, base: Style) -> Style {
+    base.max_width(pct(78))
 }
 
 /// The bubble's text: a 14 px body with the tail corner on the side of the sender.
-fn message_content(_theme: &Theme, s: &Look<ChatMessageState>, base: Style) -> Style {
-    if !is_bubble(s) {
+fn bubble_content(_theme: &Theme, s: &Look<ChatBubbleState>, base: Style) -> Style {
+    if s.variant::<BubbleVariant>() == Some(BubbleVariant::Plain) {
         return base;
     }
     let mine = s.align == ChatAlign::End;
-    let first = matches!(s.group, ChatBubbleGroup::Single | ChatBubbleGroup::First);
+    let first = !s.group.is_joined_above();
     base.font_size(14)
         .padding_x(12)
         .padding_y(8)
@@ -138,18 +77,23 @@ fn message_content(_theme: &Theme, s: &Look<ChatMessageState>, base: Style) -> S
         .color(if mine { Color::WHITE } else { color::TEXT })
 }
 
+fn message_root(_theme: &Theme, _: &Look<ChatMessageState>, base: Style) -> Style {
+    base.gap(10).align_items(Align::Start).min_width(0)
+}
+
+fn message_body(_theme: &Theme, _: &Look<ChatMessageState>, base: Style) -> Style {
+    base.gap(4)
+}
+
 fn message_time(_theme: &Theme, _: &Look<ChatMessageState>, base: Style) -> Style {
-    base.font_size(11)
-        .padding_x(4)
-        .align_self(Align::End)
-        .color(color::TEXT_MUTED)
+    base.font_size(11).padding_x(4).color(color::TEXT_MUTED)
 }
 
 fn thread_root(_theme: &Theme, _: &Look<ChatThreadState>, base: Style) -> Style {
     base.background(color::SURFACE)
 }
 
-fn thread_scroll_button(_theme: &Theme, _: &Look<ChatThreadState>, base: Style) -> Style {
+fn thread_scroll_button(_theme: &Theme, _: &Look<ChatThreadButtonState>, base: Style) -> Style {
     base.border_radius(8)
         .background(color::SURFACE)
         .border(1, color::LINE)
