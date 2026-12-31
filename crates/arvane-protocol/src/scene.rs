@@ -216,6 +216,19 @@ pub struct GlyphStroke {
     pub paint: RasterPaint,
 }
 
+impl RenderCmd {
+    /// Whether this is the command `other`, with the same glyph run (see [`RenderScene::same`]).
+    fn same(&self, other: &RenderCmd) -> bool {
+        let shared = match (self, other) {
+            (RenderCmd::Glyphs { run: a, .. }, RenderCmd::Glyphs { run: b, .. }) => {
+                a.same_allocation(b)
+            }
+            _ => true,
+        };
+        shared && self == other
+    }
+}
+
 /// How many standard deviations beyond its rect a [`RenderCmd::Shadow`]
 /// can be drawn (renderers cut the gaussian off within it, where it is
 /// below 0.1%).
@@ -255,6 +268,17 @@ impl RenderScene {
     /// The runs the commands are held in, in paint order.
     pub fn runs(&self) -> &[CommandRun] {
         &self.runs
+    }
+
+    /// Whether every run is the one of `other` or holds the same commands, with the same glyph
+    /// runs: a renderer knows those by their allocation. Two scenes cut into other runs are not
+    /// the same. Kept content costs one comparison a run, however many commands it has.
+    pub fn same(&self, other: &RenderScene) -> bool {
+        self.runs.len() == other.runs.len()
+            && self.runs.iter().zip(&other.runs).all(|(a, b)| {
+                Arc::ptr_eq(a, b)
+                    || a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.same(b))
+            })
     }
 
     /// Append a run of commands, shared with whoever holds it.
@@ -319,5 +343,57 @@ impl CpuFrame {
                     | (u32::from(p[2]) + white).min(255)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Role: Tests of when two scenes are the same to a renderer.
+    use super::*;
+    use kivact_types::shaped::{FontSource, GlyphRun};
+
+    const BLACK: Rgba = Rgba {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 1.0,
+    };
+
+    fn rect(x: f64) -> RenderScene {
+        RenderScene::from(vec![RenderCmd::Rect {
+            rect: Rect::new(x, 0.0, 4.0, 4.0),
+            fill: RasterPaint::Solid(BLACK),
+        }])
+    }
+
+    fn text(run: &GlyphRunSnapshot) -> RenderScene {
+        RenderScene::from(vec![RenderCmd::Glyphs {
+            run: run.clone(),
+            origin: Point::new(3.0, 4.0),
+            fill: None,
+            stroke: None,
+            order: PaintOrder::FillStroke,
+        }])
+    }
+
+    #[test]
+    fn a_scene_is_the_same_as_one_with_the_same_commands_and_glyph_runs() {
+        assert!(rect(1.0).same(&rect(1.0)));
+        assert!(!rect(1.0).same(&rect(2.0)));
+        assert!(!rect(1.0).same(&RenderScene::default()));
+        let run = || {
+            GlyphRunSnapshot::new(GlyphRun {
+                font: FontSource::from_static(&[]),
+                font_index: 0,
+                font_size: 24.0,
+                glyphs: Vec::new(),
+                color: BLACK,
+                stroke: None,
+                normalized_coords: Vec::new(),
+            })
+        };
+        let kept = run();
+        assert!(text(&kept).same(&text(&kept)));
+        assert!(!text(&kept).same(&text(&run())), "shaped again");
     }
 }

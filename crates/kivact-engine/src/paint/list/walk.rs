@@ -539,8 +539,6 @@ impl Model {
         let rewalk = !moved && !list.rewalk.is_empty();
         let rewalked = rewalk && self.rewalk_scrolled(&mut list);
         let rebuilt = moved || (rewalk && !rewalked);
-        // A part walked again changes the layers' content (`stamp_versions`).
-        self.paint.rewalked |= rewalked;
         if rebuilt {
             self.build_list(&mut list, key);
         }

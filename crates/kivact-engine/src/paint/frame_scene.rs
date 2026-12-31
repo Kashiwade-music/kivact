@@ -18,7 +18,7 @@ use crate::lower::effects::{self, Tint};
 use crate::lower::fill::Boxes;
 use crate::lower::sanitize;
 use crate::lower::shape::BoxShape;
-use crate::lower::{LayerChange, LayerProps, Run, SceneOut, border, scene, shape};
+use crate::lower::{LayerProps, Run, SceneOut, border, scene, shape};
 use crate::model::Model;
 use crate::model::drawables::export_of;
 use crate::model::interact::visual;
@@ -60,9 +60,8 @@ impl Model {
             cache: true,
         };
         self.prepare_canvas(engine);
-        let (mut composition, changes) = self.compose_list(engine, &self.paint.list, pass);
-        self.paint
-            .stamp_versions(&mut composition, &changes, rebuilt);
+        let mut composition = self.compose_list(engine, &self.paint.list, pass);
+        self.paint.versions.stamp(&mut composition);
         self.report_dropped_draws();
         self.append_exports(engine, &mut composition);
         composition
@@ -111,7 +110,7 @@ impl Model {
         engine: &mut arvane_text::TextEngine,
         list: &PaintList,
         pass: PaintPass,
-    ) -> (Composition, Vec<LayerChange>) {
+    ) -> Composition {
         self.assets.borrow_mut().begin_frame();
         let mut out = SceneOut::default();
         // How much the transforms and layers around a node enlarge it,
@@ -344,10 +343,6 @@ impl Model {
         if VERIFY_DRAWS && let Some(draw) = &kept {
             self.verify_draw(step, list, draw, pass, engine);
         }
-        out.set_keeping(
-            kept.as_ref()
-                .is_some_and(|d| matches!(d.recorded, Recorded::Commands { .. })),
-        );
         let paint = kept
             .as_ref()
             .map_or_else(|| Rc::new(visual::paint(self, id)), |d| Rc::clone(&d.paint));
@@ -405,7 +400,6 @@ impl Model {
             }
         };
         self.keep_draw(id, draw, fresh, pass);
-        out.set_keeping(false);
     }
 
     /// Check a kept drawing against one made now (`VERIFY_DRAWS`): its
@@ -577,10 +571,6 @@ impl Model {
         out.at_node(step.id);
         match self.take_draw(step, pass) {
             Some(mut draw) => {
-                out.set_keeping(matches!(
-                    draw.recorded,
-                    Recorded::Commands { over: Some(_), .. }
-                ));
                 self.close_kept(step, &mut draw, pass, engine, out);
                 self.keep_draw(step.id, draw, false, pass);
             }
@@ -597,7 +587,6 @@ impl Model {
                 Opening::Presence | Opening::Clip => out.push(D::PopClip),
             }
         }
-        out.set_keeping(false);
     }
 
     /// Draw the kept node's draw-over part: replayed when recorded (checked

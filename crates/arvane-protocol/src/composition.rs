@@ -210,6 +210,28 @@ pub enum LayerItem {
     Shader(ShaderItem),
 }
 
+impl LayerItem {
+    /// Whether the compositor draws this item as `other`: what an unchanged
+    /// [`CompositeLayer::content_version`] promises of each item.
+    pub fn same(&self, other: &LayerItem) -> bool {
+        match (self, other) {
+            (
+                LayerItem::Raster { scene, key },
+                LayerItem::Raster {
+                    scene: other,
+                    key: other_key,
+                },
+            ) => key == other_key && scene.same(other),
+            (LayerItem::Shader(shader), LayerItem::Shader(other)) => {
+                shader.coverage.same(&other.coverage)
+                    && shader.fallback.same(&other.fallback)
+                    && shader == other
+            }
+            _ => self == other,
+        }
+    }
+}
+
 /// A frame of an external image drawn as a layer item.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExternalItem {

@@ -248,7 +248,7 @@ chat、code block、stat、collections でも同じ原則を適用する。CodeB
 | PERF-4 | frame ごとの処理が読む特別な prop を持つノードの集合（shader の clock、再生中の画像、layout motion など）は、prop の書き手が更新する索引（engine の `MotionSources`）で持つ。毎 frame の全走査で探さない |
 | PERF-5 | hit test は paint の ink（描画の上界）で子を枝刈りする。ink は model が定義する `HitInk` で読む。3D の投影や drawable を含み ink が上界にならない subtree は、ink の `beyond` の印で枝刈りと culling から外す |
 | PERF-6 | frame の描画は、描き直した node だけを lower し直す（per-node の draw cache、描画中の node だけが持つ）。paint list の並べ直し（restack）は、重なりの事実（stacking context、z、layer の事実、子の組の変化）が変わったときだけ行う |
-| PERF-7 | Arvane は engine が渡す layer ごとの `content_version` で変化を知る。command の hash は変化した chunk だけ。debug build では hash による照合で版の上げ忘れを検出する |
+| PERF-7 | Arvane は engine が渡す layer ごとの `content_version` で変化を知る。engine は layer の中身を前の frame と比べて版を決める（共有した command の列は番地だけを比べる）。同じなら、毎 frame lower し直す画像があっても版を保つ。command の hash は変化した chunk だけ。debug build では hash による照合で版の上げ忘れを検出する |
 | PERF-8 | GPU の device は Driver（一つの App の event loop）に一つ。window ごとに持つのは frame の状態だけ。同じ process の二つの埋め込み editor は、それぞれの Driver の device を持つ |
 | PERF-9 | 診断の記録（turn の trace、原因の文字列、node の provenance）は、DevTools・`kivact::test` の trace・debug の trace sink が有効にしたときだけ行う。release で常に持つのは counter だけ |
 | PERF-10 | 起動の critical path（main から最初の present まで）で、DevTools agent の起動・asset worker の起動・使わない GPU pipeline の compile をしない。system font の走査は process の開始時に別 thread で始めて window と GPU の準備に重ね、最初の文字の計測は残りの時間だけ待つ |

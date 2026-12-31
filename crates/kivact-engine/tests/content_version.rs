@@ -1,11 +1,16 @@
 //! Role: Tests that an unchanged layer keeps its content version; a changed one bumps it.
 
+use std::sync::Arc;
+
 use arvane_protocol::LayerKey;
 use kivact_engine::api::Client;
-use kivact_engine::contract::{BoxData, NodeKind, TurnOutput};
+use kivact_engine::contract::{BoxData, NodeKind, SceneLayer, TurnOutput};
 use kivact_engine::testing::{ArvaneTestHost, MirrorMode, TestHostOptions};
 use kivact_types::paint::Fill;
-use kivact_types::{LayoutProps, Length, NodeId, PaintProps, Rgba, WillChange, WindowId};
+use kivact_types::scene::{DrawCmd, DrawList};
+use kivact_types::{
+    LayoutProps, Length, NodeId, PaintProps, Pixels, Rect, Rgba, WillChange, WindowId,
+};
 
 const ROOT: NodeId = NodeId(1);
 
@@ -129,4 +134,72 @@ fn a_changed_layer_bumps_its_version_and_a_sibling_layer_keeps_its_own() {
         b,
         "nothing in B changed"
     );
+}
+
+/// The pixels of an image are lowered every frame, so that the cache knows them in use.
+#[test]
+fn a_layer_with_pixels_keeps_its_version_while_a_sibling_changes() {
+    let image = Pixels::new(1, 1, vec![255; 4]);
+    let mut host = ArvaneTestHost::new(
+        Client::new(
+            move |_, _, writer| {
+                writer.create(WindowId::MAIN, ROOT, NodeKind::Root);
+                for id in [A, B] {
+                    writer.create(WindowId::MAIN, id, NodeKind::Box(BoxData::default()));
+                    writer.insert(ROOT, id, None);
+                    writer.set_layout(
+                        id,
+                        LayoutProps {
+                            width: Length::Px(100.0),
+                            height: Length::Px(100.0),
+                            ..LayoutProps::default()
+                        },
+                    );
+                    writer.set_paint(id, layer_painted(0x2563eb));
+                }
+                let picture = DrawCmd::Pixels {
+                    image: image.clone(),
+                    rect: Rect::new(10.0, 10.0, 20.0, 20.0),
+                    source: None,
+                    opacity: 1.0,
+                    pixelated: false,
+                };
+                writer.set_scene(
+                    A,
+                    SceneLayer::Draw,
+                    Arc::new(DrawList {
+                        cmds: vec![picture],
+                        regions: Vec::new(),
+                    }),
+                );
+                writer.commit();
+            },
+            |_, _, _| TurnOutput::default(),
+        ),
+        TestHostOptions {
+            mirror: MirrorMode::Off,
+            ..TestHostOptions::default()
+        },
+    )
+    .expect("the test host starts");
+    host.redraw();
+    let recolor = |host: &mut ArvaneTestHost, hex| {
+        host.writer().set_paint(B, layer_painted(hex));
+        host.writer().commit();
+        host.wake();
+        assert!(host.redraw(), "the change asks for a frame");
+    };
+    // The first frame alone records A's commands in a run of their own.
+    recolor(&mut host, 0x16a34a);
+    let (a, b) = (
+        version_of(&host, LayerKey::Node(A)),
+        version_of(&host, LayerKey::Node(B)),
+    );
+    recolor(&mut host, 0xdc2626);
+    assert_eq!(
+        version_of(&host, LayerKey::Node(A)),
+        a,
+        "nothing in A changed"
+    );
+    assert!(version_of(&host, LayerKey::Node(B)) > b, "B changed");
 }

@@ -81,3 +81,20 @@ fn path_hashes_follow_the_values() {
     assert_eq!(scene_hashed(&a).hashes, scene_hashed(&a.clone()).hashes);
     assert_ne!(scene_hashed(&a).hashes, scene_hashed(&b).hashes);
 }
+
+/// The two zeros are equal, so commands that differ in the sign of a zero hash equally: a layer
+/// that holds equal commands keeps its content version.
+#[test]
+fn both_zeros_hash_equally() {
+    let at = |x: f64| {
+        RenderScene::from(vec![RenderCmd::Rect {
+            rect: Rect::new(x, 0.0, 4.0, 4.0),
+            fill: RasterPaint::Solid(BLACK),
+        }])
+    };
+    assert_eq!(at(0.0), at(-0.0));
+    assert_eq!(
+        scene_hashed(&at(0.0)).hashes,
+        scene_hashed(&at(-0.0)).hashes
+    );
+}
