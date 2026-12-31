@@ -221,16 +221,16 @@ impl<C: Canvas> Painter<'_, '_, C> {
     fn primitive(&mut self, command: &RenderCmd) {
         match command {
             RenderCmd::Rect { rect, fill } => {
-                self.fill(fill, *rect, Area::Rect(convert::rect(*rect)));
+                self.fill(fill, || *rect, Area::Rect(convert::rect(*rect)));
             }
             RenderCmd::RoundedRect { rect, radius, fill } => {
                 let path =
                     kurbo::RoundedRect::from_rect(convert::rect(*rect), *radius).to_path(0.1);
-                self.fill(fill, *rect, Area::Path(&path));
+                self.fill(fill, || *rect, Area::Path(&path));
             }
             RenderCmd::RoundedRectCorners { rect, radii, fill } => {
                 let path = convert::rounded_rect(*rect, *radii).to_path(0.1);
-                self.fill(fill, *rect, Area::Path(&path));
+                self.fill(fill, || *rect, Area::Path(&path));
             }
             RenderCmd::StrokeRect {
                 rect,
@@ -372,7 +372,7 @@ impl<C: Canvas> Painter<'_, '_, C> {
             }
             RenderCmd::FillShape { shape, paint } => {
                 if let Outline::Rect(r) = shape {
-                    self.fill(paint, *r, Area::Rect(convert::rect(*r)));
+                    self.fill(paint, || *r, Area::Rect(convert::rect(*r)));
                     return;
                 }
                 let path = convert::shape(shape);
@@ -381,7 +381,7 @@ impl<C: Canvas> Painter<'_, '_, C> {
                 if odd {
                     self.canvas.set_fill_rule(rule);
                 }
-                self.fill(paint, shape.bounds(), Area::Path(&path));
+                self.fill(paint, || shape.bounds(), Area::Path(&path));
                 if odd {
                     self.canvas.set_fill_rule(peniko::Fill::NonZero);
                 }
@@ -536,8 +536,13 @@ impl<C: Canvas> Painter<'_, '_, C> {
         }
     }
 
-    /// Fill `area` (with `bounds`) with `paint`.
-    pub(super) fn fill(&mut self, paint: &RasterPaint, bounds: LogicalRect, area: Area<'_>) {
+    /// Fill `area` with `paint`. A pattern alone asks for the `bounds` of the area.
+    pub(super) fn fill(
+        &mut self,
+        paint: &RasterPaint,
+        bounds: impl FnOnce() -> LogicalRect,
+        area: Area<'_>,
+    ) {
         match paint::brush(paint, self.derived, self.device_scale) {
             Brush::Paint(brush, transform) => {
                 self.canvas.set_paint(brush);
@@ -561,7 +566,7 @@ impl<C: Canvas> Painter<'_, '_, C> {
                     }
                     Area::Path(p) => p,
                 };
-                self.fill_pattern(path, bounds, &pattern);
+                self.fill_pattern(path, bounds(), &pattern);
             }
         }
     }
@@ -597,8 +602,10 @@ impl<C: Canvas> Painter<'_, '_, C> {
             path = convert::dots(path);
         }
         let style = convert::stroke(stroke);
-        let grow = stroke.width * stroke.miter_limit.max(1.5);
-        let bounds = logical(path.bounding_box()).inflate(grow, grow);
+        let bounds = || {
+            let grow = stroke.width * stroke.miter_limit.max(1.5);
+            logical(path.bounding_box()).inflate(grow, grow)
+        };
         self.stroked(&path, &style, |painter, outline| {
             painter.fill(paint, bounds, Area::Path(outline));
         });

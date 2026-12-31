@@ -140,7 +140,7 @@ pub(crate) fn path(cmds: &[PathCmd]) -> BezPath {
 
 /// An outline without arcs (`Outline::outline`) as a raster path.
 fn outline(cmds: &[PathCmd]) -> BezPath {
-    let mut path = BezPath::new();
+    let mut path = BezPath::with_capacity(cmds.len());
     for cmd in cmds {
         match cmd {
             PathCmd::MoveTo(p) => path.move_to(point(*p)),

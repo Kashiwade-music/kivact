@@ -123,13 +123,6 @@ impl Context<'_> {
             x: origin.x,
             y: origin.y,
         });
-        let local = painted.paint_area();
-        let area = Rect {
-            x: origin.x + local.x,
-            y: origin.y + local.y,
-            width: local.width,
-            height: local.height,
-        };
         let mut push = |shape, paint| {
             state.out.push(match &painted.stroke {
                 Some(stroke) => D::StrokeShape {
@@ -148,6 +141,13 @@ impl Context<'_> {
                 );
             }
             Fill::Layers(layers) => {
+                let local = painted.paint_area();
+                let area = Rect {
+                    x: origin.x + local.x,
+                    y: origin.y + local.y,
+                    width: local.width,
+                    height: local.height,
+                };
                 for layer in layers.iter().rev() {
                     match self.layer_paint(layer, area, origin_point) {
                         Some(paint) if sanitize::fill(&paint) => {
