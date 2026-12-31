@@ -273,7 +273,7 @@ chosen when the view is built, not bindings that change later.
 
 | `WindowPlacement` | Where it opens |
 | --- | --- |
-| `Auto` (default) | where the platform puts it; the main window is centered on the primary monitor's work area |
+| `Auto` (default) | where the platform puts it, or, when windows with the same parent are open, one title bar down and right of the newest; the main window is centered on the primary monitor's work area |
 | `CenterOnParent` | centered over the window it was declared in |
 | `NextToParent` | to the right of the parent, or to its left when the right side has no room, or `Auto` when neither has room |
 
@@ -345,7 +345,7 @@ itself starts over at every open; one created outside it and captured survives.
 ## Bring a window to the front
 
 `platform::focus_window()` brings the window of the calling owner to the front
-and gives it the keyboard focus. Call it from inside the window you want to
+and gives it the keyboard focus. A minimized window is restored. Call it from inside the window you want to
 raise:
 
 ```rust,no_run

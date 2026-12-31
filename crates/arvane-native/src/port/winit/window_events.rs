@@ -210,7 +210,11 @@ fn map_window_event(
     double_click: (u64, (f64, f64)),
 ) -> Vec<ShellEvent> {
     let event = match event {
-        WindowEvent::RedrawRequested => Some(ShellEvent::Redraw),
+        WindowEvent::RedrawRequested => {
+            #[cfg(windows)]
+            native.window.repaint_lost();
+            Some(ShellEvent::Redraw)
+        }
         WindowEvent::CloseRequested => Some(ShellEvent::CloseRequested),
         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
             Some(ShellEvent::Resized)

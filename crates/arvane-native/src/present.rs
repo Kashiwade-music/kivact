@@ -51,18 +51,23 @@ impl<D: HasDisplayHandle, W: HasWindowHandle> CpuSurface<D, W> {
         presented
     }
 
-    /// Show the last committed frame again, for a window system repaint. Win32 softbuffer keeps
-    /// one buffer per surface, so presenting it untouched copies the previous frame.
-    #[cfg(all(windows, feature = "embed"))]
-    pub(crate) fn repaint(&mut self) -> Result<(), ShellError> {
+    /// Show the whole of the last committed frame again, for a window system repaint: the system
+    /// lost what the window showed, and the next frame may present its damage only. Win32
+    /// softbuffer keeps one buffer per surface, so presenting it untouched copies the previous
+    /// frame. A surface that fails is released: the redraw after the repaint makes a new one,
+    /// draws all of it and reports what still fails.
+    #[cfg(windows)]
+    pub(crate) fn repaint(&mut self) {
         let Self::Shown(surface) = self else {
-            return Ok(());
+            return;
         };
-        surface
+        if surface
             .buffer_mut()
-            .map_err(error)?
-            .present()
-            .map_err(error)
+            .and_then(softbuffer::Buffer::present)
+            .is_err()
+        {
+            self.release();
+        }
     }
 }
 

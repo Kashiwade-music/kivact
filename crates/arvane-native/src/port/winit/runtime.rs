@@ -471,6 +471,7 @@ impl Runner<'_> {
             el,
             &self.main,
             None,
+            &[],
             &self.waker,
             self.started,
             &mut connections,
@@ -486,8 +487,7 @@ impl Runner<'_> {
                         window,
                         input: WindowInput::new(),
                         injected: VecDeque::new(),
-                        #[cfg(windows)]
-                        modal_parent: None,
+                        parent: None,
                     },
                 );
                 self.phase = LoopPhase::Running(table);

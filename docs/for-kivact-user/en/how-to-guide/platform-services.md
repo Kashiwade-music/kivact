@@ -433,7 +433,7 @@ created, not to the window where it runs, so create it inside that window's
 content.
 
 `platform::focus_window()` brings the calling owner's window to the front and
-gives it the keyboard focus:
+gives it the keyboard focus. A minimized window is restored:
 
 ```rust,no_run
 use kivact::platform;

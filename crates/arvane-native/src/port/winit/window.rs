@@ -451,8 +451,12 @@ fn cpu_surface(window: &Arc<Window>) -> Result<WinitSurface, ShellError> {
 const SOFT_KEYBOARD: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
 impl WinitWindow {
-    /// Bring the window to the front and give the keyboard focus.
+    /// Bring the window to the front and give the keyboard focus. winit ignores the request for a
+    /// minimized window, so that one is restored first.
     fn focus(&mut self) -> Result<(), ShellError> {
+        if self.window.is_minimized() == Some(true) {
+            self.window.set_minimized(false);
+        }
         self.window.focus_window();
         Ok(())
     }
@@ -475,6 +479,17 @@ impl WinitWindow {
             Presence::Hidden
         };
         Ok(())
+    }
+
+    /// Before a redraw: when the system lost what the window showed, show the
+    /// last frame whole again. The redraw itself presents only what changed.
+    #[cfg(windows)]
+    pub(super) fn repaint_lost(&mut self) {
+        if self.input.content_lost.take().is_some()
+            && let Surface::Live { cpu, .. } = &mut self.surface
+        {
+            cpu.repaint();
+        }
     }
 
     /// Whether the system asks to reduce motion (Windows: animation effects

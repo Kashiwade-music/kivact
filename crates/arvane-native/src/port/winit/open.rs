@@ -12,7 +12,7 @@ use crate::services::Services;
 use arvane_shell::{ShellError, ShellWaker};
 #[cfg(any(windows, target_os = "linux"))]
 use kivact_types::WindowMode;
-use kivact_types::{Rect, Size, WindowContent, WindowPlacement, WindowRequest};
+use kivact_types::{Rect, Size, WindowContent, WindowRequest};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -24,10 +24,13 @@ use winit::window::CustomCursor;
 use winit::window::Window;
 
 /// Create a hidden window; its caller shows it after the accepting callback.
+/// `siblings` are the places of the open windows with the same parent, the
+/// newest last.
 pub(super) fn create_window(
     el: &ActiveEventLoop,
     request: &WindowRequest,
     parent: Option<&WinitWindow>,
+    siblings: &[Rect],
     waker: &ShellWaker,
     started: Instant,
     connections: &mut ForeignConnections,
@@ -50,7 +53,7 @@ pub(super) fn create_window(
             placement
         }
         Some(_) => {
-            attributes = place_child(el, attributes, request, parent);
+            attributes = place_child(el, attributes, request, parent, siblings);
             None
         }
     };
@@ -159,43 +162,47 @@ fn foreign_child(
     }
 }
 
-/// Position a child window next to its parent when the platform honours it.
+/// The outer bounds of a window on the desktop, in physical pixels.
+pub(super) fn outer_rect(window: &Window) -> Option<Rect> {
+    let position = window.outer_position().ok()?;
+    let size = window.outer_size();
+    Some(Rect {
+        x: f64::from(position.x),
+        y: f64::from(position.y),
+        width: f64::from(size.width),
+        height: f64::from(size.height),
+    })
+}
+
+/// Position a child window by its parent, or clear of its open siblings, when
+/// the platform honours it.
 fn place_child(
     el: &ActiveEventLoop,
     attributes: winit::window::WindowAttributes,
     request: &WindowRequest,
     parent: Option<&WinitWindow>,
+    siblings: &[Rect],
 ) -> winit::window::WindowAttributes {
-    if request.placement == WindowPlacement::Auto || !crate::display::placement_supported(el) {
+    if !crate::display::placement_supported(el) {
         return attributes;
     }
     let Some(parent) = parent else {
         return attributes;
     };
-    let (Ok(position), monitor) = (
-        parent.window.outer_position(),
-        parent.window.current_monitor(),
-    ) else {
+    let (Some(parent_outer), Some(monitor)) =
+        (outer_rect(&parent.window), parent.window.current_monitor())
+    else {
         return attributes;
     };
-    let Some(monitor) = monitor else {
-        return attributes;
-    };
-    let outer = parent.window.outer_size();
     let scale = parent.window.scale_factor();
-    let parent_outer = Rect {
-        x: f64::from(position.x),
-        y: f64::from(position.y),
-        width: f64::from(outer.width),
-        height: f64::from(outer.height),
-    };
     let size = Size {
         width: request.size.width * scale,
         height: request.size.height * scale,
     };
     let work_area = crate::display::work_area_of(&monitor);
-    let Some(at) = crate::display::place_relative(parent_outer, size, work_area, request.placement)
-    else {
+    let at = crate::display::place_relative(parent_outer, size, work_area, request.placement)
+        .or_else(|| crate::display::cascaded(siblings, size, work_area, scale));
+    let Some(at) = at else {
         return attributes;
     };
     attributes.with_position(PhysicalPosition::new(
