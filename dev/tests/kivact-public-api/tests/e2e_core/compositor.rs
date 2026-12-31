@@ -1008,3 +1008,40 @@ fn a_whole_redraw_rasters_only_what_is_drawn() {
     let fresh = render(|| l_shape(signal(true))).screenshot();
     assert_same_pixels(&shown, &fresh, 2, "the L shape");
 }
+
+/// A half-transparent canvas on its own layer, whose drawing reaches 200 px past its box on every
+/// side while `wide` holds.
+fn reaching_canvas(wide: Signal<bool>) -> impl IntoView {
+    node()
+        .child(
+            canvas(move |draw: &mut Draw, _| {
+                let reach = if wide.get() { 200.0 } else { 0.0 };
+                let side = 50.0 + 2.0 * reach;
+                draw.fill_rect(Rect::new(-reach, -reach, side, side), rgb(RED));
+            })
+            .style(
+                at(300, 250, 50, 50)
+                    .will_change(WillChange::Transform)
+                    .opacity(0.5),
+            ),
+        )
+        .style(style().size(800, 600).background(Color::WHITE))
+}
+
+/// A canvas that draws further than before shows all of it: its layer grows with its drawing.
+#[test]
+fn a_layer_grows_with_the_drawing_of_its_canvas() {
+    let (screen, wide) = mount(|| {
+        let wide = signal(false);
+        (wide, reaching_canvas(wide))
+    });
+    screen.screenshot();
+    wide.set(true);
+    let shot = screen.screenshot();
+    let fresh = render(|| reaching_canvas(signal(true))).screenshot();
+    assert_same_pixels(&shot, &fresh, 2, "after the drawing grew");
+    wide.set(false);
+    let shot = screen.screenshot();
+    let fresh = render(|| reaching_canvas(signal(false))).screenshot();
+    assert_same_pixels(&shot, &fresh, 2, "after the drawing shrank");
+}

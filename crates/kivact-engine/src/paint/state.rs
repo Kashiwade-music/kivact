@@ -14,13 +14,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use arvane_protocol::{Composition, LayerKey, Plane, RasterGrid, RenderCmd};
+use arvane_protocol::{Composition, LayerKey, Plane, RasterGrid};
 use kivact_types::cell::Generation;
 use kivact_types::geometry3d::Matrix4;
 use kivact_types::paint::BackfaceVisibility;
 use kivact_types::{NodeId, PaintProps, Point, Rect, Size};
 
-use crate::lower::LayerChange;
+use crate::lower::{LayerChange, Run};
 
 pub(crate) use crate::model::{LayerTraits, SubtreeFacts};
 
@@ -86,9 +86,9 @@ pub(crate) enum Recorded {
     /// the content (after the inner openings) and, once its close was
     /// drawn, the draw-over scene and scrollbars.
     Commands {
-        boxed: Vec<RenderCmd>,
-        content: Vec<RenderCmd>,
-        over: Option<Vec<RenderCmd>>,
+        boxed: Run,
+        content: Run,
+        over: Option<Run>,
     },
     /// It opens layers or items, or draws pixels (images, patterns): it
     /// is lowered every frame (its paint is still kept).
@@ -97,7 +97,7 @@ pub(crate) enum Recorded {
 
 impl Recorded {
     /// The record of a box and a content part (`None`: a part could not be recorded).
-    pub(crate) fn of(boxed: Option<Vec<RenderCmd>>, content: Option<Vec<RenderCmd>>) -> Self {
+    pub(crate) fn of(boxed: Option<Run>, content: Option<Run>) -> Self {
         match (boxed, content) {
             (Some(boxed), Some(content)) => Recorded::Commands {
                 boxed,
@@ -349,6 +349,9 @@ pub(crate) struct Ink {
 /// Where a drawn subtree draws (an [`Ink`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Drawn {
+    /// Everything it draws on in its own space, before its filters and its
+    /// transform: the bounds of its layer when it is one.
+    pub(super) local: Rect,
     /// Everything it draws on as the paint list places it: each box mapped
     /// by the plane map of its transform.
     pub(super) rect: Rect,
@@ -364,8 +367,6 @@ pub(crate) struct Drawn {
 pub(crate) struct LayerSpec {
     /// Layer space (the node's box at its origin) → the parent's space.
     pub(super) matrix: Matrix4,
-    /// Its content bounds in layer space.
-    pub(super) bounds: Rect,
     pub(super) plane: Plane,
     pub(super) backface: BackfaceVisibility,
     pub(super) grid: RasterGrid,
@@ -492,9 +493,9 @@ pub(crate) struct MovingLayer {
     pub(super) origin: Point,
     /// The parent's perspective it was walked with.
     pub(super) perspective: Option<Matrix4>,
-    /// The layers it is inside, nearest first, with their indices: their
-    /// ink holds its moving box, so their bounds follow its motion.
-    pub(super) outer: Vec<(NodeId, u32)>,
+    /// The outermost layer it is inside: the inks from it up to that layer
+    /// hold its moving box, so they follow its motion.
+    pub(super) outermost: Option<NodeId>,
 }
 
 /// Where a listed scroll container was walked from, to walk its subtree

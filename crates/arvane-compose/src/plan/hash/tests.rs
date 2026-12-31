@@ -20,24 +20,22 @@ fn scenes(n: usize) -> (RenderScene, RenderScene) {
     let p = |i: usize, k: f64| Point::new(i as f64 + k, (i as f64 * 0.37).sin() * 50.0 + k);
     let mut cmds = vec![PathCmd::MoveTo(p(0, 0.0))];
     cmds.extend((0..n).map(|i| PathCmd::CubicTo(p(i, 0.25), p(i, 0.5), p(i, 1.0))));
-    let path = RenderScene {
-        commands: vec![RenderCmd::StrokeShape {
-            shape: Outline::Path {
-                cmds,
-                rule: FillRule::NonZero,
-            },
-            stroke: Stroke::new(2.0),
-            paint: RasterPaint::Solid(BLACK),
-        }],
-    };
-    let rects = RenderScene {
-        commands: (0..n)
+    let path = RenderScene::from(vec![RenderCmd::StrokeShape {
+        shape: Outline::Path {
+            cmds,
+            rule: FillRule::NonZero,
+        },
+        stroke: Stroke::new(2.0),
+        paint: RasterPaint::Solid(BLACK),
+    }]);
+    let rects = RenderScene::from(
+        (0..n)
             .map(|i| RenderCmd::Rect {
                 rect: Rect::new(i as f64, 0.0, 4.0, 4.0),
                 fill: RasterPaint::Solid(BLACK),
             })
-            .collect(),
-    };
+            .collect::<Vec<_>>(),
+    );
     (path, rects)
 }
 
@@ -67,11 +65,11 @@ fn a_long_path_hashes_as_fast_as_its_segments() {
 #[test]
 fn path_hashes_follow_the_values() {
     let (a, _) = scenes(10);
-    let mut b = a.clone();
+    let mut commands: Vec<RenderCmd> = a.iter().cloned().collect();
     if let RenderCmd::StrokeShape {
         shape: Outline::Path { cmds, .. },
         ..
-    } = &mut b.commands[0]
+    } = &mut commands[0]
     {
         cmds[3] = PathCmd::CubicTo(
             Point::new(1.0, 2.0),
@@ -79,6 +77,7 @@ fn path_hashes_follow_the_values() {
             Point::new(5.0, 6.0),
         );
     }
+    let b = RenderScene::from(commands);
     assert_eq!(scene_hashed(&a).hashes, scene_hashed(&a.clone()).hashes);
     assert_ne!(scene_hashed(&a).hashes, scene_hashed(&b).hashes);
 }

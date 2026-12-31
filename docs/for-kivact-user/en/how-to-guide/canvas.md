@@ -386,6 +386,58 @@ so creating a new `Asset` on every draw decodes the image on every draw.
 To animate a canvas, drive a signal from `frame_loop` or `animated` and read it
 in the closure. See [Animate values and elements](animation.md).
 
+## Move a large canvas
+
+When a large drawing only moves (a map, a node editor), do not read the
+position inside the closure: every step would draw everything again. Move the
+canvas with `translate` instead, and add `will_change(WillChange::Transform)`.
+Kivact then keeps the drawn pixels, and one step draws only the strip that
+comes into view.
+
+```rust,no_run
+use kivact::platform::scale_factor;
+use kivact::prelude::*;
+use kivact::style::WillChange;
+use kivact::view::canvas;
+
+#[component]
+fn map() -> impl Element {
+    let pan = signal(0.0_f64);
+    let world = canvas(|draw, size| {
+        for i in 0..200 {
+            let x = f64::from(i) * 20.0;
+            draw.fill_rect(Rect::new(x, 0.0, 1.0, size.height), color::ACCENT);
+        }
+    })
+    .style(move || {
+        let scale = scale_factor().get();
+        let x = (pan.get() * scale).round() / scale; // a whole device pixel
+        style()
+            .size(4000, 300)
+            .translate(x, 0.0)
+            .will_change(WillChange::Transform)
+    });
+    node()
+        .child(world)
+        .on_wheel(move |e: WheelEvent| {
+            pan.update(|x| *x += e.delta().x);
+            Handled::Yes
+        })
+        .style(style().size(600, 300).overflow(Overflow::Hidden))
+}
+
+fn main() -> kivact::Result<()> {
+    App::new("Map").run(map)
+}
+```
+
+Round the position to whole device pixels, as above. The kept pixels are then
+copied as they are, which is fast and stays sharp.
+
+Do not add `will_change` to a canvas whose content changes on every frame. Put
+the parts that change in a second canvas on top of the still one, so that a
+change draws only that canvas.
+
 ## Make drawn parts clickable and accessible
 
 A canvas is one node. Pixels you draw have no meaning to the pointer, the

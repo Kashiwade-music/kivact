@@ -88,7 +88,7 @@ pub(crate) fn fill(x: f64, y: f64, width: f64, height: f64, rgb: u32) -> RenderC
 /// A raster item of `commands` in layer space.
 pub(crate) fn raster(commands: Vec<RenderCmd>) -> LayerItem {
     LayerItem::Raster {
-        scene: RenderScene { commands },
+        scene: RenderScene::from(commands),
         key: arvane_protocol::PieceKey {
             node: kivact_types::ids::NodeId(0),
             n: 0,

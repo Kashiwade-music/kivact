@@ -11,7 +11,9 @@ use super::state::GpuContext;
 use super::targets::{self, Pool};
 use crate::RenderError;
 use crate::cache::{CacheIndex, ChunkKey, ChunkRecord, LayerRecord};
-use crate::plan::{self, ChunkTask, Op, Plan, PlannedExport, Redraw, TargetKind, TargetSpec};
+use crate::plan::{
+    self, ChunkTask, Op, Plan, PlannedExport, Redraw, TargetKind, TargetSpec, area, union_px,
+};
 use arvane_protocol::{Composition, FrameReport, LayerKey, PixelRect};
 use arvane_render::{Canvas, GpuFrameRaster, GpuRaster};
 use kivact_types::export::{ExportedFrame, FrameStats};
@@ -336,8 +338,7 @@ fn raster_chunks(
 
 /// Raster one chunk with one submission (vello_hybrid writes its buffers
 /// through the queue for every render, so renders are not batched into one
-/// encoder). Damaged rects are drawn once, as their bounding box into a
-/// pooled texture, and only the rects are copied.
+/// encoder).
 fn raster_chunk(
     frame: &mut GpuFrameRaster<'_>,
     device: &wgpu::Device,
@@ -348,73 +349,131 @@ fn raster_chunk(
     stats: &mut FrameStats,
 ) -> Result<(), RenderError> {
     let (w, h) = task.size;
-    let (texture, redraw) = match chunks.remove(&task.key) {
-        Some(texture) if (texture.width(), texture.height()) == (w, h) => {
-            (texture, task.redraw.clone())
-        }
-        _ => (targets::target(device, (w, h)), Redraw::All),
-    };
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("Arvane chunk raster"),
     });
-    let mut part = None;
-    match redraw {
-        // A fresh chunk is rastered whole: the GPU has no masks, so the parts would gain nothing.
-        Redraw::All | Redraw::Fresh(_) => {
+    let kept = chunks
+        .remove(&task.key)
+        .map(|texture| ((texture.width(), texture.height()), texture));
+    let (texture, rects) = match (&task.redraw, kept) {
+        (Redraw::Rects(rects), Some((size, texture))) if size == task.size => (texture, rects),
+        (Redraw::Moved { was, by, rects }, Some((size, before))) if size == *was => {
+            let texture = targets::target(device, (w, h));
+            copy_moved(&mut encoder, &before, &texture, *by);
+            (texture, rects)
+        }
+        // A fresh chunk is rastered whole: its texture is cleared whole either way.
+        (_, kept) => {
+            let texture = match kept {
+                Some((size, texture)) if size == task.size => texture,
+                _ => targets::target(device, (w, h)),
+            };
             let canvas = canvas(task.origin, task.scale, (w, h))?;
-            frame.raster(&mut encoder, &task.scene, canvas, &view(&texture))?;
+            let keep = task.keep(&[task.whole()]);
+            frame.raster(&mut encoder, &task.scene, canvas, &view(&texture), &keep)?;
+            queue.submit([encoder.finish()]);
             stats.pixels_rastered += u64::from(w) * u64::from(h);
+            stats.chunks_rastered += 1;
+            chunks.insert(task.key, texture);
+            return Ok(());
         }
-        Redraw::Rects(rects) => {
-            if let Some(b) = bounding(&rects) {
-                let origin = Point::new(
-                    task.origin.x + f64::from(b.x) / task.scale,
-                    task.origin.y + f64::from(b.y) / task.scale,
-                );
-                let patch = pool.take(device, (b.width, b.height));
-                let canvas = canvas(origin, task.scale, (b.width, b.height))?;
-                frame.raster(&mut encoder, &task.scene, canvas, &view(&patch))?;
-                for r in &rects {
-                    encoder.copy_texture_to_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &patch,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d {
-                                x: r.x - b.x,
-                                y: r.y - b.y,
-                                z: 0,
-                            },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &texture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d {
-                                x: r.x,
-                                y: r.y,
-                                z: 0,
-                            },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        wgpu::Extent3d {
-                            width: r.width,
-                            height: r.height,
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                    stats.pixels_rastered += u64::from(r.width) * u64::from(r.height);
-                }
-                part = Some(patch);
-            }
-        }
-    }
+    };
+    let patch = raster_rects(frame, device, &mut encoder, pool, task, rects, &texture)?;
     queue.submit([encoder.finish()]);
-    if let Some(patch) = part {
+    if let Some(patch) = patch {
         pool.give(patch);
     }
+    stats.pixels_rastered += rects.iter().map(area).sum::<u64>();
     stats.chunks_rastered += 1;
     chunks.insert(task.key, texture);
     Ok(())
+}
+
+/// Raster the chunk px `rects` of `task` into `texture`: one render of the commands that reach
+/// them, into a pooled texture of their bounding box, of which only the rects are copied. What lies
+/// between distant changes is not encoded. Returns the pooled texture, in use until the submission.
+fn raster_rects(
+    frame: &mut GpuFrameRaster<'_>,
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    pool: &mut Pool,
+    task: &ChunkTask<'_>,
+    rects: &[PixelRect],
+    texture: &wgpu::Texture,
+) -> Result<Option<wgpu::Texture>, RenderError> {
+    let Some(b) = union_px(rects) else {
+        return Ok(None);
+    };
+    let origin = Point::new(
+        task.origin.x + f64::from(b.x) / task.scale,
+        task.origin.y + f64::from(b.y) / task.scale,
+    );
+    let patch = pool.take(device, (b.width, b.height));
+    let canvas = canvas(origin, task.scale, (b.width, b.height))?;
+    let keep = task.keep(rects);
+    frame.raster(encoder, &task.scene, canvas, &view(&patch), &keep)?;
+    for r in rects {
+        copy(
+            encoder,
+            (&patch, (r.x - b.x, r.y - b.y)),
+            (texture, (r.x, r.y)),
+            (r.width, r.height),
+        );
+    }
+    Ok(Some(patch))
+}
+
+/// Copy the pixels `before` and `now` share, where px `p` of `now` is px `p + by` of `before`.
+fn copy_moved(
+    encoder: &mut wgpu::CommandEncoder,
+    before: &wgpu::Texture,
+    now: &wgpu::Texture,
+    by: (i64, i64),
+) {
+    // The start before and now, and the length, along one axis.
+    let along = |by: i64, before: u32, now: u32| {
+        let start = (-by).max(0);
+        let end = i64::from(now).min(i64::from(before) - by);
+        // The common pixels lie in both textures, whose px are `u32`.
+        (start < end).then(|| ((start + by) as u32, start as u32, (end - start) as u32))
+    };
+    if let (Some((from_x, x, width)), Some((from_y, y, height))) = (
+        along(by.0, before.width(), now.width()),
+        along(by.1, before.height(), now.height()),
+    ) {
+        copy(
+            encoder,
+            (before, (from_x, from_y)),
+            (now, (x, y)),
+            (width, height),
+        );
+    }
+}
+
+/// Copy `size` px at a px of one texture to a px of another.
+fn copy(
+    encoder: &mut wgpu::CommandEncoder,
+    from: (&wgpu::Texture, (u32, u32)),
+    to: (&wgpu::Texture, (u32, u32)),
+    size: (u32, u32),
+) {
+    fn at((texture, (x, y)): (&wgpu::Texture, (u32, u32))) -> wgpu::TexelCopyTextureInfo<'_> {
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d { x, y, z: 0 },
+            aspect: wgpu::TextureAspect::All,
+        }
+    }
+    encoder.copy_texture_to_texture(
+        at(from),
+        at(to),
+        wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        },
+    );
 }
 
 /// The raster canvas of `size` device px at `origin`.
@@ -425,25 +484,5 @@ fn canvas(origin: Point, scale: f64, size: (u32, u32)) -> Result<Canvas, RenderE
         origin,
         scale,
         size: (w, h),
-    })
-}
-
-/// The smallest rect holding every rect of `rects`; `None` when empty.
-fn bounding(rects: &[PixelRect]) -> Option<PixelRect> {
-    let mut iter = rects.iter();
-    let first = *iter.next()?;
-    let (mut x0, mut y0) = (first.x, first.y);
-    let (mut x1, mut y1) = (first.x + first.width, first.y + first.height);
-    for r in iter {
-        x0 = x0.min(r.x);
-        y0 = y0.min(r.y);
-        x1 = x1.max(r.x + r.width);
-        y1 = y1.max(r.y + r.height);
-    }
-    Some(PixelRect {
-        x: x0,
-        y: y0,
-        width: x1 - x0,
-        height: y1 - y0,
     })
 }

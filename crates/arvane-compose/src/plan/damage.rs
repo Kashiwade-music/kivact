@@ -11,10 +11,10 @@ use kivact_types::geometry::{Point, Rect};
 
 use super::bounds::{mapped_bounds, scene_bounds};
 use super::builder::Builder;
-use super::frame::{area, ceil_px, floor_px};
+use super::frame::{PX_EPSILON, area, ceil_px, floor_px};
 use super::hash;
 use super::ops::{ChunkTask, Damage, Grid, PlanError, Redraw};
-use crate::cache::{ChunkKey, ChunkRecord, ChunkRole, Indexed, LayerRecord, Reach};
+use crate::cache::{ChunkKey, ChunkRecord, ChunkRole, Indexed, LayerRecord, Nest, Reach};
 
 /// How far a chunk's diff searches for a command that moved.
 const SEARCH: usize = 64;
@@ -52,7 +52,7 @@ fn layer_rect(r: PixelRect, grid: Grid) -> Rect {
 }
 
 /// The smallest px rectangle holding every rectangle of `rects`.
-fn union_px(rects: &[PixelRect]) -> Option<PixelRect> {
+pub(crate) fn union_px(rects: &[PixelRect]) -> Option<PixelRect> {
     let first = rects.first()?;
     let (mut x0, mut y0, mut x1, mut y1) = (
         first.x,
@@ -118,49 +118,75 @@ fn subtract_all(rects: Vec<PixelRect>, cut: &[PixelRect]) -> Vec<PixelRect> {
     })
 }
 
+/// Replace cluster `i` by its union with cluster `j`, and drop `j`.
+fn join(clusters: &mut Vec<PixelRect>, i: usize, j: usize) {
+    clusters[i] = union_px(&[clusters[i], clusters[j]]).expect("two rects");
+    clusters.swap_remove(j);
+}
+
 /// Replace two near clusters by their union until no two clusters are near.
 fn merge_near(clusters: &mut Vec<PixelRect>) {
-    'again: loop {
-        for i in 0..clusters.len() {
-            for j in i + 1..clusters.len() {
-                if near(clusters[i], clusters[j]) {
-                    clusters[i] = union_px(&[clusters[i], clusters[j]]).expect("two rects");
-                    clusters.swap_remove(j);
-                    continue 'again;
-                }
-            }
-        }
-        break;
+    while let Some((i, j)) = pairs(clusters.len()).find(|&(i, j)| near(clusters[i], clusters[j])) {
+        join(clusters, i, j);
     }
 }
 
-/// Rectangles grouped into clusters of nearby changes: two merge when their union is at most 1.5
-/// times their two areas; overlapping clusters that do not merge are cut into disjoint pieces;
-/// more than `MAX_CLUSTERS` become their union.
+/// Replace the two clusters whose union adds the least area by that union.
+fn merge_cheapest(clusters: &mut Vec<PixelRect>) {
+    let added = |&(i, j): &(usize, usize)| {
+        let (a, b) = (clusters[i], clusters[j]);
+        let union = union_px(&[a, b]).expect("two rects");
+        // Two that overlap can add less than nothing.
+        i128::from(area(&union)) - i128::from(area(&a)) - i128::from(area(&b))
+    };
+    if let Some((i, j)) = pairs(clusters.len()).min_by_key(added) {
+        join(clusters, i, j);
+    }
+}
+
+/// The index pairs `i < j` of `len` clusters.
+fn pairs(len: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..len).flat_map(move |i| (i + 1..len).map(move |j| (i, j)))
+}
+
+/// Rectangles grouped into at most `MAX_CLUSTERS` disjoint clusters of nearby changes: two merge
+/// when their union is at most 1.5 times their two areas, and past `MAX_CLUSTERS` the two whose
+/// union adds the least area do. Overlapping clusters that do not merge are cut into disjoint
+/// pieces; when that makes too many pieces, the two cheapest clusters merge first.
 fn cluster(rects: Vec<PixelRect>) -> Vec<PixelRect> {
-    let mut clusters: Vec<PixelRect> = Vec::new();
-    for rect in &rects {
-        match clusters.iter().position(|c| near(*c, *rect)) {
-            Some(i) => clusters[i] = union_px(&[clusters[i], *rect]).expect("two rects"),
-            None => clusters.push(*rect),
+    let mut clusters: Vec<PixelRect> = Vec::with_capacity(MAX_CLUSTERS + 1);
+    for rect in rects {
+        match clusters.iter().position(|c| near(*c, rect)) {
+            Some(i) => clusters[i] = union_px(&[clusters[i], rect]).expect("two rects"),
+            None => clusters.push(rect),
         }
         if clusters.len() > MAX_CLUSTERS {
-            // Near clusters are one cluster: merge them before giving up.
             merge_near(&mut clusters);
-            if clusters.len() > MAX_CLUSTERS {
-                return union_px(&rects).into_iter().collect();
-            }
+        }
+        if clusters.len() > MAX_CLUSTERS {
+            merge_cheapest(&mut clusters);
         }
     }
-    merge_near(&mut clusters);
-    let mut pieces: Vec<PixelRect> = Vec::new();
+    loop {
+        merge_near(&mut clusters);
+        match disjoint_pieces(&clusters) {
+            Some(pieces) => return pieces,
+            None => merge_cheapest(&mut clusters),
+        }
+    }
+}
+
+/// The union of `clusters` as disjoint pieces; `None` when it takes more than `MAX_CLUSTERS`.
+fn disjoint_pieces(clusters: &[PixelRect]) -> Option<Vec<PixelRect>> {
+    let mut pieces: Vec<PixelRect> = Vec::with_capacity(clusters.len());
     for c in clusters {
-        pieces.extend(subtract_all(vec![c], &pieces));
+        let parts = subtract_all(vec![*c], &pieces);
+        pieces.extend(parts);
         if pieces.len() > MAX_CLUSTERS {
-            return union_px(&rects).into_iter().collect();
+            return None;
         }
     }
-    pieces
+    Some(pieces)
 }
 
 /// The rectangles of the commands of `index` that draw, in chunk px.
@@ -240,22 +266,108 @@ fn coverage(index: &[Indexed], grid: Grid, content: bool) -> (Option<PixelRect>,
     (content_cell(&rects, grid.size), cluster(rects))
 }
 
-/// What a chunk of an unchanged grid redraws when `changed` (layer grid px) changed: nothing when its
-/// cell draws nothing, the whole cell when the cell moved, else the changed parts of the cell.
+/// How the grid of a chunk lies over the grid it had: at the same scale and moved by whole pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shift {
+    /// Px of the grid now → px of the grid before.
+    by: (i64, i64),
+    /// The part of the grid now that the grid before covered too.
+    common: PixelRect,
+}
+
+impl Shift {
+    /// The shift of `grid` from the grid of `prev`; `None` when their pixels do not line up or
+    /// they share none.
+    fn of(prev: &ChunkRecord, grid: Grid) -> Option<Shift> {
+        let whole = |now: f64, before: f64| {
+            let px = (now - before) * grid.scale;
+            let near = (px - px.round()).abs() <= PX_EPSILON && px.abs() <= f64::from(i32::MAX);
+            near.then_some(px.round() as i64)
+        };
+        if prev.scale != grid.scale {
+            return None;
+        }
+        let by = (
+            whole(grid.origin.x, prev.origin.x)?,
+            whole(grid.origin.y, prev.origin.y)?,
+        );
+        let now = PixelRect {
+            x: 0,
+            y: 0,
+            width: grid.size.0,
+            height: grid.size.1,
+        };
+        let before = PixelRect {
+            width: prev.size.0,
+            height: prev.size.1,
+            ..now
+        };
+        let common = shifted(before, by, now)?;
+        Some(Shift { by, common })
+    }
+
+    /// Whether the grid is the one the chunk had.
+    fn is_none(&self, prev: &ChunkRecord, grid: Grid) -> bool {
+        self.by == (0, 0) && prev.size == grid.size
+    }
+
+    /// The rectangles that changed between the index of the grid before and the one now (px of the
+    /// grid now), in the part both cover. What draws only outside that part is not compared: a
+    /// scene that is cut to the view gains and loses many commands there when it moves.
+    fn changed(&self, before: &[Indexed], now: &[Indexed]) -> Vec<PixelRect> {
+        let common = |index: &[Indexed], by| -> Vec<Indexed> {
+            Indexed::landing(index, |rect| shifted(rect, by, self.common))
+        };
+        diff(&common(before, self.by), &common(now, (0, 0)))
+    }
+}
+
+/// `r`, in the px of a grid, in the px of a grid that lies `by` further on, inside `inside`; `None`
+/// when nothing of it is.
+fn shifted(r: PixelRect, by: (i64, i64), inside: PixelRect) -> Option<PixelRect> {
+    let along = |at: u32, len: u32, by: i64, from: u32, room: u32| {
+        let start = (i64::from(at) - by).max(i64::from(from));
+        let end = (i64::from(at) + i64::from(len) - by).min(i64::from(from) + i64::from(room));
+        // Both lie in `inside`, whose px are `u32`.
+        (start < end).then_some((start as u32, end as u32))
+    };
+    let (x0, x1) = along(r.x, r.width, by.0, inside.x, inside.width)?;
+    let (y0, y1) = along(r.y, r.height, by.1, inside.y, inside.height)?;
+    span(x0, x1, y0, y1)
+}
+
+/// What a chunk redraws when `changed` (layer grid px) changed and its grid lies `shift` from the
+/// grid it had: nothing when its cell draws nothing new, else the changed and the newly covered
+/// parts of the cell, over the pixels the chunk had.
 fn redraw_of(
-    changed: &[PixelRect],
+    changed: Vec<PixelRect>,
+    shift: Shift,
     cell: Option<PixelRect>,
     prev_cell: Option<PixelRect>,
     drawn: &[PixelRect],
 ) -> Option<Redraw> {
     let cell = cell?;
-    if changed.is_empty() {
-        None
-    } else if prev_cell != Some(cell) {
-        Some(whole_redraw(drawn, cell))
+    let Some(before) = prev_cell else {
+        return Some(whole_redraw(drawn, cell));
+    };
+    let mut rects = changed;
+    for new in minus(cell, shift.common) {
+        if drawn.is_empty() {
+            rects.push(new);
+        } else {
+            rects.extend(drawn.iter().filter_map(|d| shifted(*d, (0, 0), new)));
+        }
+    }
+    let rects = parts_of(&cluster(rects), cell);
+    let by = (
+        i64::from(cell.x) + shift.by.0 - i64::from(before.x),
+        i64::from(cell.y) + shift.by.1 - i64::from(before.y),
+    );
+    let was = (before.width, before.height);
+    if by != (0, 0) || was != (cell.width, cell.height) {
+        Some(Redraw::Moved { was, by, rects })
     } else {
-        let parts: Vec<PixelRect> = changed.iter().filter_map(|r| cut(*r, cell)).collect();
-        (!parts.is_empty()).then_some(Redraw::Rects(parts))
+        (!rects.is_empty()).then_some(Redraw::Rects(rects))
     }
 }
 
@@ -267,7 +379,14 @@ fn indexed(command: &RenderCmd, hash: u64, clipped: Option<PixelRect>) -> Indexe
         (RenderCmd::PushGroup(g), Some(rect)) if g.blur.is_none() => Reach::Opens(rect),
         (_, Some(rect)) => Reach::Draws(rect),
     };
-    Indexed { hash, reach }
+    let nest = match command {
+        RenderCmd::PushClip(_) | RenderCmd::PushTransform(_) | RenderCmd::PushGroup(_) => {
+            Nest::Opens
+        }
+        RenderCmd::PopClip | RenderCmd::PopTransform | RenderCmd::PopGroup => Nest::Closes,
+        _ => Nest::Flat,
+    };
+    Indexed { hash, reach, nest }
 }
 
 /// The rectangles of a chunk's commands that changed between two indexes (old and new bounds).
@@ -333,7 +452,7 @@ fn check_version(
     let index: Vec<Indexed> = hash::scene_hashes(scene, &mut retain)
         .into_iter()
         .zip(bounds)
-        .zip(scene.commands.iter())
+        .zip(scene.iter())
         .map(|((h, b), command)| {
             indexed(
                 command,
@@ -386,7 +505,7 @@ impl<'a> Builder<'a> {
             .iter()
             .copied()
             .zip(bounds)
-            .zip(scene.commands.iter())
+            .zip(scene.iter())
             .map(|((h, b), command)| {
                 let clipped = b.and_then(|r| clip_px(r, grid.origin, grid.scale, grid.size));
                 indexed(command, h, clipped)
@@ -452,30 +571,23 @@ impl<'a> Builder<'a> {
         cell: Option<PixelRect>,
         drawn: &[PixelRect],
     ) -> Option<Redraw> {
-        match prev {
-            Some(prev)
-                if prev.scale == grid.scale
-                    && prev.origin.x == grid.origin.x
-                    && prev.origin.y == grid.origin.y
-                    && prev.size == grid.size =>
-            {
-                if prev.index[..] == *index {
-                    None
-                } else {
-                    let changed = diff(&prev.index, index);
-                    for rect in &changed {
-                        self.damage
-                            .extend(mapped_bounds(to_win, layer_rect(*rect, grid)));
-                    }
-                    redraw_of(&changed, cell, prev.cell, drawn)
-                }
+        let Some(prev) = prev else {
+            return cell.map(|c| whole_redraw(drawn, c));
+        };
+        let Some(shift) = Shift::of(prev, grid) else {
+            self.damage.extend(mapped_bounds(to_win, grid.rect()));
+            return cell.map(|c| whole_redraw(drawn, c));
+        };
+        let changed = shift.changed(&prev.index, index);
+        if shift.is_none(prev, grid) {
+            for rect in &changed {
+                self.damage
+                    .extend(mapped_bounds(to_win, layer_rect(*rect, grid)));
             }
-            Some(_) => {
-                self.damage.extend(mapped_bounds(to_win, grid.rect()));
-                cell.map(|c| whole_redraw(drawn, c))
-            }
-            None => cell.map(|c| whole_redraw(drawn, c)),
+        } else {
+            self.damage.extend(mapped_bounds(to_win, grid.rect()));
         }
+        redraw_of(changed, shift, cell, prev.cell, drawn)
     }
 
     /// The previous record of a content chunk whose layer has the same content
@@ -564,15 +676,15 @@ impl<'a> Builder<'a> {
                 break;
             }
         }
-        let window_area = f64::from(self.window.0) * f64::from(self.window.1);
         let rects: Vec<PixelRect> = self
             .damage
             .iter()
             .filter_map(|d| clip_px(*d, Point::new(0.0, 0.0), 1.0, self.window))
             .collect();
         let rects = cluster(rects);
-        let total: u64 = rects.iter().map(area).sum();
-        if total as f64 > 0.5 * window_area {
+        // The clusters are disjoint: they cover the window when their areas add up to its own.
+        let window_area = u64::from(self.window.0) * u64::from(self.window.1);
+        if rects.iter().map(area).sum::<u64>() == window_area {
             Damage::Full
         } else {
             Damage::Rects(rects)
@@ -647,15 +759,45 @@ mod tests {
         );
     }
 
-    /// Crossing lines that cut each other into more than 16 pieces become their union.
+    /// Two columns of 200 changes, none near the next, stay narrow columns: the area between
+    /// them is not damaged, and each change is inside one piece.
     #[test]
-    fn too_many_pieces_become_their_union() {
+    fn many_far_changes_stay_bounded_clusters() {
+        let changes: Vec<PixelRect> = (0..200)
+            .flat_map(|i| [px(10, i * 20, 4, 5), px(900, i * 20, 4, 5)])
+            .collect();
+        let pieces = cluster(changes.clone());
+        assert!(pieces.len() <= MAX_CLUSTERS, "too many pieces: {pieces:?}");
+        assert!(disjoint(&pieces), "the pieces overlap: {pieces:?}");
+        let covered = |r: &PixelRect| {
+            pieces.iter().any(|p| {
+                p.x <= r.x
+                    && p.y <= r.y
+                    && p.x + p.width >= r.x + r.width
+                    && p.y + p.height >= r.y + r.height
+            })
+        };
+        assert!(
+            changes.iter().all(covered),
+            "a change is not covered: {pieces:?}"
+        );
+        let total: u64 = pieces.iter().map(area).sum();
+        assert!(
+            total <= 2 * 4 * 4000,
+            "the space between the columns is damaged: {pieces:?}"
+        );
+    }
+
+    /// Crossing lines that cut each other into more than 16 pieces merge until they do not.
+    #[test]
+    fn too_many_pieces_are_capped() {
         let mut rects: Vec<PixelRect> = (1..=4).map(|i| px(0, i * 100, 800, 1)).collect();
         rects.extend((0..4).map(|i| px(100 + i * 200, 0, 1, 600)));
-        assert_eq!(
-            cluster(rects),
-            vec![px(0, 0, 800, 600)],
-            "the pieces were not capped"
+        let pieces = cluster(rects);
+        assert!(
+            pieces.len() <= MAX_CLUSTERS,
+            "the pieces were not capped: {pieces:?}"
         );
+        assert!(disjoint(&pieces), "the pieces overlap: {pieces:?}");
     }
 }

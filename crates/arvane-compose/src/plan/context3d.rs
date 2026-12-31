@@ -10,9 +10,9 @@ use kivact_types::scene::Outline;
 
 use super::bounds::mapped_bounds;
 use super::builder::Builder;
-use super::frame::{Dest, ItemCtx, px_map};
+use super::frame::{Dest, Extent, ItemCtx, px_map};
 use super::layers::placed;
-use super::ops::{DrawOp, Op, PlanError, Sampling, Scissor, Source};
+use super::ops::{Cover, DrawOp, Op, PlanError, Sampling, Scissor, Source};
 use super::polygon::{Plane, Poly, Split, plane_of, project_rect, split};
 
 /// One participant of a context: a run of the root's own items, or a flat child layer.
@@ -89,7 +89,7 @@ impl<'a> Builder<'a> {
         let Dest {
             target: t,
             to: to_t,
-            size: tsize,
+            extent,
             cover,
         } = dest;
         let root = self.layer(index)?;
@@ -101,7 +101,7 @@ impl<'a> Builder<'a> {
         let mut polys: Vec<Poly> = Vec::new();
         let mut bounds: Option<Rect> = None;
         for part in parts {
-            let planned = self.plan_part(&part, tsize)?;
+            let planned = self.plan_part(&part, extent)?;
             let Some((draw, pts, win)) = planned else {
                 continue;
             };
@@ -120,7 +120,7 @@ impl<'a> Builder<'a> {
             draws.push(draw);
         }
 
-        let sig = self.signature(index, &to_t, tsize)?;
+        let sig = self.signature(index, &to_t, extent)?;
         self.record(root, bounds, sig, &to_win, clips, true);
 
         let ordered = if flat_overlay {
@@ -150,7 +150,7 @@ impl<'a> Builder<'a> {
                 blend: draw.blend,
                 composite: draw.composite,
                 sampling: Sampling::nearest(draw.nearest),
-                coverage: cover,
+                cover,
                 scissor: Scissor::Off,
             }));
         }
@@ -161,13 +161,13 @@ impl<'a> Builder<'a> {
     fn plan_part(
         &mut self,
         part: &Part,
-        tsize: (u32, u32),
+        extent: Extent,
     ) -> Result<Option<PlannedPart<'a>>, PlanError> {
         match part.kind {
             PartKind::Fragment { layer, start, end } => {
-                self.fragment_part(part, layer, start, end, tsize)
+                self.fragment_part(part, layer, start, end, extent)
             }
-            PartKind::Flat { layer } => self.flat_part(part, layer, tsize),
+            PartKind::Flat { layer } => self.flat_part(part, layer, extent),
         }
     }
 
@@ -178,7 +178,7 @@ impl<'a> Builder<'a> {
         index: u32,
         start: usize,
         end: usize,
-        tsize: (u32, u32),
+        extent: Extent,
     ) -> Result<Option<PlannedPart<'a>>, PlanError> {
         let owner = self.layer(index)?;
         if owner.backface == kivact_types::paint::BackfaceVisibility::Hidden
@@ -186,7 +186,7 @@ impl<'a> Builder<'a> {
         {
             return Ok(None);
         }
-        let Some(geo) = self.geometry(owner, &part.to_t, tsize) else {
+        let Some(geo) = self.geometry(owner, &part.to_t, extent) else {
             return Ok(None);
         };
         let surface = self.new_temp(geo.size);
@@ -197,8 +197,8 @@ impl<'a> Builder<'a> {
             dest: Dest {
                 target: surface,
                 to: geo.ms,
-                size: geo.size,
-                cover: None,
+                extent: Extent::whole(geo.size),
+                cover: Cover::Whole,
             },
             to_win: part.to_win,
             cache_chunks: true,
@@ -227,7 +227,7 @@ impl<'a> Builder<'a> {
         &mut self,
         part: &Part,
         index: u32,
-        tsize: (u32, u32),
+        extent: Extent,
     ) -> Result<Option<PlannedPart<'a>>, PlanError> {
         let owner = self.layer(index)?;
         if owner.backface == kivact_types::paint::BackfaceVisibility::Hidden
@@ -235,10 +235,10 @@ impl<'a> Builder<'a> {
         {
             return Ok(None);
         }
-        let Some(geo) = self.geometry(owner, &part.to_t, tsize) else {
+        let Some(geo) = self.geometry(owner, &part.to_t, extent) else {
             return Ok(None);
         };
-        let sig = self.signature(index, &part.to_t, tsize)?;
+        let sig = self.signature(index, &part.to_t, extent)?;
         let mark = self.damage.len();
         let (source, drawn) = self.build_surface(index, owner, &geo, &part.to_win, sig)?;
         self.expand_effects(owner, &geo, mark, &part.to_win);

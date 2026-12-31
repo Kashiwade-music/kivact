@@ -73,13 +73,14 @@ const PATTERN_ATLAS: u16 = 256;
 const MAX_TILES: usize = 4096;
 
 impl GpuFrameRaster<'_> {
-    /// Record `source` into the renderer's scene for a `size` pixel target
-    /// under `frame`. Atlas uploads are submitted before the draw.
+    /// Record the commands of `source` that `keep` keeps into the renderer's
+    /// scene for a `size` pixel target under `frame`. Atlas uploads are submitted before the draw.
     pub(super) fn record(
         &mut self,
         source: &RenderScene,
         frame: &draw::Frame,
         (width, height): (u16, u16),
+        keep: &[bool],
     ) {
         if (self.scene.width(), self.scene.height()) == (width, height) {
             self.scene.reset();
@@ -105,7 +106,7 @@ impl GpuFrameRaster<'_> {
                 &mut self.derived,
                 source,
                 frame,
-                None,
+                Some(keep),
             );
             canvas.uploads.take()
         };

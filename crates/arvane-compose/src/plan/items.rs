@@ -2,16 +2,17 @@
 
 use std::borrow::Cow;
 
-use arvane_protocol::{ExternalItem, LayerItem, PieceKey, RenderScene, ShaderItem};
+use arvane_protocol::{ExternalItem, LayerItem, LayerKey, PieceKey, RenderScene, ShaderItem};
 use kivact_types::Composite;
 use kivact_types::Matrix4;
-use kivact_types::geometry::Size;
+use kivact_types::geometry::{Rect, Size};
 use kivact_types::pixel::BlendMode;
 use kivact_types::scene::Outline;
 
+use super::bounds::{intersect, mapped_bounds};
 use super::builder::Builder;
-use super::frame::{Dest, ItemCtx, coverage_scene, px_map, wrapped};
-use super::ops::{DrawOp, Op, PlanError, Sampling, Scissor, ShaderOp, Source};
+use super::frame::{Dest, ItemCtx, coverage_scene, pixel_clip, px_map, wrapped};
+use super::ops::{Cover, DrawOp, Op, PlanError, Sampling, Scissor, ShaderOp, Source};
 use crate::cache::{ChunkKey, ChunkRole};
 
 impl<'a> Builder<'a> {
@@ -69,7 +70,7 @@ impl<'a> Builder<'a> {
             blend: BlendMode::Normal,
             composite: Composite::SourceOver,
             sampling: Sampling::Smooth,
-            coverage: cx.dest.cover,
+            cover: cx.dest.cover,
             scissor: Scissor::Off,
         }));
         Ok(())
@@ -81,11 +82,7 @@ impl<'a> Builder<'a> {
         cx: &ItemCtx<'a>,
         external: &'a ExternalItem,
     ) -> Result<(), PlanError> {
-        let coverage = if external.clips.is_empty() {
-            cx.dest.cover
-        } else {
-            Some(self.clip_key(cx, &external.clips, external.key)?)
-        };
+        let cover = self.cover(cx, &external.clips, external.key)?;
         let h = Matrix4::from_affine(external.transform)
             .then(cx.dest.to)
             .flatten();
@@ -106,7 +103,7 @@ impl<'a> Builder<'a> {
             blend: BlendMode::Normal,
             composite: Composite::SourceOver,
             sampling: Sampling::nearest(external.pixelated),
-            coverage,
+            cover,
             scissor: Scissor::Off,
         }));
         Ok(())
@@ -173,11 +170,7 @@ impl<'a> Builder<'a> {
         piece: PieceKey,
     ) -> Result<(), PlanError> {
         let child = self.layer(index)?;
-        let cover = if clips.is_empty() {
-            cx.dest.cover
-        } else {
-            Some(self.clip_key(cx, clips, piece)?)
-        };
+        let cover = self.cover(cx, clips, piece)?;
         if child.backface == kivact_types::paint::BackfaceVisibility::Hidden
             && child.transform.shows_back()
         {
@@ -188,19 +181,58 @@ impl<'a> Builder<'a> {
         let dest = Dest {
             target: cx.dest.target,
             to: to_child,
-            size: cx.dest.size,
+            extent: cx.dest.extent.clipped(clips, &cx.dest.to),
             cover,
         };
-        self.emit_layer(index, dest, win_child, clips)
+        let mark = self.damage.len();
+        self.emit_layer(index, dest, win_child, clips)?;
+        self.clip_damage(mark, child.key, clips, &cx.to_win);
+        Ok(())
     }
 
-    /// The coverage chunk of the clips of the item `piece` of the layer, on the layer's grid.
-    fn clip_key(
+    /// Cut the damage since `mark`, which the child layer `key` and its descendants caused, to the
+    /// window px its `clips` (in the space `to_win` maps) leave now or left in the last frame.
+    fn clip_damage(&mut self, mark: usize, key: LayerKey, clips: &[Outline], to_win: &Matrix4) {
+        if !self.cacheable() {
+            return;
+        }
+        let shown = clips
+            .iter()
+            .filter_map(|clip| mapped_bounds(to_win, clip.bounds()))
+            .reduce(|a, b| intersect(a, b).unwrap_or_default());
+        let Some(record) = self.layer_records.iter_mut().rev().find(|(k, _)| *k == key) else {
+            return;
+        };
+        record.1.shown = shown;
+        let before = self.cache.layer(&key).map(|record| record.shown);
+        let reach = match (shown, before) {
+            (Some(now), Some(Some(before))) => now.union(before),
+            (Some(now), None) => now,
+            // It is not clipped, or was not in the last frame.
+            (None, _) | (_, Some(None)) => return,
+        };
+        let cut: Vec<Rect> = self
+            .damage
+            .drain(mark..)
+            .filter_map(|rect| intersect(rect, reach))
+            .collect();
+        self.damage.extend(cut);
+    }
+
+    /// What `clips`, the clips of the item `piece` of the layer, leave of the item: pixels of the
+    /// layer's grid, or a coverage chunk on it. Without clips, what the layer's own clips leave.
+    fn cover(
         &mut self,
         cx: &ItemCtx<'a>,
         clips: &[Outline],
         piece: PieceKey,
-    ) -> Result<ChunkKey, PlanError> {
+    ) -> Result<Cover, PlanError> {
+        if clips.is_empty() {
+            return Ok(cx.dest.cover);
+        }
+        if let Some(pixels) = pixel_clip(clips, &cx.grid) {
+            return Ok(Cover::Pixels(pixels));
+        }
         let key = ChunkKey {
             layer: cx.layer.key,
             role: ChunkRole::Clip(piece),
@@ -214,6 +246,6 @@ impl<'a> Builder<'a> {
             cx.cache_chunks,
             None,
         )?;
-        Ok(key)
+        Ok(Cover::Chunk(key))
     }
 }

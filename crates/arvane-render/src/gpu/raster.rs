@@ -111,7 +111,7 @@ impl GpuRaster {
             size: (16, 16),
         };
         raster.frame(device, queue, |frame| {
-            frame.raster(&mut encoder, &RenderScene::default(), canvas, &view)
+            frame.raster(&mut encoder, &RenderScene::default(), canvas, &view, &[])
         })?;
         queue.submit([encoder.finish()]);
         Ok(raster)
@@ -171,7 +171,8 @@ impl GpuRaster {
 impl GpuFrameRaster<'_> {
     /// Draws `scene` into `view` (a texture in [`RASTER_FORMAT`] of the
     /// canvas's `size`, cleared to transparent first) with `encoder`. The
-    /// scene is mapped by scale(scale) · translate(−origin).
+    /// scene is mapped by scale(scale) · translate(−origin). Command `i` is
+    /// drawn only when `keep[i]` is true.
     ///
     /// The scene is checked whole before anything is recorded. Atlas
     /// uploads are submitted to the queue apart, before the draw in
@@ -182,7 +183,9 @@ impl GpuFrameRaster<'_> {
         scene: &RenderScene,
         canvas: Canvas,
         view: &wgpu::TextureView,
+        keep: &[bool],
     ) -> Result<(), RenderError> {
+        validate::mask(scene, keep)?;
         let Canvas {
             origin,
             scale,
@@ -208,7 +211,7 @@ impl GpuFrameRaster<'_> {
                 height: f64::from(size.1) / scale,
             },
         };
-        self.record(scene, &frame, size);
+        self.record(scene, &frame, size, keep);
         self.draw(encoder, size, view)
     }
 

@@ -195,7 +195,7 @@ impl Context<'_> {
             }
         });
         let Some(shader) = self.shader_use(spec) else {
-            out.extend(fallback.commands);
+            out.extend(fallback.iter().cloned());
             return;
         };
         let coverage = scene_of(|tmp| {

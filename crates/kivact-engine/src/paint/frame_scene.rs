@@ -18,7 +18,7 @@ use crate::lower::effects::{self, Tint};
 use crate::lower::fill::Boxes;
 use crate::lower::sanitize;
 use crate::lower::shape::BoxShape;
-use crate::lower::{LayerChange, LayerProps, SceneOut, border, scene, shape};
+use crate::lower::{LayerChange, LayerProps, Run, SceneOut, border, scene, shape};
 use crate::model::Model;
 use crate::model::drawables::export_of;
 use crate::model::interact::visual;
@@ -489,11 +489,15 @@ impl Model {
             .copied()
             .unwrap_or(LayerSpec {
                 matrix: kivact_types::geometry3d::Matrix4::IDENTITY,
-                bounds: place.bounds,
                 plane: arvane_protocol::Plane::Flat,
                 backface: kivact_types::paint::BackfaceVisibility::Visible,
                 grid: arvane_protocol::RasterGrid::Target,
             });
+        let bounds = place
+            .step
+            .layer
+            .and_then(|_| self.layer_bounds(place.step.id))
+            .unwrap_or(place.bounds);
         let context = self.painting(pass);
         let effects = place.paint.effects.as_deref();
         let layer_effects = LayerEffects {
@@ -515,7 +519,7 @@ impl Model {
         LayerProps {
             key: LayerKey::Node(place.step.id),
             transform: spec.matrix,
-            bounds: spec.bounds,
+            bounds,
             plane: spec.plane,
             backface: spec.backface,
             grid: spec.grid,
@@ -640,7 +644,7 @@ impl Model {
     fn verify_over(
         &self,
         step: &Step,
-        over: &[D],
+        over: &Run,
         pass: PaintPass,
         engine: &mut arvane_text::TextEngine,
     ) {
@@ -649,7 +653,7 @@ impl Model {
         scratch.begin_record();
         self.draw_over(step, &paint, pass, engine, &mut scratch);
         assert!(
-            scratch.end_record().as_deref() == Some(over),
+            scratch.end_record().as_ref() == Some(over),
             "the kept draw-over of node {:?} is stale",
             step.id
         );

@@ -134,7 +134,9 @@ impl CpuFrameRaster<'_> {
         out: &mut [u8],
         keep: Option<&[bool]>,
     ) -> Result<(), RenderError> {
-        check_mask(scene, keep)?;
+        if let Some(keep) = keep {
+            validate::mask(scene, keep)?;
+        }
         validate::scene(scene, &mut self.caches.validation)?;
         let full = PixelRect {
             x: 0,
@@ -157,7 +159,7 @@ impl CpuFrameRaster<'_> {
         out: &mut [u8],
     ) -> Result<(), RenderError> {
         for &(_, keep) in parts {
-            check_mask(scene, Some(keep))?;
+            validate::mask(scene, keep)?;
         }
         validate::scene(scene, &mut self.caches.validation)?;
         for &(region, keep) in parts {
@@ -244,16 +246,6 @@ impl CpuFrameRaster<'_> {
         self.context.render(target, &mut *self.resources);
         copy_region(&self.scratch[..len], region, frame_width, out);
         Ok(())
-    }
-}
-
-/// Refuse a mask that does not hold one entry per command of `scene`.
-fn check_mask(scene: &RenderScene, keep: Option<&[bool]>) -> Result<(), RenderError> {
-    match keep {
-        Some(keep) if keep.len() != scene.commands.len() => Err(RenderError::InvalidComposition(
-            "the raster mask does not match the scene".into(),
-        )),
-        _ => Ok(()),
     }
 }
 
@@ -468,28 +460,26 @@ mod tests {
     /// a mask of the wrong length is refused before anything is drawn.
     #[test]
     fn a_masked_command_is_not_drawn() {
-        let scene = RenderScene {
-            commands: vec![
-                RenderCmd::Rect {
-                    rect: kivact_types::Rect {
-                        x: 0.0,
-                        y: 0.0,
-                        width: 10.0,
-                        height: 10.0,
-                    },
-                    fill: solid(1.0, 0.0, 0.0),
+        let scene = RenderScene::from(vec![
+            RenderCmd::Rect {
+                rect: kivact_types::Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 10.0,
+                    height: 10.0,
                 },
-                RenderCmd::Rect {
-                    rect: kivact_types::Rect {
-                        x: 10.0,
-                        y: 0.0,
-                        width: 10.0,
-                        height: 10.0,
-                    },
-                    fill: solid(0.0, 0.0, 1.0),
+                fill: solid(1.0, 0.0, 0.0),
+            },
+            RenderCmd::Rect {
+                rect: kivact_types::Rect {
+                    x: 10.0,
+                    y: 0.0,
+                    width: 10.0,
+                    height: 10.0,
                 },
-            ],
-        };
+                fill: solid(0.0, 0.0, 1.0),
+            },
+        ]);
         let masked = raster_with(&scene, Some(&[true, false])).unwrap();
         assert_eq!(pixel(&masked, 5, 5), [255, 0, 0, 255]);
         assert_eq!(pixel(&masked, 15, 5), [0, 0, 0, 0]);

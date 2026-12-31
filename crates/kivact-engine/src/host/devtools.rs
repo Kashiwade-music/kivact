@@ -187,7 +187,7 @@ fn overlay_scene(overlay: &DevtoolsOverlay, engine: &mut TextEngine) -> RenderSc
     for label in &overlay.labels {
         push_label(&mut commands, label.at, &label.text, engine);
     }
-    RenderScene { commands }
+    RenderScene::from(commands)
 }
 
 #[cfg(feature = "devtools")]

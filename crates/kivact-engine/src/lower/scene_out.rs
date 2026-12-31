@@ -15,6 +15,7 @@
 //!   current space. Clips and items are kept in layer space.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use arvane_protocol::{
     CompositeLayer, Composition, Group, LayerEffects, LayerItem, LayerKey, PieceKey, Plane,
@@ -151,7 +152,6 @@ pub(crate) enum LayerChange {
     Untracked,
 }
 
-// xtask-allow(state): reopen and deepest track the chunk's open groups; touched says a command not kept from the last frame reached it (SceneOut::push); first names the open chunk's opener only while the chunk is non-empty; independent
 /// A layer under construction: its properties, the clips its parent
 /// applies, its finished pieces and the open chunk.
 #[derive(Debug)]
@@ -159,19 +159,21 @@ struct Layer {
     props: LayerProps,
     clips: Vec<Outline>,
     pieces: Vec<Piece>,
+    /// The groups the last split closed and the open chunk opens again: its first commands, when it
+    /// draws anything.
+    head: Vec<D>,
+    /// The finished runs of the open chunk, between `head` and `tail`.
     chunk: RenderScene,
+    /// The commands of the open chunk after its last run.
+    tail: Vec<D>,
     stack: Vec<Opened>,
     space: Affine,
-    deepest: usize,
     /// The key of this layer as a child of its parent (the root's is unused).
     key: PieceKey,
     /// The node of the open chunk's first command (read only while the chunk is not empty).
     first: NodeId,
     /// How many pieces and items each node opened in this layer this frame.
     opened: HashMap<NodeId, u32>,
-    /// The groups of `stack` are to be opened again at the start of the
-    /// next chunk (a split closed them).
-    reopen: bool,
     /// A command not kept from the last frame reached the layer.
     touched: bool,
 }
@@ -183,14 +185,14 @@ impl Layer {
             props,
             clips,
             pieces: Vec::new(),
+            head: Vec::new(),
             chunk: RenderScene::default(),
+            tail: Vec::new(),
             stack: Vec::new(),
             space: Affine::IDENTITY,
-            deepest: 0,
             key,
             first: NodeId(0),
             opened: HashMap::new(),
-            reopen: false,
             touched: false,
         }
     }
@@ -205,10 +207,7 @@ impl Layer {
 
     /// Append `command`, drawn for `node`, to the chunk, keeping the groups it opens or closes.
     fn push(&mut self, command: D, node: NodeId) {
-        if self.chunk.commands.is_empty() {
-            self.first = node;
-        }
-        self.reopen_pending();
+        self.begin(node);
         match &command {
             D::PushTransform(t) => self.open(Opened::Transform(*t)),
             D::PushClip(r) => self.open(Opened::Clip {
@@ -219,7 +218,29 @@ impl Layer {
             D::PopTransform | D::PopClip | D::PopGroup => self.close(),
             _ => {}
         }
-        self.chunk.commands.push(command);
+        self.tail.push(command);
+    }
+
+    /// Append `run`, drawn for `node`, to the chunk, shared with whoever keeps it.
+    fn push_run(&mut self, run: &Run, node: NodeId) {
+        self.begin(node);
+        self.end_run();
+        self.chunk.append(&run.commands);
+    }
+
+    /// `node` draws the next command: the first one of a chunk names it.
+    fn begin(&mut self, node: NodeId) {
+        if self.chunk.is_empty() && self.tail.is_empty() {
+            self.first = node;
+        }
+    }
+
+    /// Finish the run the last commands are in, so that it can be shared.
+    fn end_run(&mut self) {
+        if !self.tail.is_empty() {
+            self.chunk
+                .push_run(Arc::new(std::mem::take(&mut self.tail)));
+        }
     }
 
     /// Keep `opened` on the stack and move the space.
@@ -228,7 +249,6 @@ impl Layer {
             self.space = t.then(self.space);
         }
         self.stack.push(opened);
-        self.deepest = self.deepest.max(self.stack.len());
     }
 
     /// Drop the innermost open group or clip (a pop without one is ignored:
@@ -257,28 +277,35 @@ impl Layer {
     }
 
     /// Close the open chunk into a piece (nothing when it is empty). When
-    /// `reopen`, the groups it had open are opened again by the next command
-    /// in a new chunk, which the next piece follows.
+    /// `reopen`, the next chunk, which the next piece follows, opens again the
+    /// groups this one had open.
     fn split(&mut self, reopen: bool) {
-        let mut chunk = std::mem::take(&mut self.chunk);
-        if !chunk.commands.is_empty() {
-            chunk
-                .commands
-                .extend(self.stack.iter().rev().map(Opened::close));
-            let key = self.next_key(self.first);
-            self.pieces.push(Piece::Raster(chunk, key));
+        self.end_run();
+        let next = if reopen {
+            self.stack.iter().map(Opened::open).collect()
+        } else {
+            Vec::new()
+        };
+        let head = std::mem::replace(&mut self.head, next);
+        let chunk = std::mem::take(&mut self.chunk);
+        if chunk.is_empty() {
+            return;
         }
-        self.reopen = reopen && !self.stack.is_empty();
+        let closed: Vec<D> = self.stack.iter().rev().map(Opened::close).collect();
+        let whole = around(head, &chunk, closed);
+        let key = self.next_key(self.first);
+        self.pieces.push(Piece::Raster(whole, key));
     }
+}
 
-    /// Open again, at the start of a new chunk, the groups a split closed.
-    fn reopen_pending(&mut self) {
-        if std::mem::take(&mut self.reopen) {
-            self.chunk
-                .commands
-                .extend(self.stack.iter().map(Opened::open));
-        }
-    }
+/// `scene` between the commands `before` and `after` it.
+fn around(before: Vec<D>, scene: &RenderScene, after: Vec<D>) -> RenderScene {
+    let run = |commands: Vec<D>| (!commands.is_empty()).then(|| Arc::new(commands));
+    run(before)
+        .into_iter()
+        .chain(scene.runs().iter().cloned())
+        .chain(run(after))
+        .collect()
 }
 
 /// The group `g` as an open entry: a clip-only group keeps its clip
@@ -295,12 +322,53 @@ fn group_opened(g: &Group, space: Affine) -> Opened {
     }
 }
 
-/// A node's drawing being recorded for the draw cache.
-#[derive(Debug, Default)]
-struct Recording {
-    commands: Vec<D>,
-    /// A layer, an item, a drawable or pixels were drawn: it cannot be replayed.
-    spoiled: bool,
+/// Commands kept to be drawn again, shared with every scene that draws them: a part of a node's
+/// drawing, or a lowered canvas scene. Every group they open they close.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Run {
+    commands: RenderScene,
+    /// The most groups and clips open at once in it.
+    depth: usize,
+    /// It draws pixels, whose use every frame reports (see [`holds_pixels`]).
+    pixels: bool,
+}
+
+impl Run {
+    /// The run of `commands`; `None` when they leave a group open or close one they did not open.
+    pub(crate) fn of(commands: RenderScene) -> Option<Run> {
+        let (mut open, mut depth, mut pixels) = (0_usize, 0, false);
+        for command in commands.iter() {
+            match command {
+                D::PushTransform(_) | D::PushClip(_) | D::PushGroup(_) => open += 1,
+                D::PopTransform | D::PopClip | D::PopGroup => open = open.checked_sub(1)?,
+                _ => {}
+            }
+            depth = depth.max(open);
+            pixels |= holds_pixels(command);
+        }
+        (open == 0).then_some(Run {
+            commands,
+            depth,
+            pixels,
+        })
+    }
+
+    /// The most groups and clips open at once in it.
+    pub(crate) fn depth(&self) -> usize {
+        self.depth
+    }
+}
+
+/// Whether what is drawn now is recorded for the draw cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Recording {
+    /// Nothing is recorded.
+    Off,
+    /// The commands of the open chunk are, from its run `from` on.
+    On { from: usize },
+    /// They were, until a layer, an item or a drawable was drawn, or a scene could not draw all of
+    /// itself: that cannot be replayed.
+    Spoiled,
 }
 
 /// Whether `command` draws pixels the asset store hands out for this
@@ -332,7 +400,6 @@ fn holds_pixels(command: &D) -> bool {
     }
 }
 
-// xtask-allow(state): keeping marks the commands kept from the last frame (set_keeping); independent
 /// Draw commands and composition pieces being built in paint order. The
 /// open layers form a stack; the root layer is never closed.
 #[derive(Debug)]
@@ -342,7 +409,7 @@ pub(crate) struct SceneOut {
     node: NodeId,
     owner: (NodeId, u8),
     ordinal: u32,
-    recording: Option<Recording>,
+    recording: Recording,
     /// The next commands are kept from the last frame (not new).
     keeping: bool,
 }
@@ -358,7 +425,7 @@ impl Default for SceneOut {
             node: NodeId(0),
             owner: (NodeId(0), 0),
             ordinal: 0,
-            recording: None,
+            recording: Recording::Off,
             keeping: false,
         }
     }
@@ -411,49 +478,57 @@ impl SceneOut {
         }
     }
 
-    /// Append `command` to the innermost open layer (and to the recording).
+    /// Append `command` to the innermost open layer.
     pub(crate) fn push(&mut self, command: D) {
-        if let Some(recording) = &mut self.recording {
-            if holds_pixels(&command) {
-                recording.spoiled = true;
-            } else {
-                recording.commands.push(command.clone());
-            }
-        }
+        self.touch();
+        let node = self.node;
+        self.top().push(command, node);
+    }
+
+    /// The next command reaches the innermost layer, which is new unless it is kept.
+    fn touch(&mut self) {
         if !self.keeping {
             self.top().touched = true;
         }
-        let node = self.node;
-        self.top().push(command, node);
     }
 
     /// Start recording what the next commands draw (one recording at a time).
     pub(crate) fn begin_record(&mut self) {
         debug_assert!(
-            self.recording.is_none(),
+            self.recording == Recording::Off,
             "invariant: one recording at a time"
         );
-        self.recording = Some(Recording::default());
+        let top = self.top();
+        top.end_run();
+        let from = top.chunk.runs().len();
+        self.recording = Recording::On { from };
     }
 
-    /// The commands drawn since `begin_record`, or `None` when they cannot
-    /// be replayed (see `Recording::spoiled`).
-    pub(crate) fn end_record(&mut self) -> Option<Vec<D>> {
-        let recording = self.recording.take()?;
-        (!recording.spoiled).then_some(recording.commands)
+    /// The commands drawn since `begin_record`, or `None` when they cannot be replayed: they draw
+    /// pixels, or see [`Recording::Spoiled`].
+    pub(crate) fn end_record(&mut self) -> Option<Run> {
+        let Recording::On { from } = std::mem::replace(&mut self.recording, Recording::Off) else {
+            return None;
+        };
+        let top = self.top();
+        top.end_run();
+        Run::of(top.chunk.runs().iter().skip(from).cloned().collect()).filter(|run| !run.pixels)
     }
 
-    /// Draw `commands` again, as recorded.
-    pub(crate) fn replay(&mut self, commands: &[D]) {
-        for command in commands {
-            self.push(command.clone());
+    /// Draw the commands of `run` again.
+    pub(crate) fn replay(&mut self, run: &Run) {
+        if run.commands.is_empty() {
+            return;
         }
+        self.touch();
+        let node = self.node;
+        self.top().push_run(run, node);
     }
 
     /// What is being recorded cannot be replayed.
     pub(crate) fn spoil(&mut self) {
-        if let Some(recording) = &mut self.recording {
-            recording.spoiled = true;
+        if self.recording != Recording::Off {
+            self.recording = Recording::Spoiled;
         }
     }
 
@@ -467,11 +542,6 @@ impl SceneOut {
     /// The groups and clips open in the innermost layer's chunk.
     pub(crate) fn open(&self) -> usize {
         self.top_ref().stack.len()
-    }
-
-    /// The most groups and clips that were open at once in one layer.
-    pub(crate) fn deepest(&self) -> usize {
-        self.top_ref().deepest
     }
 
     /// The space of the innermost layer's chunk (layer space → chunk space).
@@ -488,9 +558,7 @@ impl SceneOut {
     /// innermost layer's space. Its commands follow until `close_layer`.
     pub(crate) fn open_layer(&mut self, props: LayerProps) {
         self.spoil();
-        if !self.keeping {
-            self.top().touched = true;
-        }
+        self.touch();
         let node = self.node;
         let parent = self.top();
         let clips = parent.clips();
@@ -519,9 +587,7 @@ impl SceneOut {
     /// Add the item that `make` builds from its key to the innermost layer, between its chunks.
     pub(crate) fn item(&mut self, make: impl FnOnce(PieceKey) -> LayerItem) {
         self.spoil();
-        if !self.keeping {
-            self.top().touched = true;
-        }
+        self.touch();
         let node = self.node;
         let top = self.top();
         top.split(true);
@@ -534,9 +600,7 @@ impl SceneOut {
     /// clips. The root layer takes the drawable's transform.
     pub(crate) fn drawable(&mut self, layers: Vec<CompositeLayer>, at: Point) {
         self.spoil();
-        if !self.keeping {
-            self.top().touched = true;
-        }
+        self.touch();
         let node = self.node;
         let top = self.top();
         let clips = top.clips();
@@ -556,10 +620,11 @@ impl SceneOut {
     /// the coverage or the fallback of an item.
     pub(crate) fn within_open(&self, scene: RenderScene) -> RenderScene {
         let top = self.top_ref();
-        let mut commands: Vec<D> = top.stack.iter().map(Opened::open).collect();
-        commands.extend(scene.commands);
-        commands.extend(top.stack.iter().rev().map(Opened::close));
-        RenderScene { commands }
+        around(
+            top.stack.iter().map(Opened::open).collect(),
+            &scene,
+            top.stack.iter().rev().map(Opened::close).collect(),
+        )
     }
 
     /// The composition of the root layer of `size` logical pixels, with
@@ -607,14 +672,14 @@ impl SceneOut {
             return RenderScene::default();
         };
         root.split(false);
-        let mut commands = Vec::new();
+        let mut whole = RenderScene::default();
         for piece in root.pieces {
             match piece {
-                Piece::Raster(scene, _) => commands.extend(scene.commands),
+                Piece::Raster(scene, _) => whole.append(&scene),
                 _ => debug_assert!(false, "invariant: a plain scene has no items or layers"),
             }
         }
-        RenderScene { commands }
+        whole
     }
 }
 
@@ -688,4 +753,73 @@ fn flatten(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    //! Role: Tests of recording and replaying a node's drawing.
+    use super::*;
+
+    /// A clip in a transform; the transform is left open.
+    fn clip() -> [D; 3] {
+        [
+            D::PushTransform(Affine::translate(5.0, 5.0)),
+            D::PushClip(Rect::new(0.0, 0.0, 10.0, 10.0)),
+            D::PopClip,
+        ]
+    }
+
+    /// A replayed drawing is the recorded one, not a copy, and the scene is the same as when the
+    /// commands are drawn again.
+    #[test]
+    fn a_replay_shares_the_recorded_commands() {
+        let mut out = SceneOut::default();
+        out.begin_record();
+        out.extend(clip());
+        out.push(D::PopTransform);
+        let run = out.end_record().expect("a balanced drawing is recorded");
+        let holders = Arc::strong_count(&run.commands.runs()[0]);
+        out.replay(&run);
+        assert_eq!(Arc::strong_count(&run.commands.runs()[0]), holders + 1);
+
+        let mut drawn = SceneOut::default();
+        for _ in 0..2 {
+            drawn.extend(clip());
+            drawn.push(D::PopTransform);
+        }
+        assert_eq!(out.into_scene(), drawn.into_scene());
+    }
+
+    /// A chunk after an item opens again what was open before it; a drawing recorded there holds
+    /// its own commands only.
+    #[test]
+    fn a_recording_after_a_split_holds_its_own_commands() {
+        let mut out = SceneOut::default();
+        out.extend(clip());
+        out.top().split(true);
+        out.begin_record();
+        out.extend(clip());
+        out.push(D::PopTransform);
+        let run = out.end_record().expect("a balanced drawing is recorded");
+        assert_eq!((run.commands.len(), run.depth), (4, 2));
+        out.push(D::PopTransform);
+        out.top().split(false);
+        let Some(Piece::Raster(scene, _)) = out.top_ref().pieces.last() else {
+            panic!("the chunk after the split is drawn");
+        };
+        assert_eq!(scene.len(), 6);
+    }
+
+    /// A drawing that leaves a group open, or that an item spoiled, is not recorded.
+    #[test]
+    fn only_a_whole_drawing_is_recorded() {
+        let mut out = SceneOut::default();
+        out.begin_record();
+        out.extend(clip());
+        assert_eq!(out.end_record(), None);
+        out.push(D::PopTransform);
+        out.begin_record();
+        out.spoil();
+        assert_eq!(out.end_record(), None);
+    }
 }

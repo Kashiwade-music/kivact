@@ -320,6 +320,51 @@ fn main() -> kivact::Result<()> {
 
 キャンバスをアニメーションさせるには、`frame_loop` や `animated` でシグナルを動かし、クロージャでそのシグナルを読みます。[値と要素をアニメーションさせる](animation.md) を参照してください。
 
+## 大きなキャンバスを動かす
+
+大きな絵が動くだけのとき（地図、ノードエディターなど）は、クロージャの中で位置を読まないでください。1 歩動くたびに全体を描き直すことになります。代わりに `translate` でキャンバスを動かし、`will_change(WillChange::Transform)` を付けます。Kivact は描いた画素を保ち、1 歩ごとに、新しく見える部分だけを描きます。
+
+```rust,no_run
+use kivact::platform::scale_factor;
+use kivact::prelude::*;
+use kivact::style::WillChange;
+use kivact::view::canvas;
+
+#[component]
+fn map() -> impl Element {
+    let pan = signal(0.0_f64);
+    let world = canvas(|draw, size| {
+        for i in 0..200 {
+            let x = f64::from(i) * 20.0;
+            draw.fill_rect(Rect::new(x, 0.0, 1.0, size.height), color::ACCENT);
+        }
+    })
+    .style(move || {
+        let scale = scale_factor().get();
+        let x = (pan.get() * scale).round() / scale; // a whole device pixel
+        style()
+            .size(4000, 300)
+            .translate(x, 0.0)
+            .will_change(WillChange::Transform)
+    });
+    node()
+        .child(world)
+        .on_wheel(move |e: WheelEvent| {
+            pan.update(|x| *x += e.delta().x);
+            Handled::Yes
+        })
+        .style(style().size(600, 300).overflow(Overflow::Hidden))
+}
+
+fn main() -> kivact::Result<()> {
+    App::new("Map").run(map)
+}
+```
+
+位置は、上の例のようにデバイスの画素の単位に丸めてください。保った画素をそのまま写せるので、速く、ぼやけません。
+
+中身が毎フレーム変わるキャンバスには `will_change` を付けないでください。変わる部分は、動かない絵の上に重ねた 2 枚目のキャンバスに分けると、変わったときにそのキャンバスだけが描き直されます。
+
 ## 描いた部分をクリック可能にし、アクセシブルにする
 
 キャンバスは 1 つのノードです。描いたピクセルには、*リージョン*として宣言するまで、ポインター・キーボード・スクリーンリーダーにとっての意味がありません。リージョンは、形（当たり判定）、アクセシブルなロールと名前、ハンドラを持ちます。手順は 2 つです。

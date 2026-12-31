@@ -263,10 +263,20 @@ fn close(groups: &mut Vec<Open>, group: Open) -> Result<bool, RenderError> {
     }
 }
 
+/// Refuse a mask that does not hold one entry per command of `scene`.
+pub(crate) fn mask(scene: &RenderScene, keep: &[bool]) -> Result<(), RenderError> {
+    if keep.len() == scene.len() {
+        return Ok(());
+    }
+    Err(RenderError::InvalidComposition(
+        "the raster mask does not match the scene".into(),
+    ))
+}
+
 /// Checks `scene` whole: every command valid, groups balanced and nested.
 pub(crate) fn scene(scene: &RenderScene, fonts: &mut Fonts) -> Result<(), RenderError> {
     let mut groups: Vec<Open> = Vec::new();
-    for command in &scene.commands {
+    for command in scene.iter() {
         let valid = match command {
             primitive_commands!() => validate_primitive(command)?,
             content_commands!() => validate_content(command, fonts)?,

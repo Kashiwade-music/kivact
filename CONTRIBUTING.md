@@ -109,7 +109,7 @@ for c in kivact kivact-offscreen arvane-render arvane-compose kivact-style; do c
 tree=$(mktemp) && cargo tree -e normal -p kivact --no-default-features --prefix none > "$tree" && ! grep -Eq '^wgpu(-[a-z-]+)? v' "$tree"
 dev/tools/window-lock.sh --timeout 5400 -- env KIVACT_TEST_GPU=1 KIVACT_TEST_MIRROR=required cargo test -p kivact-public-api-tests --test e2e_core --all-features -- --test-threads=1
 dev/tools/window-lock.sh --timeout 5400 -- env KIVACT_TEST_GPU=1 KIVACT_TEST_MIRROR=required cargo test -p kivact-public-api-tests --test e2e_native --all-features -- --test-threads=1
-dev/tools/window-lock.sh --timeout 5400 -- env KIVACT_TEST_GPU=1 KIVACT_TEST_MIRROR=required cargo test -p kivact-test --test screen -- gpu:: --test-threads=1
+dev/tools/window-lock.sh --timeout 5400 -- env KIVACT_TEST_GPU=1 KIVACT_TEST_MIRROR=required cargo test -p kivact-test -p kivact --features kivact/gpu --test screen -- gpu:: --test-threads=1
 dev/tools/check-features.sh
 ```
 

@@ -22,7 +22,7 @@ const SIZE: (u32, u32) = (1024, 1024);
 /// A composition of one root layer whose only item is a raster scene of `N`
 /// squares; the square `recolored` (an index) is drawn in another colour.
 fn root_only(content_version: u64, recolored: Option<usize>) -> Composition {
-    let commands = (0..N)
+    let commands: Vec<RenderCmd> = (0..N)
         .map(|i| {
             let (col, row) = (i % 25, i / 25);
             let red = if recolored == Some(i) { 0.9 } else { 0.2 };
@@ -47,7 +47,7 @@ fn root_only(content_version: u64, recolored: Option<usize>) -> Composition {
         effects: LayerEffects::default(),
         content_version,
         items: vec![LayerItem::Raster {
-            scene: RenderScene { commands },
+            scene: RenderScene::from(commands),
             key: PieceKey {
                 node: NodeId(0),
                 n: 0,
@@ -99,17 +99,15 @@ fn each_scene_is_hashed_once_and_a_kept_layer_never() {
 /// A raster item of one solid square covering `rect`, at position `n` of its layer.
 fn raster(rect: Rect, n: u32) -> LayerItem {
     LayerItem::Raster {
-        scene: RenderScene {
-            commands: vec![RenderCmd::FillShape {
-                shape: Outline::Rect(rect),
-                paint: RasterPaint::Solid(Rgba {
-                    r: 0.2,
-                    g: 0.5,
-                    b: 0.3,
-                    a: 1.0,
-                }),
-            }],
-        },
+        scene: RenderScene::from(vec![RenderCmd::FillShape {
+            shape: Outline::Rect(rect),
+            paint: RasterPaint::Solid(Rgba {
+                r: 0.2,
+                g: 0.5,
+                b: 0.3,
+                a: 1.0,
+            }),
+        }]),
         key: PieceKey { node: NodeId(0), n },
     }
 }
