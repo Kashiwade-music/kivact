@@ -7,6 +7,10 @@
 //!   over (Arvane's shaping, `text_geometry`).
 //! - A press carries its click count (Arvane counts it from the system's
 //!   double-click settings).
+//! - The presses of one double (or triple) click belong to the layer of the
+//!   window (its content or one overlay) the first of them landed in. A later
+//!   one that lands in another layer does nothing: it dismisses, focuses,
+//!   presses and scrolls nothing, and no listener gets it.
 //! - The mouse is always followed (`PointerId::MOUSE`); its moves, buttons
 //!   and wheel go on whatever contacts are down. A press on a scrollbar makes
 //!   the mouse's gesture a `MouseGesture::Scrollbar` until the primary release.
@@ -30,14 +34,14 @@
 //!   hit or its nearest ancestor that listens); moving between nodes inside
 //!   that listener sends neither, only `Over`. A drop ends it.
 
-use super::state::{MouseGesture, ScrollDrag};
+use super::state::{Layer, MouseGesture, ScrollDrag};
 use crate::PointerSpace;
 use crate::contract::{HostEvent, InputFlag};
 use crate::model::Model;
 use kivact_types::PointerSample;
 use kivact_types::{
-    ButtonPress, FilePhase, Modifiers, MouseButton, Point, PointerButtons, PointerId, PointerKind,
-    PointerPhase,
+    ButtonPress, FilePhase, Modifiers, MouseButton, NodeId, Point, PointerButtons, PointerId,
+    PointerKind, PointerPhase,
 };
 
 impl Model {
@@ -185,14 +189,19 @@ impl Model {
             return;
         }
         let hit = self.hit(at);
+        let captured = self
+            .pointer
+            .state
+            .track(PointerId::MOUSE)
+            .capture()
+            .is_some();
+        // A press of a chord goes to its capture, wherever it lands.
+        if pressed && self.leaves_click_layer(input.kind, press, hit) && !captured {
+            return;
+        }
         if pressed
             && button == MouseButton::Primary
-            && self
-                .pointer
-                .state
-                .track(PointerId::MOUSE)
-                .capture()
-                .is_none()
+            && !captured
             && let Some(id) = hit
         {
             let local = self.pointer_local(id, at);
@@ -238,6 +247,31 @@ impl Model {
         self.sync();
     }
 
+    /// Whether `press` over `hit` goes on with a click sequence that began in
+    /// another layer of the window: a click opened or closed an overlay under
+    /// the pointer, and the next click of the same double click was meant for
+    /// what was there before. Such a press does nothing. The first press of a
+    /// sequence says where the sequence belongs.
+    fn leaves_click_layer(
+        &mut self,
+        kind: PointerKind,
+        press: ButtonPress,
+        hit: Option<NodeId>,
+    ) -> bool {
+        let layer = hit
+            .and_then(|hit| self.overlay_of(hit))
+            .map_or(Layer::Content, Layer::Overlay);
+        let began = if kind == PointerKind::Mouse {
+            &mut self.pointer.state.mouse_clicks
+        } else {
+            &mut self.pointer.state.tap_clicks
+        };
+        if press.clicks <= 1 {
+            *began = layer;
+        }
+        *began != layer
+    }
+
     /// Every pointer capture is lost (the window was deactivated): each
     /// pointer's drag ends with `Cancel` where that pointer last was,
     /// nothing stays hovered, and the contacts end.
@@ -274,7 +308,7 @@ impl Model {
         let at = input.position;
         let known = self.pointer.state.tracks.contains_key(&id.0);
         match input.phase {
-            PointerPhase::Down(_) => {
+            PointerPhase::Down(press) => {
                 if id == PointerId::MOUSE {
                     return;
                 }
@@ -285,10 +319,12 @@ impl Model {
                 }
                 self.begin_pointer(&input, at);
                 let hit = self.hit(at);
-                let space = PointerSpace::new(at, engine);
-                self.pointer_down(&input, hit, &space);
-                if input.kind == PointerKind::Touch {
-                    self.touch_candidate(&input, hit, at);
+                if !self.leaves_click_layer(input.kind, press, hit) {
+                    let space = PointerSpace::new(at, engine);
+                    self.pointer_down(&input, hit, &space);
+                    if input.kind == PointerKind::Touch {
+                        self.touch_candidate(&input, hit, at);
+                    }
                 }
             }
             _ if !known => return,

@@ -352,7 +352,7 @@ fn app() -> impl Element {
 
 環境の読み取りとサービスは、呼び出した owner のウィンドウを対象にします。main window ではありません。`window_size`・`scale_factor`・`is_fullscreen`・`safe_area`・`keyboard_inset`・`theme_hint`・`is_surface_active`・`is_motion_reduced`・`pointer_settings` と、`request_window_size`・`set_fullscreen`・`set_window_visible`・`focus_window`・ファイルダイアログ（ダイアログの親）です。ハンドラーやコールバックは、実行されるウィンドウではなく、作られたウィンドウに属します。そのウィンドウの content の中で作ってください。
 
-`platform::focus_window()` は、呼び出した owner のウィンドウを前面に出し、キーボードのフォーカスを与えます。
+`platform::focus_window()` は、呼び出した owner のウィンドウを前面に出し、キーボードのフォーカスを与えます。最小化したウィンドウは元に戻ります。
 
 ```rust,no_run
 use kivact::platform;

@@ -32,6 +32,9 @@
 //!   procedure may still run with it.
 //! - Nothing here panics (a panic cannot unwind out of a window procedure).
 //!
+//! `WM_PAINT` with an update region notes that the system lost the window's
+//! content, so that the redraw shows all of it (`WinitWindow::repaint_lost`).
+//!
 //! `WM_SETTINGCHANGE` reads the system's settings again: the double-click
 //! time and distance (`GetDoubleClickTime`, `SM_CXDOUBLECLK` /
 //! `SM_CYDOUBLECLK`), the lines and characters a wheel notch scrolls
@@ -60,7 +63,7 @@
 use std::rc::Rc;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
+use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, GetUpdateRect, ScreenToClient};
 use windows_sys::Win32::UI::Input::Ime::{
     IMECHARPOSITION, IMR_CONFIRMRECONVERTSTRING, IMR_DOCUMENTFEED, IMR_QUERYCHARPOSITION,
     IMR_RECONVERTSTRING, RECONVERTSTRING,
@@ -75,9 +78,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     PEN_MASK_TILT_Y, POINTER_MESSAGE_FLAG_CANCELED, PT_PEN, PT_TOUCH, SM_CXDOUBLECLK,
     SM_CYDOUBLECLK, SPI_GETCLIENTAREAANIMATION, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
     SetTimer, SystemParametersInfoW, WM_IME_REQUEST, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERDOWN,
-    WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER,
-    WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT,
+    WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
@@ -247,6 +250,8 @@ unsafe extern "system" fn subclass(
                 input.wake(WakeReasons::CLIENT);
             }
         }
+        // winit reports every paint message as the same redraw request.
+        WM_PAINT if has_update_region(hwnd) => input.content_lost.put(()),
         WM_SETTINGCHANGE => {
             if read_settings(input) {
                 input.env_changed.put(());
@@ -281,6 +286,15 @@ unsafe extern "system" fn subclass(
     // SAFETY: forwards the message down the chain, as every subclass
     // procedure must.
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+}
+
+/// Whether the system wants a part of `hwnd` painted again. A redraw the
+/// application asked for (winit's `RDW_INTERNALPAINT`) has no such part.
+fn has_update_region(hwnd: HWND) -> bool {
+    // SAFETY: a plain query of the procedure's live window; without a
+    // rectangle to fill it only says whether the region is empty, and
+    // `bErase` 0 sends no message.
+    unsafe { GetUpdateRect(hwnd, std::ptr::null_mut(), 0) != 0 }
 }
 
 /// Read the system's settings again into `input` (`WM_SETTINGCHANGE`);

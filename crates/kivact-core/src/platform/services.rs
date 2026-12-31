@@ -145,9 +145,10 @@ pub fn set_fullscreen(on: bool) -> impl Future<Output = Result<(), UiError>> + '
 }
 
 /// Bring the window of the calling owner to the front and give it the
-/// keyboard focus. Best effort: the platform may refuse (Windows may only
-/// flash the taskbar entry; Wayland has no way to raise a window). Needs no
-/// capability. `ErrorKind::Unsupported` in an embedded editor.
+/// keyboard focus. A minimized window is restored. Best effort: the platform
+/// may refuse (Windows may only flash the taskbar entry; Wayland has no way to
+/// raise a window). Needs no capability. `ErrorKind::Unsupported` in an
+/// embedded editor.
 #[track_caller]
 pub fn focus_window() -> impl Future<Output = Result<(), UiError>> + 'static {
     let slot = ask_platform(

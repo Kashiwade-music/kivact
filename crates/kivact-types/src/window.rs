@@ -40,8 +40,9 @@ pub enum WindowMode {
 /// Where a window opens, relative to its parent window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum WindowPlacement {
-    /// Where the platform puts it (the main window: centered on the primary
-    /// monitor's work area, as today).
+    /// The main window: centered on the primary monitor's work area. Another
+    /// window: where the platform puts it, or one title bar down and right of
+    /// the newest open window with the same parent.
     #[default]
     Auto,
     /// Centered over the parent window.
