@@ -326,28 +326,41 @@ fn blend_row(dst: &mut [u8], src: &[u8]) {
     let (src_blocks, src_rest) = src.as_chunks::<BLEND_BLOCK>();
     for (d, s) in dst_blocks.iter_mut().zip(src_blocks) {
         let (pixels, _) = s.as_chunks::<4>();
-        let every = pixels.iter().fold(u8::MAX, |all, px| all & px[3]);
-        if every == u8::MAX {
+        let (any, every) = pixels.iter().fold((0, u32::MAX), |(any, every), px| {
+            let px = u32::from_le_bytes(*px);
+            (any | px, every & px)
+        });
+        if every >> 24 == 255 {
             *d = *s;
-        } else if s.iter().fold(0, |any, byte| any | byte) != 0 {
-            blend_pixels(d, s);
+        } else if any != 0 {
+            blend_block(d, s);
         }
     }
-    blend_pixels(dst_rest, src_rest);
+    let (mut d, mut s) = ([0; BLEND_BLOCK], [0; BLEND_BLOCK]);
+    d[..dst_rest.len()].copy_from_slice(dst_rest);
+    s[..src_rest.len()].copy_from_slice(src_rest);
+    blend_block(&mut d, &s);
+    dst_rest.copy_from_slice(&d[..dst_rest.len()]);
 }
 
 /// Integer source-over of whole pixels: `s + d · (255 − a) / 255`, rounded to nearest.
-#[inline]
-fn blend_pixels(dst: &mut [u8], src: &[u8]) {
-    let (dst, _) = dst.as_chunks_mut::<4>();
-    let (src, _) = src.as_chunks::<4>();
-    for (d, s) in dst.iter_mut().zip(src) {
-        let under = 255 - u16::from(s[3]);
-        for (d, s) in d.iter_mut().zip(s) {
-            let scaled = u16::from(*d) * under + 127;
-            // Exactly `scaled / 255` for every value a `u8 · u8 + 127` takes.
-            *d = s.saturating_add(((scaled + 1 + (scaled >> 8)) >> 8) as u8);
-        }
+fn blend_block(dst: &mut [u8; BLEND_BLOCK], src: &[u8; BLEND_BLOCK]) {
+    // What each channel lets through, in its own byte: every channel is then worked out alike.
+    let mut left = [0; BLEND_BLOCK];
+    for (left, px) in left
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(src.as_chunks::<4>().0)
+    {
+        let one = !u32::from_le_bytes(*px) >> 24;
+        let two = one | (one << 8);
+        *left = (two | (two << 16)).to_le_bytes();
+    }
+    for ((d, s), left) in dst.iter_mut().zip(src).zip(left) {
+        let scaled = u16::from(*d) * u16::from(left) + 127;
+        // Exactly `scaled / 255` for every value a `u8 · u8 + 127` takes.
+        *d = s.saturating_add(((scaled + 1 + (scaled >> 8)) >> 8) as u8);
     }
 }
 
@@ -443,4 +456,36 @@ pub(crate) fn clip_span((x0, x1, y0, y1): (i64, i64, i64, i64), size: (u32, u32)
         y0.clamp(0, h) as u32,
         y1.clamp(0, h) as u32,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    //! Role: Tests of the integer blend against its formula.
+    use super::{BLEND_BLOCK, blend_row};
+
+    #[test]
+    fn blending_rounds_every_channel_to_nearest_and_stops_at_255() {
+        let expected = |under: u8, over: u8, alpha: u8| {
+            let left = (f64::from(under) * f64::from(255 - alpha) / 255.0).round();
+            (left as u32 + u32::from(over)).min(255) as u8
+        };
+        for alpha in 0..=255_u8 {
+            for under in 0..=255_u8 {
+                // A color over its alpha is not a premultiplied one: its sum stops at 255.
+                for over in [0, alpha / 2, alpha, 255] {
+                    let (dst, src) = ([under, 255 - under, 7, under], [over, 0, over, alpha]);
+                    let blended =
+                        std::array::from_fn::<u8, 4, _>(|i| expected(dst[i], src[i], alpha));
+                    // A block and a rest that is shorter than one.
+                    let mut row = dst.repeat(BLEND_BLOCK / 4 + 1);
+                    blend_row(&mut row, &src.repeat(BLEND_BLOCK / 4 + 1));
+                    assert!(
+                        row.as_chunks::<4>().0.iter().all(|px| *px == blended),
+                        "{src:?} over {dst:?}: {:?}, not {blended:?}",
+                        &row[..4]
+                    );
+                }
+            }
+        }
+    }
 }
