@@ -193,6 +193,24 @@ fn a_chunk_composites_only_what_it_draws() {
     );
 }
 
+/// Ops into one target go a band of rows at a time: the rows of every band get all of them, in
+/// order, though the parts of the L begin and end inside a band.
+#[test]
+fn every_row_gets_every_op_in_order() {
+    let size = (800, 600);
+    let mut compositor = CpuCompositor::new();
+    compositor
+        .frame(&l_layers(), size, 1.0)
+        .expect("the frame draws");
+    for y in 0..size.1 {
+        for x in 0..size.0 {
+            let blue = (x >= 600 && y < 580) || y >= 575;
+            let expected = if blue { [0.0, 0.0, 1.0, 1.0] } else { [1.0; 4] };
+            assert_eq!(compositor.output.get(x, y), expected, "({x}, {y})");
+        }
+    }
+}
+
 /// A clip that is a rectangle on whole pixels limits the draws to its pixels: the plan rasters no
 /// coverage chunk for it, and the frame is the one the coverage of the same polygon gives.
 #[test]
