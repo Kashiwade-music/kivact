@@ -7,7 +7,7 @@ use super::pipelines::{SHADER_BLEND, Words, buffer, composite_slot};
 use super::state::GpuContext;
 use crate::RenderError;
 use crate::cache::ChunkKey;
-use crate::plan::{DrawOp, Source};
+use crate::plan::{Cover, DrawOp, Source};
 use kivact_types::geometry::{Point, Rect};
 use kivact_types::geometry3d::{Polygon, Projective};
 use kivact_types::pixel::BlendMode;
@@ -40,9 +40,12 @@ impl GpuContext {
             return Ok(());
         };
         let edges = edge_data(&op.polygon, &op.split_edges);
-        let coverage = match op.coverage {
-            Some(key) => Some(self.chunk_view(&key)?),
-            None => None,
+        let (clip, coverage) = match op.cover {
+            Cover::Whole => (None, None),
+            // A scissor of no pixels draws nothing.
+            Cover::Pixels(r) if r.width == 0 || r.height == 0 => return Ok(()),
+            Cover::Pixels(r) => (Some(r), None),
+            Cover::Chunk(key) => (None, Some(self.chunk_view(&key)?)),
         };
         let blended = op.blend != BlendMode::Normal;
         let copy = if blended {
@@ -87,6 +90,9 @@ impl GpuContext {
         with_pass(encoder, &target_view, wgpu::LoadOp::Load, |pass| {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
+            if let Some(r) = clip {
+                pass.set_scissor_rect(r.x, r.y, r.width, r.height);
+            }
             pass.draw(0..6, 0..1);
         });
         Ok(())

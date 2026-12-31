@@ -14,13 +14,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use arvane_protocol::{Composition, LayerKey, Plane, RasterGrid, RenderCmd};
+use arvane_protocol::{Composition, LayerKey, Plane, RasterGrid};
 use kivact_types::cell::Generation;
 use kivact_types::geometry3d::Matrix4;
 use kivact_types::paint::BackfaceVisibility;
 use kivact_types::{NodeId, PaintProps, Point, Rect, Size};
 
-use crate::lower::LayerChange;
+use crate::lower::{LayerChange, Run};
 
 pub(crate) use crate::model::{LayerTraits, SubtreeFacts};
 
@@ -86,9 +86,9 @@ pub(crate) enum Recorded {
     /// the content (after the inner openings) and, once its close was
     /// drawn, the draw-over scene and scrollbars.
     Commands {
-        boxed: Vec<RenderCmd>,
-        content: Vec<RenderCmd>,
-        over: Option<Vec<RenderCmd>>,
+        boxed: Run,
+        content: Run,
+        over: Option<Run>,
     },
     /// It opens layers or items, or draws pixels (images, patterns): it
     /// is lowered every frame (its paint is still kept).
@@ -97,7 +97,7 @@ pub(crate) enum Recorded {
 
 impl Recorded {
     /// The record of a box and a content part (`None`: a part could not be recorded).
-    pub(crate) fn of(boxed: Option<Vec<RenderCmd>>, content: Option<Vec<RenderCmd>>) -> Self {
+    pub(crate) fn of(boxed: Option<Run>, content: Option<Run>) -> Self {
         match (boxed, content) {
             (Some(boxed), Some(content)) => Recorded::Commands {
                 boxed,

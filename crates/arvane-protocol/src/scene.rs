@@ -1,6 +1,8 @@
 //! Role: Portable display lists, CPU frames and external GPU frames.
 //! Frame bytes are premultiplied RGBA8.
 
+use std::sync::Arc;
+
 use crate::effect::BoxShadow;
 use crate::paint::RasterPaint;
 use kivact_types::PaintOrder;
@@ -222,10 +224,71 @@ pub const SHADOW_REACH: f64 = 3.6;
 /// Owned drawing snapshot, usable on any thread. Commands are in logical
 /// window pixels before their nested transforms and the frame's raster
 /// scale. Source image rectangles explicitly use image pixels instead.
-#[derive(Clone, Debug, Default, PartialEq)]
+///
+/// The commands are held in runs that frames share: a frame that draws kept content again takes
+/// its run and copies no command.
+#[derive(Clone, Debug, Default)]
 pub struct RenderScene {
-    /// Drawing operations in paint order.
-    pub commands: Vec<RenderCmd>,
+    /// Drawing operations in paint order, in runs.
+    runs: Vec<CommandRun>,
+}
+
+/// Consecutive commands of a scene, shared by every scene that draws them.
+pub type CommandRun = Arc<Vec<RenderCmd>>;
+
+impl RenderScene {
+    /// The commands in paint order.
+    pub fn iter(&self) -> impl Iterator<Item = &RenderCmd> {
+        self.runs.iter().flat_map(|run| run.iter())
+    }
+
+    /// How many commands the scene has.
+    pub fn len(&self) -> usize {
+        self.runs.iter().map(|run| run.len()).sum()
+    }
+
+    /// Whether the scene has no command.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The runs the commands are held in, in paint order.
+    pub fn runs(&self) -> &[CommandRun] {
+        &self.runs
+    }
+
+    /// Append a run of commands, shared with whoever holds it.
+    pub fn push_run(&mut self, run: CommandRun) {
+        self.runs.push(run);
+    }
+
+    /// Append the commands of `scene`, shared with it.
+    pub fn append(&mut self, scene: &RenderScene) {
+        self.runs.extend(scene.runs.iter().cloned());
+    }
+}
+
+/// Two scenes are equal when they hold the same commands, however these are cut into runs.
+impl PartialEq for RenderScene {
+    fn eq(&self, other: &Self) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
+
+impl FromIterator<CommandRun> for RenderScene {
+    fn from_iter<I: IntoIterator<Item = CommandRun>>(runs: I) -> Self {
+        RenderScene {
+            runs: runs.into_iter().collect(),
+        }
+    }
+}
+
+impl From<Vec<RenderCmd>> for RenderScene {
+    fn from(commands: Vec<RenderCmd>) -> Self {
+        RenderScene {
+            runs: vec![Arc::new(commands)],
+        }
+    }
 }
 
 /// Owned CPU raster output; usable on any thread. Its dimensions are

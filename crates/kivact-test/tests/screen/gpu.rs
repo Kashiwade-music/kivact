@@ -24,6 +24,7 @@ use kivact_style::{BorderStyle, FlexDirection, Position, rgb};
 
 use super::support::button_box;
 use kivact_core::geometry::{Point, Rect};
+use kivact_core::state::signal;
 use kivact_core::style::style;
 use kivact_core::view::canvas;
 use kivact_core::view::{IntoView, column, node, row, text};
@@ -512,6 +513,89 @@ fn gpu_frames_follow_a_scale_change() {
         );
         let cpu = start(false, scale).screenshot();
         assert_close(&cpu, &shot, &format!("gpu_scale_{scale}"));
+    }
+}
+
+/// Two small squares in opposite corners that move with `step`, over a gradient, slanted lines
+/// that run under both and past them, a translucent layer and a text between them.
+fn distant_changes(step: impl Fn() -> f64 + 'static) -> impl IntoView {
+    use kivact_core::draw::{Layer, Path, Stroke, TextFormat};
+    canvas(move |d, size| {
+        let whole = Rect::new(0.0, 0.0, size.width, size.height);
+        d.fill_rect(
+            whole,
+            linear_gradient(135).colors([rgb(0x1e293b), rgb(0x4d96ff)]),
+        );
+        for i in 0..24 {
+            let x = f64::from(i) * 20.0;
+            let line = Path::new()
+                .move_to(Point::new(x, 0.0))
+                .line_to(Point::new(size.width - x, size.height));
+            d.stroke_path(&line, &Stroke::new(1.5), rgb(0xf8fafc));
+        }
+        let at = step() * 3.3;
+        d.fill_rect(Rect::new(12.2 + at, 14.7, 16.0, 16.0), rgb(0xdc2626));
+        d.layer(Layer::new().opacity(0.5), |d| {
+            d.rounded_rect(Rect::new(20.0, 20.0, 430.0, 320.0), 12.0, rgb(0x16a34a));
+        });
+        d.fill_rect(Rect::new(440.4 - at, 330.1, 16.0, 16.0), rgb(0xdc2626));
+        d.text("between", Point::new(200.0, 180.0), TextFormat::default());
+    })
+    .style(style().size(480, 360))
+}
+
+/// Two changes far apart redraw their own rectangles only, on the CPU and on the GPU, and the
+/// frame looks like one drawn whole: an edge may be one level off, as the rasterizers round it by
+/// where it lies from the redrawn rectangle's corner.
+#[test]
+fn distant_changes_match_a_whole_redraw() {
+    let gpu = gpu_unavailable();
+    if let Some(reason) = &gpu {
+        eprintln!("SKIPPED the GPU part of distant_changes_match_a_whole_redraw: {reason}");
+    }
+    for renderer in [Renderer::Cpu, Renderer::Gpu] {
+        if renderer == Renderer::Gpu && gpu.is_some() {
+            continue;
+        }
+        let start = |first: f64| {
+            let options = RenderOptions::default().window_size(480.0, 360.0);
+            let options = match renderer {
+                Renderer::Gpu => options.mirror(MirrorMode::Required).gpu(),
+                _ => options.mirror(MirrorMode::Off),
+            };
+            kivact_test::render_with_handle(options, move || {
+                let step = signal(first);
+                (step, distant_changes(move || step.get()))
+            })
+        };
+        let (screen, step) = start(0.0);
+        let _ = screen.screenshot();
+        step.set(1.0);
+        let changed = screen.screenshot();
+        let stats = screen.frame_stats();
+        assert_eq!(
+            screen.with_host(|host| host.renderer(WindowId::MAIN)),
+            Some(renderer),
+            "the frame went through the renderer under test"
+        );
+        assert!(
+            stats.pixels_rastered < 2_000,
+            "{renderer:?}: two 16 px squares moved 3.3 px: {stats:?}"
+        );
+        let (whole, _) = start(1.0);
+        let whole = whole.screenshot();
+        assert_eq!(changed.pixels.len(), whole.pixels.len());
+        let furthest = changed
+            .pixels
+            .iter()
+            .zip(whole.pixels.iter())
+            .flat_map(|(a, b)| a.to_le_bytes().into_iter().zip(b.to_le_bytes()))
+            .map(|(a, b)| a.abs_diff(b))
+            .max();
+        assert!(
+            furthest <= Some(1),
+            "{renderer:?}: the frame of the changes is {furthest:?} levels from a whole redraw"
+        );
     }
 }
 

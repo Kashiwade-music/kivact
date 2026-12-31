@@ -119,7 +119,7 @@ pub(crate) fn draw(
         device_scale: frame.scale,
         stack: Vec::new(),
     };
-    for (index, command) in scene.commands.iter().enumerate() {
+    for (index, command) in scene.iter().enumerate() {
         if keep.is_none_or(|keep| keep[index]) {
             painter.command(command);
         }

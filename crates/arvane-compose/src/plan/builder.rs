@@ -11,12 +11,12 @@ use kivact_types::geometry::{Point, Rect};
 use kivact_types::pixel::BlendMode;
 
 use super::frame::{
-    Behind, Dest, ItemCtx, area, inline_candidate, integer_translation, pixel_rect,
+    Behind, Dest, Extent, ItemCtx, area, inline_candidate, integer_translation, pixel_rect,
 };
 use super::hash::{self, Hashed};
 use super::ops::{
-    Caching, ChunkTask, Damage, DrawOp, Grid, INLINE_TARGET_LIMIT, OUTPUT, Op, Plan, PlanError,
-    PlannedExport, Scissor, Source, TargetId, TargetKind, TargetSpec,
+    Caching, ChunkTask, Cover, Damage, DrawOp, Grid, INLINE_TARGET_LIMIT, OUTPUT, Op, Plan,
+    PlanError, PlannedExport, Scissor, Source, TargetId, TargetKind, TargetSpec,
 };
 use super::validate;
 use crate::cache::{CacheIndex, ChunkKey, ChunkRecord, LayerRecord};
@@ -213,16 +213,15 @@ impl<'a> Builder<'a> {
             dest: Dest {
                 target: OUTPUT,
                 to: to_t,
-                size: self.window,
-                cover: None,
+                extent: Extent::whole(self.window),
+                cover: Cover::Whole,
             },
             to_win: to_t,
             cache_chunks: true,
         };
         self.emit_items(&cx)?;
-        let sig = self.signature(0, &to_t, self.window)?;
-        let whole = Rect::new(0.0, 0.0, f64::from(self.window.0), f64::from(self.window.1));
-        self.record(root, Some(whole), sig, &to_t, &[], false);
+        let sig = self.signature(0, &to_t, cx.dest.extent)?;
+        self.record(root, Some(cx.dest.extent.shown), sig, &to_t, &[], false);
         Ok(())
     }
 
@@ -239,11 +238,11 @@ impl<'a> Builder<'a> {
             let dest = Dest {
                 target,
                 to,
-                size: export.size,
-                cover: None,
+                extent: Extent::whole(export.size),
+                cover: Cover::Whole,
             };
             self.emit_layer(export.layer, dest, to, &[])?;
-            let signature = self.signature(export.layer, &to, export.size)?;
+            let signature = self.signature(export.layer, &to, dest.extent)?;
             out.push(PlannedExport {
                 sink: export.sink,
                 target,
@@ -267,8 +266,8 @@ impl<'a> Builder<'a> {
             let dest = Dest {
                 target: OUTPUT,
                 to: root_to,
-                size: self.window,
-                cover: None,
+                extent: Extent::whole(self.window),
+                cover: Cover::Whole,
             };
             self.emit_layer(0, dest, root_to, &[])?;
         } else {
@@ -381,7 +380,7 @@ impl<'a> Builder<'a> {
         if draw.opacity != 1.0
             || draw.blend != BlendMode::Normal
             || draw.composite != Composite::SourceOver
-            || draw.coverage.is_some()
+            || draw.cover != Cover::Whole
         {
             return None;
         }

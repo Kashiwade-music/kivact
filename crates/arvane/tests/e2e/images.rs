@@ -150,19 +150,17 @@ fn masked_group() -> CompositeLayer {
                 rule: FillRule::NonZero,
             }),
             masks: vec![RenderMask {
-                scene: RenderScene {
-                    commands: vec![RenderCmd::FillShape {
-                        shape: Outline::Rect(rect(160.0, 10.0, 70.0, 50.0)),
-                        paint: RasterPaint::Gradient(RasterGradient {
-                            shape: GradientShape::Linear {
-                                start: pt(160.0, 35.0),
-                                end: pt(230.0, 35.0),
-                            },
-                            stops: vec![(0.0, black), (1.0, color_alpha(0x000000, 0.0))],
-                            extend: Extend::Pad,
-                        }),
-                    }],
-                },
+                scene: RenderScene::from(vec![RenderCmd::FillShape {
+                    shape: Outline::Rect(rect(160.0, 10.0, 70.0, 50.0)),
+                    paint: RasterPaint::Gradient(RasterGradient {
+                        shape: GradientShape::Linear {
+                            start: pt(160.0, 35.0),
+                            end: pt(230.0, 35.0),
+                        },
+                        stops: vec![(0.0, black), (1.0, color_alpha(0x000000, 0.0))],
+                        extend: Extend::Pad,
+                    }),
+                }]),
                 mode: MaskMode::Alpha,
                 composite: MaskComposite::Intersect,
             }],

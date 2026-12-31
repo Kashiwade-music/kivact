@@ -127,6 +127,16 @@ pub(crate) enum Redraw {
     All,
     /// Only these rectangles (chunk px) changed.
     Rects(Vec<PixelRect>),
+    /// The chunk covers another part of its layer than before: the pixels both parts share are
+    /// kept, and only `rects` (chunk px), what is new or changed, are rastered.
+    Moved {
+        /// The size of the pixmap before.
+        was: (u32, u32),
+        /// Chunk px now → chunk px before.
+        by: (i64, i64),
+        /// The parts to raster.
+        rects: Vec<PixelRect>,
+    },
     /// A new pixmap, rastered only in these parts (chunk px); the rest stays transparent.
     Fresh(Vec<PixelRect>),
 }
@@ -199,6 +209,17 @@ pub(crate) enum Scissor {
     Rects(Vec<PixelRect>),
 }
 
+/// What the clips over a draw leave of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Cover {
+    /// All of it: nothing clips the draw.
+    Whole,
+    /// The pixels of this rectangle (target px): the clips are rectangles on whole pixels.
+    Pixels(PixelRect),
+    /// What the alpha of this coverage chunk leaves (target px): any other clip.
+    Chunk(ChunkKey),
+}
+
 /// One draw of a target's pixels from a source.
 #[derive(Clone, Debug)]
 pub(crate) struct DrawOp<'a> {
@@ -221,8 +242,8 @@ pub(crate) struct DrawOp<'a> {
     pub(crate) composite: Composite,
     /// Disable smoothing.
     pub(crate) sampling: Sampling,
-    /// Coverage multiplied in, in target px.
-    pub(crate) coverage: Option<ChunkKey>,
+    /// What the clips over the draw leave of it.
+    pub(crate) cover: Cover,
     /// Pixels of the target outside these rectangles stay as they are (window damage).
     pub(crate) scissor: Scissor,
 }

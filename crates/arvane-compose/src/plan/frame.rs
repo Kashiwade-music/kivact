@@ -1,5 +1,7 @@
 //! Role: Shared plan types and free helpers for the planning leaves.
 
+use std::sync::Arc;
+
 use arvane_protocol::{
     CompositeLayer, Composition, Group, LayerEffects, LayerFilter, LayerItem, PixelRect, Plane,
     RasterPaint, RenderCmd, RenderScene,
@@ -10,8 +12,38 @@ use kivact_types::geometry3d::{Polygon, Projective};
 use kivact_types::pixel::BlendMode;
 use kivact_types::scene::Outline;
 
-use super::ops::{Grid, TargetId};
-use crate::cache::ChunkKey;
+use super::bounds::{intersect, mapped_bounds};
+use super::ops::{Cover, Grid, TargetId};
+
+/// A target's size, and the part of it a draw can show in.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Extent {
+    /// The target's size in px.
+    pub(super) size: (u32, u32),
+    /// The target px that the clips over the draw may leave: the target when nothing clips it.
+    pub(super) shown: Rect,
+}
+
+impl Extent {
+    /// A target of `size` px that shows whole.
+    pub(super) fn whole(size: (u32, u32)) -> Extent {
+        Extent {
+            size,
+            shown: Rect::new(0.0, 0.0, f64::from(size.0), f64::from(size.1)),
+        }
+    }
+
+    /// What `clips`, in the space that `to` maps to the target's px, leave of this.
+    pub(super) fn clipped(self, clips: &[Outline], to: &Matrix4) -> Extent {
+        let shown = clips
+            .iter()
+            .filter_map(|clip| mapped_bounds(to, clip.bounds()))
+            .fold(self.shown, |shown, clip| {
+                intersect(shown, clip).unwrap_or_default()
+            });
+        Extent { shown, ..self }
+    }
+}
 
 /// Where a set of items draws: its target, the map from layer space to the
 /// target's px, the target's size, and the clip that covers every draw.
@@ -21,10 +53,10 @@ pub(super) struct Dest {
     pub(super) target: TargetId,
     /// Layer space → target px.
     pub(super) to: Matrix4,
-    /// The target's size in px.
-    pub(super) size: (u32, u32),
-    /// Coverage inherited from an inline ancestor's clip, applied to every draw.
-    pub(super) cover: Option<ChunkKey>,
+    /// The target's size and the part of it that shows.
+    pub(super) extent: Extent,
+    /// What the clips over the target's items leave of every draw.
+    pub(super) cover: Cover,
 }
 
 /// A target whose current content lies behind the items drawn after it:
@@ -53,7 +85,7 @@ pub(crate) fn floor_px(v: f64) -> f64 {
 }
 
 /// The error the px rounding forgives (far below any visible px).
-const PX_EPSILON: f64 = 1e-6;
+pub(super) const PX_EPSILON: f64 = 1e-6;
 
 /// The layer and items being drawn.
 pub(super) struct ItemCtx<'a> {
@@ -69,6 +101,34 @@ pub(super) struct ItemCtx<'a> {
     pub(super) to_win: Matrix4,
     /// Whether the rasters are cached (false for inline layers, which draw into their parent).
     pub(super) cache_chunks: bool,
+}
+
+/// The pixels of `grid` inside every shape of `clips`, when each is a rectangle whose edges lie on
+/// whole pixels of the grid. `None` for any other clip, which needs a coverage chunk.
+pub(super) fn pixel_clip(clips: &[Outline], grid: &Grid) -> Option<PixelRect> {
+    let whole = |v: f64| {
+        let px = v.round();
+        ((v - px).abs() <= PX_EPSILON).then_some(px)
+    };
+    let (mut x0, mut y0) = (0.0, 0.0);
+    let (mut x1, mut y1) = (f64::from(grid.size.0), f64::from(grid.size.1));
+    for clip in clips {
+        let Outline::Rect(r) = clip else {
+            return None;
+        };
+        let x = |v: f64| whole((v - grid.origin.x) * grid.scale);
+        let y = |v: f64| whole((v - grid.origin.y) * grid.scale);
+        x0 = x(r.x)?.max(x0);
+        y0 = y(r.y)?.max(y0);
+        x1 = x(r.right())?.min(x1);
+        y1 = y(r.bottom())?.min(y1);
+    }
+    Some(PixelRect {
+        x: x0 as u32,
+        y: y0 as u32,
+        width: (x1 - x0).max(0.0) as u32,
+        height: (y1 - y0).max(0.0) as u32,
+    })
 }
 
 /// A white coverage scene: the rectangle `rect` clipped by every shape of `clips`.
@@ -93,16 +153,15 @@ pub(super) fn coverage_scene(clips: &[Outline], rect: Rect) -> RenderScene {
         paint: RasterPaint::Solid(white),
     });
     commands.extend(clips.iter().map(|_| RenderCmd::PopGroup));
-    RenderScene { commands }
+    RenderScene::from(commands)
 }
 
 /// A scene placed by `t` in its owner's space: the commands wrapped in a transform.
 pub(super) fn wrapped(scene: &RenderScene, t: Affine) -> RenderScene {
-    let mut commands = Vec::with_capacity(scene.commands.len() + 2);
-    commands.push(RenderCmd::PushTransform(t));
-    commands.extend(scene.commands.iter().cloned());
-    commands.push(RenderCmd::PopTransform);
-    RenderScene { commands }
+    let mut placed = RenderScene::from(vec![RenderCmd::PushTransform(t)]);
+    placed.append(scene);
+    placed.push_run(Arc::new(vec![RenderCmd::PopTransform]));
+    placed
 }
 
 /// Whether a layer may be drawn into its parent instead of a surface,
@@ -121,7 +180,6 @@ pub(super) fn inline_candidate(comp: &Composition, index: u32) -> bool {
     }
     layer.items.iter().all(|item| match item {
         LayerItem::Raster { scene, .. } => scene
-            .commands
             .iter()
             .all(|c| !matches!(c, RenderCmd::PushGroup(g) if g.blend != BlendMode::Normal)),
         LayerItem::External(external) => external.clips.is_empty(),
@@ -143,7 +201,7 @@ pub(super) fn subtree_has_backdrop(comp: &Composition, index: u32) -> bool {
 }
 
 /// The area of a pixel rectangle.
-pub(super) fn area(r: &PixelRect) -> u64 {
+pub(crate) fn area(r: &PixelRect) -> u64 {
     u64::from(r.width) * u64::from(r.height)
 }
 

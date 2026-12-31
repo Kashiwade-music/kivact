@@ -13,7 +13,7 @@ use super::blend::combine;
 use super::surface::{Pixmap, Premul, Texels, sample_bilinear, sample_nearest};
 use crate::RenderError;
 use crate::cache::ChunkKey;
-use crate::plan::{DrawOp, Sampling, Scissor, Source, integer_translation, pixel_rect};
+use crate::plan::{Cover, DrawOp, Sampling, Scissor, Source, integer_translation, pixel_rect};
 
 /// The chunks of the frame (this frame's and the kept ones), by key.
 pub(crate) type Chunks = HashMap<ChunkKey, Pixmap>;
@@ -183,9 +183,9 @@ pub(crate) fn draw(
             "a draw reads the target it writes".into(),
         ));
     }
-    let cover = match op.coverage {
-        Some(key) => Some(chunks.get(&key).ok_or_else(|| missing_chunk(key))?),
-        None => None,
+    let cover = match op.cover {
+        Cover::Chunk(key) => Some(chunks.get(&key).ok_or_else(|| missing_chunk(key))?),
+        Cover::Whole | Cover::Pixels(_) => None,
     };
     let mut dst = std::mem::take(&mut targets[target]);
     let result = match resolve(&op.source, targets, chunks, missed)? {
@@ -292,7 +292,7 @@ fn paint_fast(
     let bounds = pixel_rect(&op.polygon.points)?;
     let (w, h) = dst.size();
     let (sw, sh) = src.size();
-    for (x0, x1, y0, y1) in spans(clip_span(bounds, (w, h)), &op.scissor) {
+    for (x0, x1, y0, y1) in spans(clip_span(bounds, (w, h)), op) {
         for y in y0..y1 {
             let sy = i64::from(y) + ty;
             if sy < 0 || sy >= i64::from(sh) {
@@ -316,20 +316,37 @@ fn paint_fast(
     Some(())
 }
 
-/// Source-over of the premultiplied RGBA8 pixels `src` onto `dst` (equal lengths, whole pixels):
-/// a source alpha of 255 copies the pixel, 0 leaves it, else the integer source-over.
+/// The bytes of the blocks `blend_row` works in: 16 pixels, which the compiler turns into SIMD.
+const BLEND_BLOCK: usize = 64;
+
+/// Source-over of the premultiplied RGBA8 pixels `src` onto `dst` (equal lengths, whole pixels).
+/// Most of a layer is transparent or opaque: a block of only such pixels is left or copied.
 fn blend_row(dst: &mut [u8], src: &[u8]) {
+    let (dst_blocks, dst_rest) = dst.as_chunks_mut::<BLEND_BLOCK>();
+    let (src_blocks, src_rest) = src.as_chunks::<BLEND_BLOCK>();
+    for (d, s) in dst_blocks.iter_mut().zip(src_blocks) {
+        let (pixels, _) = s.as_chunks::<4>();
+        let every = pixels.iter().fold(u8::MAX, |all, px| all & px[3]);
+        if every == u8::MAX {
+            *d = *s;
+        } else if s.iter().fold(0, |any, byte| any | byte) != 0 {
+            blend_pixels(d, s);
+        }
+    }
+    blend_pixels(dst_rest, src_rest);
+}
+
+/// Integer source-over of whole pixels: `s + d · (255 − a) / 255`, rounded to nearest.
+#[inline]
+fn blend_pixels(dst: &mut [u8], src: &[u8]) {
     let (dst, _) = dst.as_chunks_mut::<4>();
     let (src, _) = src.as_chunks::<4>();
     for (d, s) in dst.iter_mut().zip(src) {
-        let a = u16::from(s[3]);
-        if a == 255 {
-            d.copy_from_slice(s);
-        } else if a != 0 {
-            for (dc, &sc) in d.iter_mut().zip(s) {
-                let dv = u16::from(*dc);
-                *dc = (u16::from(sc) + (dv * (255 - a) + 127) / 255).min(255) as u8;
-            }
+        let under = 255 - u16::from(s[3]);
+        for (d, s) in d.iter_mut().zip(s) {
+            let scaled = u16::from(*d) * under + 127;
+            // Exactly `scaled / 255` for every value a `u8 · u8 + 127` takes.
+            *d = s.saturating_add(((scaled + 1 + (scaled >> 8)) >> 8) as u8);
         }
     }
 }
@@ -348,7 +365,7 @@ fn paint(
     }
     let (w, h) = dst.size();
     let (x0, y0, x1, y1) = shape.pixel_bounds(w, h);
-    for (x0, x1, y0, y1) in spans((x0, x1, y0, y1), &op.scissor) {
+    for (x0, x1, y0, y1) in spans((x0, x1, y0, y1), op) {
         for y in y0..y1 {
             for x in x0..x1 {
                 let p = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
@@ -378,28 +395,31 @@ fn paint(
 /// A rectangle of target px `[x0, x1) × [y0, y1)`.
 pub(crate) type Span = (u32, u32, u32, u32);
 
-/// The rectangles a draw loops over: `bounds` alone without a scissor, else
-/// `bounds` intersected with each scissor rectangle (non-empty ones only).
-pub(crate) fn spans(bounds: Span, scissor: &Scissor) -> Vec<Span> {
-    let (x0, x1, y0, y1) = bounds;
-    match scissor {
+/// The rectangles `op` loops over: `bounds` inside the pixels its clips leave, and inside each of
+/// its scissor rectangles. A rectangle may be empty.
+pub(crate) fn spans(bounds: Span, op: &DrawOp<'_>) -> Vec<Span> {
+    let bounds = match op.cover {
+        Cover::Pixels(r) => inside(bounds, &r),
+        Cover::Whole | Cover::Chunk(_) => bounds,
+    };
+    match &op.scissor {
         Scissor::Off => vec![bounds],
         Scissor::Rects(rects) => {
             debug_assert!(disjoint(rects), "the scissor rectangles overlap");
-            rects
-                .iter()
-                .filter_map(|r| {
-                    let span = (
-                        x0.max(r.x),
-                        x1.min(r.x + r.width),
-                        y0.max(r.y),
-                        y1.min(r.y + r.height),
-                    );
-                    (span.0 < span.1 && span.2 < span.3).then_some(span)
-                })
-                .collect()
+            rects.iter().map(|r| inside(bounds, r)).collect()
         }
     }
+}
+
+/// The part of `span` inside `r`; its ends meet when nothing of it is.
+fn inside((x0, x1, y0, y1): Span, r: &PixelRect) -> Span {
+    let (x0, y0) = (x0.max(r.x), y0.max(r.y));
+    (
+        x0,
+        x1.min(r.x + r.width).max(x0),
+        y0,
+        y1.min(r.y + r.height).max(y0),
+    )
 }
 
 /// Whether no two of `rects` overlap.

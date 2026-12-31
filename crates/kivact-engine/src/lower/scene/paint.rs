@@ -4,10 +4,10 @@
 //! lowers to is in the composition's layers, not a plain command list.
 
 use super::state::State;
-use crate::lower::SceneOut;
 use crate::lower::context::Context;
 use crate::lower::effects::Tint;
 use crate::lower::scene_cache::Entry;
+use crate::lower::{Run, SceneOut};
 use arvane_protocol::RenderCmd as D;
 use kivact_types::{ComputedTextStyle, DrawList, Rect};
 use std::sync::Arc;
@@ -57,12 +57,12 @@ impl Context<'_> {
             .borrow_mut()
             .get(scene, inherited, raster, tint);
         if let Some(entry) = cached {
-            if prefix + entry.max_depth + 1 > arvane_render::MAX_SCENE_DEPTH {
+            if prefix + entry.lowered.depth() + 1 > arvane_render::MAX_SCENE_DEPTH {
                 self.lower_scene(scene, inherited, origin, tint, engine, out);
                 return;
             }
             if self.resources_match(&entry.dependencies) {
-                append(out, &entry.lowered.commands, origin);
+                append(out, &entry.lowered, origin);
                 return;
             }
         }
@@ -82,14 +82,14 @@ impl Context<'_> {
             &mut lowered,
         );
         let dependencies = self.dependencies.borrow()[mark..].to_vec();
-        let max_depth = lowered.deepest();
-        let lowered = lowered.into_scene();
-        if prefix + max_depth + 1 > arvane_render::MAX_SCENE_DEPTH {
+        let Some(lowered) = Run::of(lowered.into_scene())
+            .filter(|run| prefix + run.depth() + 1 <= arvane_render::MAX_SCENE_DEPTH)
+        else {
             self.restore(checkpoint);
             self.lower_scene(scene, inherited, origin, tint, engine, out);
             return;
-        }
-        append(out, &lowered.commands, origin);
+        };
+        append(out, &lowered, origin);
         if self.succeeded_since(&checkpoint) {
             self.scene_cache.borrow_mut().insert(Entry {
                 scene: Arc::downgrade(scene),
@@ -98,7 +98,6 @@ impl Context<'_> {
                 raster,
                 tint: *tint,
                 lowered,
-                max_depth,
                 dependencies,
             });
         }
@@ -131,12 +130,12 @@ impl Context<'_> {
     }
 }
 
-fn append(out: &mut SceneOut, local: &[D], origin: Rect) {
+fn append(out: &mut SceneOut, local: &Run, origin: Rect) {
     out.push(D::PushTransform(kivact_types::Affine {
         e: origin.x,
         f: origin.y,
         ..kivact_types::Affine::IDENTITY
     }));
-    out.extend(local.iter().cloned());
+    out.replay(local);
     out.push(D::PopTransform);
 }

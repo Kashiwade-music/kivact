@@ -18,7 +18,7 @@ use crate::lower::effects::{self, Tint};
 use crate::lower::fill::Boxes;
 use crate::lower::sanitize;
 use crate::lower::shape::BoxShape;
-use crate::lower::{LayerChange, LayerProps, SceneOut, border, scene, shape};
+use crate::lower::{LayerChange, LayerProps, Run, SceneOut, border, scene, shape};
 use crate::model::Model;
 use crate::model::drawables::export_of;
 use crate::model::interact::visual;
@@ -640,7 +640,7 @@ impl Model {
     fn verify_over(
         &self,
         step: &Step,
-        over: &[D],
+        over: &Run,
         pass: PaintPass,
         engine: &mut arvane_text::TextEngine,
     ) {
@@ -649,7 +649,7 @@ impl Model {
         scratch.begin_record();
         self.draw_over(step, &paint, pass, engine, &mut scratch);
         assert!(
-            scratch.end_record().as_deref() == Some(over),
+            scratch.end_record().as_ref() == Some(over),
             "the kept draw-over of node {:?} is stale",
             step.id
         );

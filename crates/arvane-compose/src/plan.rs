@@ -8,6 +8,7 @@
 mod bounds;
 mod builder;
 mod context3d;
+mod cull;
 mod damage;
 mod frame;
 mod hash;
@@ -18,12 +19,15 @@ mod polygon;
 mod validate;
 
 pub(crate) use builder::build;
-pub(crate) use frame::{integer_translation, pixel_rect};
+#[cfg(feature = "gpu")]
+pub(crate) use damage::union_px;
+pub(crate) use frame::{area, integer_translation, pixel_rect};
 pub use ops::Damage;
 #[cfg(feature = "gpu")]
 pub(crate) use ops::INLINE_TARGET_LIMIT;
 pub(crate) use ops::{
-    ChunkTask, DrawOp, Op, PlannedExport, Redraw, Sampling, Scissor, Source, TargetKind, TargetSpec,
+    ChunkTask, Cover, DrawOp, Op, PlannedExport, Redraw, Sampling, Scissor, Source, TargetKind,
+    TargetSpec,
 };
 #[cfg(feature = "gpu")]
 pub(crate) use ops::{Plan, ShaderOp};

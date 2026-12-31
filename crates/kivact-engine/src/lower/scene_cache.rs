@@ -1,4 +1,5 @@
 //! Role: Bounded retained local scene payloads and resource dependency data.
+use crate::lower::Run;
 use crate::lower::effects::Tint;
 use arvane_asset::{PixelSize, Region};
 use kivact_types::{Asset, ComputedTextStyle, DrawList, Rgba, Size};
@@ -64,8 +65,7 @@ pub(crate) struct Entry {
     pub(crate) inherited: Option<ComputedTextStyle>,
     pub(crate) raster: u64,
     pub(crate) tint: Tint,
-    pub(crate) lowered: arvane_protocol::RenderScene,
-    pub(crate) max_depth: usize,
+    pub(crate) lowered: Run,
     pub(crate) dependencies: Vec<Dependency>,
 }
 #[derive(Clone)]

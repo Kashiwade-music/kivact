@@ -21,6 +21,6 @@ pub use composition::{
 };
 pub use effect::BoxShadow;
 pub use paint::{GradientShape, Pattern, PatternSource, RasterGradient, RasterPaint};
-pub use scene::{CpuFrame, GlyphStroke, Group, RenderCmd, RenderScene, SHADOW_REACH};
+pub use scene::{CommandRun, CpuFrame, GlyphStroke, Group, RenderCmd, RenderScene, SHADOW_REACH};
 pub use semantics::{SemanticsNode, SemanticsTree, SemanticsUpdate};
 pub use text::{ResolvedSpan, ResolvedSpanStyle, RichText};

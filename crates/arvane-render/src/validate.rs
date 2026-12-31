@@ -28,4 +28,4 @@ mod scene;
 pub(crate) use fonts::Fonts;
 pub(crate) use frame::target;
 pub use frame::{dimensions, raster_plan};
-pub(crate) use scene::scene;
+pub(crate) use scene::{mask, scene};

@@ -624,7 +624,7 @@ fn state_command(h: &mut WordHash, cmd: &RenderCmd, retain: &mut Vec<Retained>) 
 
 /// The hash of each command of a scene, in order.
 pub(crate) fn scene_hashes(scene: &RenderScene, retain: &mut Vec<Retained>) -> Vec<u64> {
-    scene.commands.iter().map(|c| command(c, retain)).collect()
+    scene.iter().map(|c| command(c, retain)).collect()
 }
 
 /// The command hashes of one scene, computed once a frame.
@@ -752,8 +752,8 @@ fn mask(h: &mut WordHash, m: &RenderMask, retain: &mut Vec<Retained>) {
 
 /// Fold in a whole scene (its commands in order).
 fn scene(h: &mut WordHash, s: &RenderScene, retain: &mut Vec<Retained>) {
-    h.len(s.commands.len());
-    for cmd in &s.commands {
+    h.len(s.len());
+    for cmd in s.iter() {
         h.u64(command(cmd, retain));
     }
 }

@@ -82,11 +82,11 @@ struct Open {
 /// Per command, the bounds in the scene's coordinates (`None`: draws nothing).
 /// A push's bounds cover its whole group; a pop has none.
 pub(crate) fn scene_bounds(scene: &RenderScene) -> Result<Vec<Option<Rect>>, PlanError> {
-    let mut out = vec![None; scene.commands.len()];
+    let mut out = vec![None; scene.len()];
     let mut stack: Vec<Open> = Vec::new();
     let mut transform = Affine::IDENTITY;
     let mut seen = Seen::Anywhere;
-    for (i, command) in scene.commands.iter().enumerate() {
+    for (i, command) in scene.iter().enumerate() {
         match command {
             RenderCmd::PushClip(r) => {
                 stack.push(open(i, transform, Kind::Clip(*r), seen));
@@ -399,29 +399,27 @@ mod tests {
             blend: BlendMode::Normal,
             blur: Some(2.0),
         };
-        let scene = RenderScene {
-            commands: vec![
-                RenderCmd::PushClip(Rect::new(40.0, 40.0, 100.0, 60.0)),
-                line(),
-                RenderCmd::PopClip,
-                RenderCmd::PushClip(Rect::new(0.0, 0.0, 100.0, 100.0)),
-                RenderCmd::Rect {
-                    rect: Rect::new(500.0, 500.0, 10.0, 10.0),
-                    fill: RasterPaint::Solid(BLACK),
-                },
-                RenderCmd::PopClip,
-                RenderCmd::PushClip(Rect::new(40.0, 40.0, 100.0, 60.0)),
-                RenderCmd::PushGroup(blurred),
-                line(),
-                RenderCmd::PopGroup,
-                RenderCmd::PopClip,
-                RenderCmd::Path {
-                    cmds: Vec::new(),
-                    fill: Some(BLACK),
-                    stroke: None,
-                },
-            ],
-        };
+        let scene = RenderScene::from(vec![
+            RenderCmd::PushClip(Rect::new(40.0, 40.0, 100.0, 60.0)),
+            line(),
+            RenderCmd::PopClip,
+            RenderCmd::PushClip(Rect::new(0.0, 0.0, 100.0, 100.0)),
+            RenderCmd::Rect {
+                rect: Rect::new(500.0, 500.0, 10.0, 10.0),
+                fill: RasterPaint::Solid(BLACK),
+            },
+            RenderCmd::PopClip,
+            RenderCmd::PushClip(Rect::new(40.0, 40.0, 100.0, 60.0)),
+            RenderCmd::PushGroup(blurred),
+            line(),
+            RenderCmd::PopGroup,
+            RenderCmd::PopClip,
+            RenderCmd::Path {
+                cmds: Vec::new(),
+                fill: Some(BLACK),
+                stroke: None,
+            },
+        ]);
         let bounds = scene_bounds(&scene).expect("balanced");
         let cut = bounds[1].expect("the line shows");
         assert!(

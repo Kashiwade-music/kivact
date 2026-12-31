@@ -12,13 +12,14 @@ use kivact_types::gpu::ExternalFrame;
 use kivact_types::ids::DrawableId;
 use kivact_types::pixel::{BlendMode, Pixels};
 
-use super::cull::keep_mask;
 use super::draw::{self, Chunks};
 use super::filters;
 use super::mask;
 use super::surface::Pixmap;
 use crate::cache::{CacheIndex, ChunkKey, ChunkRecord, LayerRecord};
-use crate::plan::{self, ChunkTask, Damage, DrawOp, Op, Redraw, Sampling, Source, TargetKind};
+use crate::plan::{
+    self, ChunkTask, Cover, Damage, DrawOp, Op, Redraw, Sampling, Source, TargetKind,
+};
 
 /// The output of one window frame.
 pub struct CpuOutput<'a> {
@@ -317,7 +318,7 @@ fn written_pixels(op: &Op<'_>, targets: &[Pixmap]) -> u64 {
             };
             let size = targets[draw_op.target as usize].size();
             let bounds = draw::clip_span((x0, x1, y0, y1), size);
-            draw::spans(bounds, &draw_op.scissor)
+            draw::spans(bounds, draw_op)
                 .into_iter()
                 .map(span_area)
                 .sum()
@@ -343,8 +344,8 @@ fn span_area((x0, x1, y0, y1): draw::Span) -> u64 {
     u64::from(x1.saturating_sub(x0)) * u64::from(y1.saturating_sub(y0))
 }
 
-/// Rasters one chunk task into the chunk store: a fresh chunk in its drawn parts, a redrawn one in
-/// its changed rectangles, or else the whole chunk.
+/// Rasters one chunk task into the chunk store: a fresh chunk in its drawn parts, a kept or moved
+/// one in its changed rectangles, or else the whole chunk.
 fn raster_chunk(
     raster: &mut CpuFrameRaster<'_>,
     task: &ChunkTask<'_>,
@@ -362,30 +363,32 @@ fn raster_chunk(
     };
     let scene: &RenderScene = &task.scene;
     counts.chunks += 1;
-    if let Redraw::Fresh(parts) = &task.redraw {
-        let mut px = Pixmap::new(w, h);
-        raster_rects(raster, task, parts, canvas, &mut px, counts)?;
-        chunks.insert(task.key, px);
-        return Ok(());
-    }
-    if let Redraw::Rects(rects) = &task.redraw
-        && let Some(mut px) = chunks.remove(&task.key)
-        && px.size() == task.size
-    {
-        raster_rects(raster, task, rects, canvas, &mut px, counts)?;
-        chunks.insert(task.key, px);
-        return Ok(());
-    }
-    let mut px = Pixmap::new(w, h);
-    let whole = PixelRect {
-        x: task.offset.0,
-        y: task.offset.1,
-        width: w,
-        height: h,
+    let kept = chunks.remove(&task.key);
+    let (mut px, rects) = match (&task.redraw, kept) {
+        (Redraw::Fresh(parts), Some(mut px)) if px.size() == task.size => {
+            px.clear(None);
+            (px, parts)
+        }
+        (Redraw::Fresh(parts), _) => (Pixmap::new(w, h), parts),
+        (Redraw::Rects(rects), Some(px)) if px.size() == task.size => (px, rects),
+        (Redraw::Moved { was, by, rects }, Some(before)) if before.size() == *was => {
+            let mut px = Pixmap::new(w, h);
+            px.copy_rects_from(&before, *by, &[task.whole()]);
+            (px, rects)
+        }
+        (_, kept) => {
+            // The raster writes every pixel.
+            let mut px = kept
+                .filter(|px| px.size() == task.size)
+                .unwrap_or_else(|| Pixmap::new(w, h));
+            let keep = task.keep(&[task.whole()]);
+            raster.raster(scene, canvas, None, &mut px.data, Some(keep.as_slice()))?;
+            counts.pixels += u64::from(w) * u64::from(h);
+            chunks.insert(task.key, px);
+            return Ok(());
+        }
     };
-    let keep = keep_mask(scene, &task.index, whole);
-    raster.raster(scene, canvas, None, &mut px.data, Some(keep.as_slice()))?;
-    counts.pixels += u64::from(w) * u64::from(h);
+    raster_rects(raster, task, rects, canvas, &mut px, counts)?;
     chunks.insert(task.key, px);
     Ok(())
 }
@@ -402,14 +405,7 @@ fn raster_rects(
     let scene: &RenderScene = &task.scene;
     let masks: Vec<Vec<bool>> = rects
         .iter()
-        .map(|r| {
-            let region = PixelRect {
-                x: r.x + task.offset.0,
-                y: r.y + task.offset.1,
-                ..*r
-            };
-            keep_mask(scene, &task.index, region)
-        })
+        .map(|r| task.keep(std::slice::from_ref(r)))
         .collect();
     let parts: Vec<(PixelRect, &[bool])> = rects
         .iter()
@@ -417,13 +413,8 @@ fn raster_rects(
         .map(|(r, m)| (*r, m.as_slice()))
         .collect();
     raster.raster_parts(scene, canvas, &parts, &mut px.data)?;
-    counts.pixels += rects.iter().map(area).sum::<u64>();
+    counts.pixels += rects.iter().map(plan::area).sum::<u64>();
     Ok(())
-}
-
-/// The pixels of a rectangle.
-fn area(rect: &PixelRect) -> u64 {
-    u64::from(rect.width) * u64::from(rect.height)
 }
 
 /// The most bytes of temporary targets kept between frames.
@@ -554,7 +545,7 @@ fn exec(
                 blend: BlendMode::Normal,
                 composite: Composite::SourceOver,
                 sampling: Sampling::Smooth,
-                coverage: Some(shader.coverage),
+                cover: Cover::Chunk(shader.coverage),
                 scissor: shader.scissor.clone(),
             };
             draw::draw(&fallback, targets, chunks, missed)?;
@@ -633,14 +624,15 @@ mod tests {
         RasterPaint, RenderBackdrop, RenderCmd,
     };
     use kivact_types::Rgba;
-    use kivact_types::geometry::{Affine, Rect};
+    use kivact_types::geometry::{Affine, Point, Rect};
     use kivact_types::geometry3d::Matrix4;
     use kivact_types::gpu::ExternalImageId;
     use kivact_types::ids::NodeId;
     use kivact_types::paint::BackfaceVisibility;
-    use kivact_types::scene::Outline;
+    use kivact_types::scene::{FillRule, Outline};
 
     use super::*;
+    use crate::cache::ChunkRole;
 
     /// A composition of one root layer of `size` px whose only item is `scene`.
     fn root_only(scene: RenderScene, content_version: u64, size: (u32, u32)) -> Composition {
@@ -670,7 +662,7 @@ mod tests {
     /// 3 000 squares of 8 × 8 px, one per cell of a 60 × 50 grid of 32 × 20 px
     /// cells; the square `recolored` (an index) is drawn in another colour.
     fn grid_scene(recolored: Option<usize>) -> RenderScene {
-        let commands = (0..3000)
+        let commands: Vec<RenderCmd> = (0..3000)
             .map(|i| {
                 let (col, row) = (i % 60, i / 60);
                 let red = if recolored == Some(i) { 0.9 } else { 0.2 };
@@ -685,7 +677,7 @@ mod tests {
                 }
             })
             .collect();
-        RenderScene { commands }
+        RenderScene::from(commands)
     }
 
     /// A frame that changes one small square of a large raster composites only that square.
@@ -762,23 +754,19 @@ mod tests {
             content_version: 1,
             items,
         };
-        let white = RenderScene {
-            commands: vec![RenderCmd::FillShape {
-                shape: Outline::Rect(Rect::new(0.0, 0.0, 800.0, 600.0)),
-                paint: RasterPaint::Solid(Rgba {
-                    r: 1.0,
-                    g: 1.0,
-                    b: 1.0,
-                    a: 1.0,
-                }),
-            }],
-        };
-        let l = RenderScene {
-            commands: vec![
-                fill(Rect::new(600.0, 0.0, 200.0, 580.0)),
-                fill(Rect::new(0.0, 575.0, 800.0, 25.0)),
-            ],
-        };
+        let white = RenderScene::from(vec![RenderCmd::FillShape {
+            shape: Outline::Rect(Rect::new(0.0, 0.0, 800.0, 600.0)),
+            paint: RasterPaint::Solid(Rgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            }),
+        }]);
+        let l = RenderScene::from(vec![
+            fill(Rect::new(600.0, 0.0, 200.0, 580.0)),
+            fill(Rect::new(0.0, 575.0, 800.0, 25.0)),
+        ]);
         let root = layer(
             LayerKey::Root,
             vec![
@@ -819,6 +807,257 @@ mod tests {
             "the L chunk was composited over its cell: {} px",
             compositor.composited
         );
+    }
+
+    /// A clip that is a rectangle on whole pixels limits the draws to its pixels: the plan rasters no
+    /// coverage chunk for it, and the frame is the one the coverage of the same polygon gives.
+    #[test]
+    fn a_whole_pixel_clip_needs_no_coverage() {
+        let size = (800, 600);
+        let clipped = |clips: Vec<Outline>| {
+            let mut composition = l_layers();
+            let LayerItem::Layer { clips: slot, .. } = &mut composition.layers[0].items[1] else {
+                panic!("the root's second item is the layer");
+            };
+            *slot = clips;
+            composition
+        };
+        let coverage_chunks = |composition: &Composition, scale: f64| {
+            let cache = CacheIndex::default();
+            let plan =
+                plan::build(composition, size, scale, &cache, false).expect("the clip plans");
+            let clip = |task: &&ChunkTask<'_>| matches!(task.key.role, ChunkRole::Clip(_));
+            plan.chunks.iter().filter(clip).count()
+        };
+        let output = |composition: &Composition| {
+            let mut compositor = CpuCompositor::new();
+            compositor
+                .frame(composition, size, 1.0)
+                .expect("the clip draws");
+            compositor.output.data.clone()
+        };
+        let rect = Outline::Rect(Rect::new(20.0, 100.0, 700.0, 490.0));
+        let inner = Outline::Rect(Rect::new(0.0, 200.0, 650.0, 400.0));
+        let polygon = |r: Rect| Outline::Polygon {
+            points: vec![
+                Point::new(r.x, r.y),
+                Point::new(r.right(), r.y),
+                Point::new(r.right(), r.bottom()),
+                Point::new(r.x, r.bottom()),
+            ],
+            rule: FillRule::NonZero,
+        };
+        let pixels = clipped(vec![rect.clone(), inner]);
+        let coverage = clipped(vec![polygon(Rect::new(20.0, 200.0, 630.0, 390.0))]);
+        assert_eq!(coverage_chunks(&pixels, 1.0), 0);
+        assert_eq!(coverage_chunks(&coverage, 1.0), 1);
+        assert!(output(&pixels) == output(&coverage), "the clips differ");
+        // An edge between two pixels leaves part of them: that takes a coverage.
+        assert_eq!(coverage_chunks(&pixels, 1.013), 1);
+        // Clips that do not meet leave nothing.
+        let apart = Outline::Rect(Rect::new(20.0, 0.0, 700.0, 50.0));
+        assert!(
+            output(&clipped(vec![rect, apart])) == output(&clipped(vec![polygon(Rect::default())])),
+            "clips that do not meet draw something"
+        );
+    }
+
+    /// A window of 640 × 480 px over a layer of 4 000 × 3 000 px that moves by `pan` and holds
+    /// slanted lines and squares; the square `recolored` (an index) has another colour.
+    fn panned(pan: (f64, f64), version: u64, recolored: Option<usize>) -> Composition {
+        let solid = |r: f64| {
+            RasterPaint::Solid(Rgba {
+                r,
+                g: 0.5,
+                b: 0.3,
+                a: 1.0,
+            })
+        };
+        let mut commands: Vec<RenderCmd> = (0..40)
+            .map(|i| RenderCmd::Line {
+                from: Point::new(f64::from(i) * 100.0, 0.0),
+                to: Point::new(4000.0 - f64::from(i) * 100.0, 3000.0),
+                width: 1.5,
+                color: Rgba {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                },
+            })
+            .collect();
+        commands.extend((0..1200).map(|i| {
+            let (col, row) = ((i % 40) as f64, (i / 40) as f64);
+            RenderCmd::Rect {
+                rect: Rect::new(col * 100.0 + 0.3, row * 100.0 + 0.6, 40.0, 40.0),
+                fill: solid(if recolored == Some(i) { 0.9 } else { 0.2 }),
+            }
+        }));
+        let mut composition = root_only(RenderScene::default(), 1, (640, 480));
+        composition.layers[0].items = vec![LayerItem::Layer {
+            index: 1,
+            clips: Vec::new(),
+            key: PieceKey {
+                node: NodeId(0),
+                n: 0,
+            },
+        }];
+        composition.layers.push(CompositeLayer {
+            key: LayerKey::Node(NodeId(1)),
+            transform: Matrix4::translate(pan.0, pan.1, 0.0),
+            bounds: Rect::new(0.0, 0.0, 4000.0, 3000.0),
+            plane: Plane::Flat,
+            backface: BackfaceVisibility::Visible,
+            grid: RasterGrid::Layer,
+            effects: LayerEffects::default(),
+            content_version: version,
+            items: vec![LayerItem::Raster {
+                scene: commands.into(),
+                key: PieceKey {
+                    node: NodeId(1),
+                    n: 0,
+                },
+            }],
+        });
+        composition
+    }
+
+    /// Asserts that two frames of one composition look the same. A slanted edge may be one level off:
+    /// the rasterizer rounds it by where it lies from the raster's corner.
+    fn assert_same_picture(kept: &[u8], fresh: &[u8], at: &str) {
+        assert_eq!(kept.len(), fresh.len(), "{at}: the frames have two sizes");
+        let furthest = kept.iter().zip(fresh).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(
+            furthest <= Some(1),
+            "{at}: the frame is {furthest:?} levels from a new one"
+        );
+    }
+
+    /// A layer that moves keeps the pixels that stay in view: each step rasters the newly covered
+    /// part and what changed, and shows the frame a new compositor draws.
+    #[test]
+    fn a_moved_layer_rasters_only_what_comes_into_view() {
+        let size = (640, 480);
+        let mut compositor = CpuCompositor::new();
+        compositor
+            .frame(&panned((0.0, 0.0), 1, None), size, 1.0)
+            .expect("the first frame draws");
+        // The visible part grows to cells of 256 px: 900 × 740 px at most.
+        let whole = 1024 * 768;
+        let steps = [
+            ((-300.0, 0.0), 1, None),
+            ((-300.0, -290.0), 1, None),
+            ((-40.0, -20.0), 1, None),
+            ((-300.0, -20.0), 2, Some(6 + 3 * 40)),
+        ];
+        for (pan, version, recolored) in steps {
+            let composition = panned(pan, version, recolored);
+            let moved = compositor
+                .frame(&composition, size, 1.0)
+                .expect("the moved layer draws");
+            let rastered = moved.report.stats.pixels_rastered;
+            assert!(
+                rastered < whole * 3 / 4,
+                "{pan:?}: {rastered} of {whole} px were rastered"
+            );
+            let mut fresh = CpuCompositor::new();
+            let fresh = fresh
+                .frame(&composition, size, 1.0)
+                .expect("the new compositor draws");
+            assert_same_picture(moved.rgba, fresh.rgba, &format!("{pan:?}"));
+        }
+    }
+
+    /// A moved layer whose scene is cut to the view, so that it gains and loses commands off the
+    /// view, rasters only what comes into view.
+    #[test]
+    fn commands_off_the_view_redraw_nothing() {
+        let size = (640, 480);
+        // Two passes of columns of 30 squares: each pass holds the columns the view reaches, out to
+        // 512 px steps of the view grown by 40 px, so commands go in the middle of the scene too.
+        let cut = |pan: f64, version: u64| {
+            let first = ((-pan - 40.0) / 512.0).floor() * 512.0;
+            let last = ((680.0 - pan) / 512.0).ceil() * 512.0;
+            let commands: Vec<RenderCmd> = [0.0, 10.0]
+                .into_iter()
+                .flat_map(|pass| (0..200).map(move |col| f64::from(col) * 20.0 + pass))
+                .filter(|x| *x + 8.0 > first && *x < last)
+                .flat_map(|x| (0..30).map(move |row| (x, f64::from(row) * 16.0)))
+                .map(|(x, y)| RenderCmd::Rect {
+                    rect: Rect::new(x, y, 8.0, 8.0),
+                    fill: RasterPaint::Solid(Rgba {
+                        r: 0.2,
+                        g: 0.5,
+                        b: 0.3,
+                        a: 1.0,
+                    }),
+                })
+                .collect();
+            let mut composition = panned((pan, 0.0), version, None);
+            if let LayerItem::Raster { scene, .. } = &mut composition.layers[1].items[0] {
+                *scene = commands.into();
+            }
+            composition
+        };
+        let mut compositor = CpuCompositor::new();
+        compositor
+            .frame(&cut(-500.0, 1), size, 1.0)
+            .expect("the first frame draws");
+        // Into the next cells of 256 px, then on in them: the scene's edge moves in the second step.
+        for (pan, version, most) in [(-530.0, 2, 256 * 512), (-560.0, 3, 0)] {
+            let composition = cut(pan, version);
+            let moved = compositor
+                .frame(&composition, size, 1.0)
+                .expect("the moved layer draws");
+            let rastered = moved.report.stats.pixels_rastered;
+            assert!(rastered <= most, "{pan}: {rastered} px were rastered");
+            let mut fresh = CpuCompositor::new();
+            let fresh = fresh
+                .frame(&composition, size, 1.0)
+                .expect("the new compositor draws");
+            assert!(
+                moved.rgba == fresh.rgba,
+                "{pan}: the frame differs from a new one"
+            );
+        }
+    }
+
+    /// A layer that moves under a clip changes only what the clip shows now or showed before.
+    #[test]
+    fn a_moved_layer_changes_only_its_clip() {
+        let size = (640, 480);
+        let clipped = |x: f64, version: u64, clip: Rect| {
+            let mut composition = panned((x, 0.0), version, None);
+            if let LayerItem::Layer { clips, .. } = &mut composition.layers[0].items[0] {
+                *clips = vec![Outline::Rect(clip)];
+            }
+            // The root's items changed with the clip.
+            composition.layers[0].content_version = version;
+            composition
+        };
+        let mut compositor = CpuCompositor::new();
+        let left = Rect::new(0.0, 0.0, 200.0, 480.0);
+        let first = compositor
+            .frame(&clipped(0.0, 1, left), size, 1.0)
+            .expect("the first frame draws");
+        // The layer keeps the cells of 256 px the clip shows, not the ones the window would.
+        assert_eq!(first.report.stats.pixels_rastered, 256 * 512);
+        let right = Rect::new(100.0, 0.0, 200.0, 480.0);
+        for (x, version, clip, damage) in
+            [(-30.0, 1, left, 200 * 480), (-60.0, 2, right, 300 * 480)]
+        {
+            let composition = clipped(x, version, clip);
+            let kept = compositor
+                .frame(&composition, size, 1.0)
+                .expect("the moved layer draws");
+            assert_eq!(kept.report.stats.damage_pixels, damage, "at {x}");
+            let fresh = CpuCompositor::new()
+                .frame(&composition, size, 1.0)
+                .expect("the new compositor draws")
+                .rgba
+                .to_vec();
+            assert_same_picture(kept.rgba, &fresh, &format!("{x}"));
+        }
     }
 
     /// A plan that reads the output before its first writer keeps the output's clear and has no copy.
@@ -984,17 +1223,15 @@ mod tests {
 
     /// A 64 × 64 root of a white raster and, while `with`, an external item of 16 × 16 red CPU pixels at (8, 8).
     fn with_external(with: bool) -> Composition {
-        let white = RenderScene {
-            commands: vec![RenderCmd::FillShape {
-                shape: Outline::Rect(Rect::new(0.0, 0.0, 64.0, 64.0)),
-                paint: RasterPaint::Solid(Rgba {
-                    r: 1.0,
-                    g: 1.0,
-                    b: 1.0,
-                    a: 1.0,
-                }),
-            }],
-        };
+        let white = RenderScene::from(vec![RenderCmd::FillShape {
+            shape: Outline::Rect(Rect::new(0.0, 0.0, 64.0, 64.0)),
+            paint: RasterPaint::Solid(Rgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            }),
+        }]);
         let mut items = vec![LayerItem::Raster {
             scene: white,
             key: PieceKey {

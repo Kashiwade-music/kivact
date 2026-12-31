@@ -8,7 +8,7 @@ use super::pipelines::buffer;
 use super::shader_cache::{IMAGE_SLOTS, make_pipeline};
 use super::state::GpuContext;
 use crate::RenderError;
-use crate::plan::{DrawOp, Sampling, Scissor, ShaderOp, Source};
+use crate::plan::{Cover, DrawOp, Sampling, Scissor, ShaderOp, Source};
 use arvane_render::RASTER_FORMAT;
 use kivact_types::Composite;
 use kivact_types::effect::{ShaderProgram, ShaderUse};
@@ -208,7 +208,7 @@ impl GpuContext {
             blend: BlendMode::Normal,
             composite: Composite::SourceOver,
             sampling: Sampling::Smooth,
-            coverage: Some(op.coverage),
+            cover: Cover::Chunk(op.coverage),
             scissor: Scissor::Off,
         };
         self.record_draw(encoder, &fallback, frame)

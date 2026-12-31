@@ -66,11 +66,23 @@ pub(crate) enum Reach {
     Opens(PixelRect),
 }
 
-/// One command of a chunk's index: its hash and where it reaches.
+/// Whether a command opens or closes a group (a clip, a transform or a group).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Nest {
+    /// It does neither.
+    Flat,
+    /// It opens one.
+    Opens,
+    /// It closes the innermost one.
+    Closes,
+}
+
+/// One command of a chunk's index: its hash, where it reaches and what it does to the groups.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Indexed {
     pub(crate) hash: u64,
     pub(crate) reach: Reach,
+    pub(crate) nest: Nest,
 }
 
 impl Indexed {
@@ -82,6 +94,45 @@ impl Indexed {
             Reach::Draws(rect) => Some(rect),
             Reach::Opens(_) | Reach::Nothing => None,
         }
+    }
+
+    /// This command with the rectangle it reaches put through `place` (`None`: nothing of it is
+    /// left there).
+    fn placed(&self, place: impl Fn(PixelRect) -> Option<PixelRect>) -> Indexed {
+        let reach = match self.reach {
+            Reach::Draws(rect) => place(rect).map(Reach::Draws),
+            Reach::Opens(rect) => place(rect).map(Reach::Opens),
+            Reach::Nothing => None,
+        };
+        Indexed {
+            hash: self.hash,
+            reach: reach.unwrap_or(Reach::Nothing),
+            nest: self.nest,
+        }
+    }
+
+    /// The commands of `index` that reach something once their rectangles are put through `place`,
+    /// so placed. A group none of whose commands does is left out with its opener and closer.
+    pub(crate) fn landing(
+        index: &[Indexed],
+        place: impl Fn(PixelRect) -> Option<PixelRect>,
+    ) -> Vec<Indexed> {
+        let mut open = Vec::new();
+        index
+            .iter()
+            .map(|entry| entry.placed(&place))
+            .filter(|entry| {
+                let lands = !matches!(entry.reach, Reach::Nothing);
+                match entry.nest {
+                    Nest::Flat => lands,
+                    Nest::Opens => {
+                        open.push(lands);
+                        lands
+                    }
+                    Nest::Closes => open.pop().unwrap_or(true),
+                }
+            })
+            .collect()
     }
 
     /// What a change of this command damages.
@@ -136,6 +187,8 @@ pub(crate) struct LayerRecord {
     pub(crate) raster_hash: (u64, u64),
     /// Where the layer's surface lands in the window, None when it drew nothing.
     pub(crate) window_bounds: Option<Rect>,
+    /// The window px the clips over the layer left of it; `None` when nothing clipped it.
+    pub(crate) shown: Option<Rect>,
     /// Layer space → window px when recorded.
     pub(crate) to_win: Matrix4,
     /// Window bounds of its External and Shader items.

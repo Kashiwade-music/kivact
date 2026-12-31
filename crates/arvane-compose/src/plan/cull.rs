@@ -1,20 +1,45 @@
-//! Role: Which commands of a chunk can touch a region.
+//! Role: Which commands of a chunk a raster of some of its rectangles must encode.
 
 use arvane_protocol::{PixelRect, RenderCmd, RenderScene};
 
+use super::ops::ChunkTask;
 use crate::cache::{Indexed, Reach};
 
-/// The commands of a chunk that a raster of `region` must encode: every push
+impl ChunkTask<'_> {
+    /// The mask of the commands that a raster of `rects` (chunk px) must encode.
+    pub(crate) fn keep(&self, rects: &[PixelRect]) -> Vec<bool> {
+        let regions: Vec<PixelRect> = rects
+            .iter()
+            .map(|r| PixelRect {
+                x: r.x + self.offset.0,
+                y: r.y + self.offset.1,
+                ..*r
+            })
+            .collect();
+        keep_mask(&self.scene, &self.index, &regions)
+    }
+
+    /// The whole chunk, in chunk px.
+    pub(crate) fn whole(&self) -> PixelRect {
+        PixelRect {
+            x: 0,
+            y: 0,
+            width: self.size.0,
+            height: self.size.1,
+        }
+    }
+}
+
+/// The commands of a chunk that a raster of `regions` must encode: every push
 /// and pop (so the painter's group stack stays balanced), every command
 /// inside a blurred group (its blur reaches past the group's own bounds), and
-/// each draw whose reach overlaps `region`.
-pub(crate) fn keep_mask(scene: &RenderScene, index: &[Indexed], region: PixelRect) -> Vec<bool> {
+/// each draw whose reach overlaps one of `regions`.
+fn keep_mask(scene: &RenderScene, index: &[Indexed], regions: &[PixelRect]) -> Vec<bool> {
     // One entry per open push: whether it opened a blurred group.
     let mut open: Vec<bool> = Vec::new();
     // The blurred groups among `open`.
     let mut blurred = 0usize;
     scene
-        .commands
         .iter()
         .zip(index)
         .map(|(command, indexed)| match command {
@@ -35,7 +60,9 @@ pub(crate) fn keep_mask(scene: &RenderScene, index: &[Indexed], region: PixelRec
                 true
             }
             _ => {
-                blurred > 0 || matches!(indexed.reach, Reach::Draws(rect) if overlaps(rect, region))
+                blurred > 0
+                    || matches!(indexed.reach, Reach::Draws(rect)
+                    if regions.iter().any(|region| overlaps(rect, *region)))
             }
         })
         .collect()
@@ -58,7 +85,7 @@ mod tests {
     use kivact_types::{PaintOrder, Rgba};
 
     use super::keep_mask;
-    use crate::cache::{Indexed, Reach};
+    use crate::cache::{Indexed, Nest, Reach};
 
     /// The test font of the `arvane` crate.
     static FONT: &[u8] = include_bytes!("../../../arvane/assets/fonts/Tuffy.ttf");
@@ -80,7 +107,11 @@ mod tests {
         reach: Reach,
     ) {
         commands.push(command);
-        index.push(Indexed { hash: 0, reach });
+        index.push(Indexed {
+            hash: 0,
+            reach,
+            nest: Nest::Flat,
+        });
     }
 
     /// A text run of one glyph at (300, 300) px, and its reach.
@@ -183,7 +214,7 @@ mod tests {
         }
         let (command, reach) = text_run();
         push(&mut commands, &mut index, command, reach);
-        (RenderScene { commands }, index)
+        (RenderScene::from(commands), index)
     }
 
     /// The pixels of the region drawn from `scene`, with the commands
@@ -213,18 +244,17 @@ mod tests {
     #[test]
     fn culling_keeps_the_pixels() {
         let (scene, index) = scene_and_index();
-        let keep = keep_mask(&scene, &index, REGION);
-        let opens = scene
-            .commands
+        let keep = keep_mask(&scene, &index, &[REGION]);
+        let commands: Vec<&RenderCmd> = scene.iter().collect();
+        let opens = commands
             .iter()
             .position(|c| matches!(c, RenderCmd::PushGroup(_)))
             .expect("the scene has a group");
-        let closes = scene
-            .commands
+        let closes = commands
             .iter()
             .rposition(|c| matches!(c, RenderCmd::PopGroup))
             .expect("the group closes");
-        for (i, cmd) in scene.commands.iter().enumerate() {
+        for (i, cmd) in commands.iter().enumerate() {
             if matches!(
                 cmd,
                 RenderCmd::PushGroup(_)
@@ -242,8 +272,7 @@ mod tests {
             raster(&scene, None),
             "the region's pixels are the same with the mask",
         );
-        let outside = scene
-            .commands
+        let outside = commands
             .iter()
             .enumerate()
             .filter(|(i, cmd)| {

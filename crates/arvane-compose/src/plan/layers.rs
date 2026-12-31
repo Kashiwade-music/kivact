@@ -17,11 +17,13 @@ use kivact_types::scene::Outline;
 use super::bounds::{mapped_bounds, points_bounds};
 use super::builder::Builder;
 use super::frame::{
-    Behind, Dest, ItemCtx, ceil_px, coverage_scene, filter_reach, full_polygon, inline_candidate,
-    px_map, subtree_has_backdrop,
+    Behind, Dest, Extent, ItemCtx, ceil_px, coverage_scene, filter_reach, full_polygon,
+    inline_candidate, px_map, subtree_has_backdrop,
 };
 use super::hash::{self, WordHash};
-use super::ops::{DrawOp, Grid, Op, PlanError, Sampling, Scissor, Source, TargetId, TargetKind};
+use super::ops::{
+    Cover, DrawOp, Grid, Op, PlanError, Sampling, Scissor, Source, TargetId, TargetKind,
+};
 use super::polygon::project_rect;
 use crate::cache::{ChunkKey, ChunkRole, LayerRecord, Retained};
 
@@ -205,17 +207,22 @@ fn item_rects(layer: &CompositeLayer, to_win: &Matrix4) -> Vec<Rect> {
 }
 
 impl<'a> Builder<'a> {
-    /// The geometry of `layer` drawn at `to_t` into a target of `tsize`; None when it is culled.
+    /// The geometry of `layer` drawn at `to_t` into a target of `extent`; None when it is culled.
     pub(super) fn geometry(
         &self,
         layer: &CompositeLayer,
         to_t: &Matrix4,
-        tsize: (u32, u32),
+        extent: Extent,
     ) -> Option<Geo> {
         let reach = reach_of(&layer.effects, layer.bounds);
         let base = layer.bounds.inflate(reach, reach);
         let h = to_t.flatten();
-        let target = Rect::new(0.0, 0.0, f64::from(tsize.0), f64::from(tsize.1));
+        // A surface on its own grid keeps only the cells that show; one on the target's grid keeps all
+        // of the target, for its pixels must not change when the clip over it moves.
+        let target = match layer.grid {
+            RasterGrid::Layer => extent.shown,
+            RasterGrid::Target => Extent::whole(extent.size).shown,
+        };
         let reached = h.map_rect(base)?.bounds()?;
         if !reached.intersects(target) {
             return None;
@@ -282,12 +289,13 @@ impl<'a> Builder<'a> {
         &mut self,
         index: u32,
         to_t: &Matrix4,
-        tsize: (u32, u32),
+        extent: Extent,
     ) -> Result<u64, PlanError> {
         let mut key = WordHash::new();
         key.matrix4(to_t);
-        key.u64(u64::from(tsize.0));
-        key.u64(u64::from(tsize.1));
+        key.u64(u64::from(extent.size.0));
+        key.u64(u64::from(extent.size.1));
+        key.rect(extent.shown);
         let key = key.finish();
         if let Some((known, sig)) = self.signatures.get(&index)
             && *known == key
@@ -295,7 +303,7 @@ impl<'a> Builder<'a> {
             return Ok(*sig);
         }
         let layer = self.layer(index)?;
-        let geo = self.geometry(layer, to_t, tsize);
+        let geo = self.geometry(layer, to_t, extent);
         let mut h = WordHash::new();
         hash::layer_key(&mut h, layer.key);
         h.rect(layer.bounds);
@@ -336,7 +344,8 @@ impl<'a> Builder<'a> {
                     }
                     if let Some(g) = geo {
                         let child_to = child_layer.transform.then(g.ms);
-                        let child_sig = self.signature(*child, &child_to, g.size)?;
+                        let extent = Extent::whole(g.size).clipped(clips, &g.ms);
+                        let child_sig = self.signature(*child, &child_to, extent)?;
                         h.u64(child_sig);
                     }
                 }
@@ -390,11 +399,11 @@ impl<'a> Builder<'a> {
         if layer.plane == Plane::Preserve3d {
             return self.emit_context(index, dest, to_win, clips);
         }
-        let Some(geo) = self.geometry(layer, &dest.to, dest.size) else {
+        let Some(geo) = self.geometry(layer, &dest.to, dest.extent) else {
             return Ok(());
         };
         let mark = self.damage.len();
-        let sig = self.signature(index, &dest.to, dest.size)?;
+        let sig = self.signature(index, &dest.to, dest.extent)?;
         let inline = self.inline.contains(&index)
             && inline_candidate(self.comp, index)
             && geo.h.as_affine().is_some();
@@ -489,8 +498,8 @@ impl<'a> Builder<'a> {
             dest: Dest {
                 target: content,
                 to: geo.ms,
-                size: geo.size,
-                cover: None,
+                extent: Extent::whole(geo.size),
+                cover: Cover::Whole,
             },
             to_win: *to_win,
             cache_chunks: true,
@@ -543,7 +552,7 @@ impl<'a> Builder<'a> {
                 blend: BlendMode::Normal,
                 composite: Composite::SourceOver,
                 sampling: Sampling::Smooth,
-                coverage: None,
+                cover: Cover::Whole,
                 scissor: Scissor::Off,
             }));
         }
@@ -576,7 +585,7 @@ impl<'a> Builder<'a> {
             blend: BlendMode::Normal,
             composite: Composite::SourceOver,
             sampling: Sampling::Smooth,
-            coverage: Some(key),
+            cover: Cover::Chunk(key),
             scissor: Scissor::Off,
         }));
         if self.cacheable() {
@@ -668,7 +677,7 @@ impl<'a> Builder<'a> {
             blend: layer.effects.blend,
             composite: layer.effects.composite,
             sampling: Sampling::nearest(geo.nearest),
-            coverage: dest.cover,
+            cover: dest.cover,
             scissor: Scissor::Off,
         }));
     }
@@ -735,6 +744,8 @@ impl<'a> Builder<'a> {
                 signature: sig,
                 own,
                 window_bounds: win,
+                // Set by the item that draws the layer.
+                shown: None,
                 to_win: *to_win,
                 items_win,
                 frame: self.frame,
