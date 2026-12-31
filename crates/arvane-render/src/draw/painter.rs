@@ -6,6 +6,7 @@ use crate::convert;
 use crate::derived::DerivedScope;
 use crate::glyph::glyph_outline;
 use crate::paint::{self, Brush, PatternFill};
+use crate::stroke::{Stroker, View};
 use crate::text;
 use crate::validate::Fonts;
 use arvane_protocol::{GlyphStroke, Group, RasterPaint, RenderCmd, RenderScene};
@@ -78,6 +79,8 @@ pub(crate) struct Caches {
     /// Variation coordinates of the glyph run being drawn (refilled per run,
     /// so its capacity is kept across runs and frames).
     pub(crate) coords: Vec<i16>,
+    /// The outline of the stroke being drawn.
+    pub(crate) strokes: Stroker,
 }
 
 /// The frame a scene is drawn into.
@@ -105,12 +108,18 @@ pub(crate) fn draw(
 ) {
     let root = root_transform(frame);
     canvas.set_transform(root);
-    let Caches { fonts, coords, .. } = caches;
+    let Caches {
+        fonts,
+        coords,
+        strokes,
+        ..
+    } = caches;
     let mut painter = Painter {
         canvas,
         fonts,
         derived,
         coords,
+        strokes,
         root,
         scale: frame.scale,
         origin: frame.origin,
@@ -137,8 +146,8 @@ pub(super) enum Open {
     Clip,
     /// The transform before it.
     Transform(kivact_types::Affine),
-    /// How many canvas layers a group pushed.
-    Group { pops: u8 },
+    /// How many canvas layers a group pushed, and what was visible before it.
+    Group { pops: u8, visible: LogicalRect },
     /// Opened while drawing nothing.
     Hidden,
 }
@@ -155,13 +164,16 @@ pub(super) struct Painter<'a, 'd, C: Canvas> {
     pub(super) derived: &'a mut DerivedScope<'d>,
     /// The scratch buffer of the glyph run being drawn (`glyph_coords`).
     pub(super) coords: &'a mut Vec<i16>,
+    /// Makes the outlines of strokes.
+    strokes: &'a mut Stroker,
     /// The map from logical root coordinates to device pixels.
     pub(super) root: Affine,
     /// Device pixels per logical pixel.
     pub(super) scale: f64,
     /// The logical point at the frame's top left corner.
     pub(super) origin: Point,
-    /// The frame in root logical coordinates.
+    /// What of the scene can reach the frame, in root logical coordinates: the frame, and more
+    /// inside a blurred group.
     pub(super) visible: LogicalRect,
     /// From the current coordinates to the root's (logical pixels).
     pub(super) transform: kivact_types::Affine,
@@ -226,12 +238,9 @@ impl<C: Canvas> Painter<'_, '_, C> {
                 color,
                 radius,
             } => {
-                self.canvas
-                    .set_paint(PaintType::Solid(convert::color(*color)));
-                self.canvas.set_stroke(Stroke::new(*width));
-                self.canvas.stroke_path(
-                    &kurbo::RoundedRect::from_rect(convert::rect(*rect), *radius).to_path(0.1),
-                );
+                let path =
+                    kurbo::RoundedRect::from_rect(convert::rect(*rect), *radius).to_path(0.1);
+                self.stroke_solid(&path, *width, *color);
             }
             RenderCmd::StrokeRoundedRectCorners {
                 rect,
@@ -239,11 +248,8 @@ impl<C: Canvas> Painter<'_, '_, C> {
                 width,
                 color,
             } => {
-                self.canvas
-                    .set_paint(PaintType::Solid(convert::color(*color)));
-                self.canvas.set_stroke(Stroke::new(*width));
-                self.canvas
-                    .stroke_path(&convert::rounded_rect(*rect, *radii).to_path(0.1));
+                let path = convert::rounded_rect(*rect, *radii).to_path(0.1);
+                self.stroke_solid(&path, *width, *color);
             }
             RenderCmd::Line {
                 from,
@@ -257,10 +263,7 @@ impl<C: Canvas> Painter<'_, '_, C> {
                     .is_identity()
                     .then_some((self.scale, self.origin));
                 let path = convert::line(*from, *to, *width, snap);
-                self.canvas
-                    .set_paint(PaintType::Solid(convert::color(*color)));
-                self.canvas.set_stroke(Stroke::new(*width));
-                self.canvas.stroke_path(&path);
+                self.stroke_solid(&path, *width, *color);
             }
             path_commands!() | image_commands!() | group_commands!() => {
                 unreachable!("invariant: the dispatch selects primitive commands")
@@ -302,10 +305,7 @@ impl<C: Canvas> Painter<'_, '_, C> {
                     self.canvas.fill_path(&path);
                 }
                 if let Some((width, color)) = stroke {
-                    self.canvas
-                        .set_paint(PaintType::Solid(convert::color(*color)));
-                    self.canvas.set_stroke(Stroke::new(*width));
-                    self.canvas.stroke_path(&path);
+                    self.stroke_solid(&path, *width, *color);
                 }
             }
             RenderCmd::Glyphs {
@@ -432,6 +432,7 @@ impl<C: Canvas> Painter<'_, '_, C> {
                 edge_mode: EdgeMode::None,
             })
         });
+        let visible = self.visible;
         let mut pops = 0;
         if clip.is_some() || blend.is_some() || opacity.is_some() || filter.is_none() {
             let odd = clip
@@ -447,11 +448,14 @@ impl<C: Canvas> Painter<'_, '_, C> {
             }
             pops += 1;
         }
-        if let Some(filter) = filter {
+        if let (Some(filter), Some(std_dev)) = (filter, group.blur) {
+            // What lies this far out still shows in the frame.
+            let spread = 3.0 * std_dev * self.transform.max_scale();
+            self.visible = visible.inflate(spread, spread);
             self.canvas.push_layer(None, None, None, Some(filter));
             pops += 1;
         }
-        self.stack.push(Open::Group { pops });
+        self.stack.push(Open::Group { pops, visible });
     }
 
     /// Draw a `width` × `height` pixel source (an image) into `rect`: its
@@ -514,7 +518,8 @@ impl<C: Canvas> Painter<'_, '_, C> {
                 self.transform = outer;
                 self.set_transform();
             }
-            Some(Open::Group { pops }) => {
+            Some(Open::Group { pops, visible }) => {
+                self.visible = visible;
                 for _ in 0..pops {
                     self.canvas.pop_layer();
                 }
@@ -593,35 +598,30 @@ impl<C: Canvas> Painter<'_, '_, C> {
         }
         let style = convert::stroke(stroke);
         let grow = stroke.width * stroke.miter_limit.max(1.5);
-        match paint::brush(paint, self.derived, self.device_scale) {
-            Brush::Pattern(pattern) => {
-                // The stroke's outline filled with the pattern.
-                let outline = self.outline_of(&path, &style);
-                let bounds = logical(path.bounding_box()).inflate(grow, grow);
-                self.fill_pattern(&outline, bounds, &pattern);
-            }
-            Brush::Paint(brush, transform) => {
-                self.canvas.set_paint(brush);
-                if let Some(t) = transform {
-                    self.canvas.set_paint_transform(t);
-                }
-                self.canvas.set_stroke(style);
-                self.canvas.stroke_path(&path);
-                if transform.is_some() {
-                    self.canvas.reset_paint_transform();
-                }
-            }
-        }
+        let bounds = logical(path.bounding_box()).inflate(grow, grow);
+        self.stroked(&path, &style, |painter, outline| {
+            painter.fill(paint, bounds, Area::Path(outline));
+        });
     }
 
-    /// The outline of `path` stroked with `style`, as a filled path.
-    fn outline_of(&self, path: &BezPath, style: &Stroke) -> BezPath {
-        kurbo::stroke(
-            path.iter(),
-            style,
-            &kurbo::StrokeOpts::default(),
-            0.1 / self.device_scale.max(1.0),
-        )
+    /// Stroke `path` in one color, `width` wide.
+    fn stroke_solid(&mut self, path: &BezPath, width: f64, color: Rgba) {
+        self.canvas
+            .set_paint(PaintType::Solid(convert::color(color)));
+        self.stroked(path, &Stroke::new(width), |painter, outline| {
+            painter.canvas.fill_path(outline);
+        });
+    }
+
+    /// Give `draw` the outline of `path` stroked with `style`, to be filled.
+    fn stroked(&mut self, path: &BezPath, style: &Stroke, draw: impl FnOnce(&mut Self, &BezPath)) {
+        let view = View {
+            scale: self.device_scale,
+            visible: convert::rect(self.local_frame()),
+        };
+        let mut strokes = std::mem::take(self.strokes);
+        draw(self, strokes.outline(path, style, view));
+        *self.strokes = strokes;
     }
 
     /// The outlines of `run`'s glyphs at `origin`, in the current coordinates.
@@ -699,10 +699,11 @@ impl<C: Canvas> Painter<'_, '_, C> {
         match paint::brush(&stroke.paint, self.derived, self.device_scale) {
             Brush::Pattern(pattern) => {
                 let path = self.glyph_path(run, origin);
-                let outline = self.outline_of(&path, &style);
                 let grow = stroke.stroke.width * stroke.stroke.miter_limit.max(1.5);
                 let bounds = logical(path.bounding_box()).inflate(grow, grow);
-                self.fill_pattern(&outline, bounds, &pattern);
+                self.stroked(&path, &style, |painter, outline| {
+                    painter.fill_pattern(outline, bounds, &pattern);
+                });
             }
             Brush::Paint(brush, transform) => {
                 self.canvas.set_paint(brush);

@@ -19,7 +19,7 @@ pub(crate) trait Canvas {
     fn set_paint_transform(&mut self, transform: Affine);
     /// Remove the paint transform.
     fn reset_paint_transform(&mut self);
-    /// The stroke style of what follows.
+    /// The stroke style of the glyphs that follow. (Paths are stroked by filling their outline.)
     fn set_stroke(&mut self, stroke: Stroke);
     /// The fill rule of what follows.
     fn set_fill_rule(&mut self, rule: peniko::Fill);
@@ -29,8 +29,6 @@ pub(crate) trait Canvas {
     fn fill_rect(&mut self, rect: &Rect);
     /// Fill a path with the current paint.
     fn fill_path(&mut self, path: &BezPath);
-    /// Stroke a path with the current paint and stroke.
-    fn stroke_path(&mut self, path: &BezPath);
     /// Fill a rounded rectangle blurred by a gaussian of `std_dev`.
     fn fill_blurred_rounded_rect(&mut self, rect: &Rect, radius: f64, std_dev: f64);
     /// Clip what follows, in a layer popped by [`Canvas::pop_layer`].

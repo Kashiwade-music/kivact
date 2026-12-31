@@ -326,10 +326,6 @@ impl draw::Canvas for CpuCanvas<'_, '_> {
         self.context.fill_path(path);
     }
 
-    fn stroke_path(&mut self, path: &BezPath) {
-        self.context.stroke_path(path);
-    }
-
     fn fill_blurred_rounded_rect(&mut self, rect: &Rect, radius: f64, std_dev: f64) {
         self.context
             .fill_blurred_rounded_rect(rect, radius as f32, std_dev as f32, false);
