@@ -85,11 +85,13 @@ impl Model {
         } else {
             Vec::new()
         };
-        let before = self.tree.get(id).and_then(|n| {
-            n.scenes()[layer_index(layer)]
-                .as_deref()
-                .map(crate::lower::scene::scene_layers)
-        });
+        let old = self
+            .tree
+            .get(id)
+            .and_then(|n| n.scenes()[layer_index(layer)].as_deref());
+        // Of a drawing, the accessibility tree holds only the regions.
+        let regions = old.map_or(&[][..], |old| &old.regions) != scene.regions;
+        let before = old.map(crate::lower::scene::scene_layers);
         // A new layer or item in the scene changes the node's layer facts;
         // a node the list does not draw may show now: the list is built again.
         // Otherwise the write forgets the node's ink (WRITTEN) and it is
@@ -100,7 +102,9 @@ impl Model {
         if let Some(n) = self.tree.get_mut(id) {
             n.scenes[layer_index(layer)] = Some(scene);
             self.changes.mark(id, Dirty::WRITTEN);
-            self.a11y.node(id);
+            if regions {
+                self.a11y.node(id);
+            }
         }
         // A canvas drawable's placement is read from its host's scenes, so
         // its accessibility subtree follows them.

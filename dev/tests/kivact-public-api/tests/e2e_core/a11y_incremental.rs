@@ -8,6 +8,7 @@
 //! hit under the mouse (where the last click was) and at the window's center
 //! with the complete walk, drawables included.
 
+use kivact::draw::RegionId;
 use kivact::style::Transform;
 use kivact::view::{Node, drawable};
 use std::cell::RefCell;
@@ -129,6 +130,49 @@ fn scrolling_publishes_the_container_and_its_layers() {
         s1.a11y_constructed - s0.a11y_constructed <= 6,
         "the container and the fixed box: {}",
         s1.a11y_constructed - s0.a11y_constructed
+    );
+}
+
+#[test]
+fn a_canvas_that_draws_again_publishes_only_its_regions() {
+    let (screen, (turn, part)) = mount(|| {
+        let turn = signal(0.0);
+        let part = signal(40.0);
+        let view = canvas(move |d, _| {
+            d.line(
+                Point::new(0.0, 0.0),
+                Point::new(100.0, turn.get()),
+                2,
+                Color::BLACK,
+            );
+            d.region(RegionId(1), Rect::new(0.0, 0.0, part.get(), 20.0));
+        })
+        .region(RegionId(1), {
+            let part = kivact::custom::part(|state| state);
+            kivact::custom::Part::new(part.state(), move |node| {
+                node.part(part).role(Role::Button).name("part")
+            })
+        })
+        .role(Role::Group)
+        .name("meter")
+        .style(style().size(200, 100));
+        ((turn, part), view)
+    });
+    let s0 = screen.stats();
+    turn.set(50.0);
+    let _ = screen.screenshot();
+    let s1 = screen.stats();
+    assert_eq!(
+        (s1.a11y_enumerated, s1.a11y_constructed),
+        (s0.a11y_enumerated, s0.a11y_constructed),
+        "a picture alone tells a screen reader nothing"
+    );
+    part.set(80.0);
+    let _ = screen.screenshot();
+    assert_ne!(
+        screen.stats().a11y_constructed,
+        s1.a11y_constructed,
+        "a region that grew does"
     );
 }
 
