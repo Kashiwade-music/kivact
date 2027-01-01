@@ -732,9 +732,11 @@ impl Host {
             if let Some(mut window) = windows.get(id) {
                 window.forget_frame_state();
             }
-            self.app
-                .borrow_mut()
-                .host_mut(id)
+            let mut app = self.app.borrow_mut();
+            if let Some(model) = app.model_mut(id) {
+                model.paint.versions.forget();
+            }
+            app.host_mut(id)
                 .expect("invariant: the released window has host state")
                 .last_present = LastPresent::Settled;
         }

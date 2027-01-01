@@ -1,6 +1,7 @@
-//! Role: Executes one DrawOp: samples, applies coverage and blends into its target.
+//! Role: Executes a DrawOp: samples, applies coverage and blends into its target.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use arvane_protocol::PixelRect;
 use kivact_types::Composite;
@@ -165,38 +166,98 @@ impl<'a> Shape<'a> {
     }
 }
 
-/// Executes `op`: writes into `targets[op.target]` from its source, reading the other targets.
-pub(crate) fn draw(
-    op: &DrawOp<'_>,
-    targets: &mut [Pixmap],
-    chunks: &Chunks,
-    missed: &mut Vec<ExternalFrame>,
-) -> Result<(), RenderError> {
-    let Some(shape) = Shape::new(&op.polygon.points, &op.split_edges) else {
-        return Ok(());
-    };
-    let target = op.target as usize;
-    if let Source::Target(s) = op.source
-        && s as usize == target
-    {
-        return Err(RenderError::InvalidComposition(
-            "a draw reads the target it writes".into(),
-        ));
+/// A draw with what it reads looked up: it paints any rows of its target.
+pub(crate) struct Painting<'a> {
+    /// The draw.
+    op: &'a DrawOp<'a>,
+    /// The rectangles of the target it covers.
+    spans: Vec<Span>,
+    /// How it reads its texture.
+    reads: Reads<'a>,
+}
+
+/// How a draw reads its texture.
+enum Reads<'a> {
+    /// The pixels of `src` moved by whole pixels (target px to `src` px) into a pixel-aligned
+    /// rectangle, the common case of a cached chunk: integer source-over per row.
+    Rows { src: &'a Pixmap, by: (i64, i64) },
+    /// Any other texture, sampled at every covered pixel.
+    Sampled {
+        shape: Shape<'a>,
+        texture: Texture<'a>,
+        map: Projective,
+        cover: Option<&'a Pixmap>,
+    },
+}
+
+impl<'a> Painting<'a> {
+    /// `op` into a target of `size`, reading the other targets and the chunks; `None` when it
+    /// draws nothing.
+    pub(crate) fn of(
+        op: &'a DrawOp<'a>,
+        size: (u32, u32),
+        targets: &'a [Pixmap],
+        chunks: &'a Chunks,
+        missed: &mut Vec<ExternalFrame>,
+    ) -> Result<Option<Painting<'a>>, RenderError> {
+        let Some(shape) = Shape::new(&op.polygon.points, &op.split_edges) else {
+            return Ok(None);
+        };
+        if matches!(op.source, Source::Target(s) if s == op.target) {
+            return Err(RenderError::InvalidComposition(
+                "a draw reads the target it writes".into(),
+            ));
+        }
+        let cover = match op.cover {
+            Cover::Chunk(key) => Some(chunks.get(&key).ok_or_else(|| missing_chunk(key))?),
+            Cover::Whole | Cover::Pixels(_) => None,
+        };
+        let Some(texture) = resolve(&op.source, targets, chunks, missed)? else {
+            return Ok(None);
+        };
+        if let Some((reads, bounds)) = rows_of(op, &texture) {
+            return Ok(Some(Painting {
+                op,
+                spans: spans(clip_span(bounds, size), op),
+                reads,
+            }));
+        }
+        let Some(map) = texel_map(op, &texture) else {
+            return Ok(None);
+        };
+        let (x0, y0, x1, y1) = shape.pixel_bounds(size.0, size.1);
+        Ok(Some(Painting {
+            op,
+            spans: spans((x0, x1, y0, y1), op),
+            reads: Reads::Sampled {
+                shape,
+                texture,
+                map,
+                cover,
+            },
+        }))
     }
-    let cover = match op.cover {
-        Cover::Chunk(key) => Some(chunks.get(&key).ok_or_else(|| missing_chunk(key))?),
-        Cover::Whole | Cover::Pixels(_) => None,
-    };
-    let mut dst = std::mem::take(&mut targets[target]);
-    let result = match resolve(&op.source, targets, chunks, missed)? {
-        Some(texture) => match texel_map(op, &texture) {
-            Some(map) => paint(&mut dst, op, &map, &shape, &texture, cover),
-            None => Ok(()),
-        },
-        None => Ok(()),
-    };
-    targets[target] = dst;
-    result
+
+    /// The rectangles of the target the draw covers.
+    pub(crate) fn spans(&self) -> &[Span] {
+        &self.spans
+    }
+
+    /// Paints the rows `rows` of the draw into `dst`.
+    pub(crate) fn paint(&self, dst: &mut Pixmap, rows: &Range<u32>) {
+        for &(x0, x1, y0, y1) in &self.spans {
+            let span = (x0, x1, y0.max(rows.start), y1.min(rows.end));
+            match &self.reads {
+                Reads::Rows { src, by } => paint_rows(dst, src, *by, span),
+                Reads::Sampled {
+                    shape,
+                    texture,
+                    map,
+                    cover,
+                } => paint_sampled(dst, self.op, (shape, texture, map, *cover), span),
+            }
+        }
+    }
 }
 
 /// The map from target px to the texels `texture` is sampled at.
@@ -269,51 +330,48 @@ fn resolve<'a>(
     })
 }
 
-/// `paint` for a source-over copy of a premultiplied texture moved by whole
-/// pixels into a pixel-aligned rectangle, the common case of a cached chunk: integer src-over per row.
-/// None when the op is not of that kind.
-fn paint_fast(
-    dst: &mut Pixmap,
+/// What a source-over copy of a premultiplied texture moved by whole pixels into a pixel-aligned
+/// rectangle reads, and the rectangle. `None` when the op is not of that kind.
+fn rows_of<'a>(
     op: &DrawOp<'_>,
-    texture: &Texture<'_>,
-    cover: Option<&Pixmap>,
-) -> Option<()> {
+    texture: &Texture<'a>,
+) -> Option<(Reads<'a>, (i64, i64, i64, i64))> {
     let Texture::Premul(src) = texture else {
         return None;
     };
-    if cover.is_some()
+    if matches!(op.cover, Cover::Chunk(_))
         || op.opacity != 1.0
         || op.blend != BlendMode::Normal
         || op.composite != Composite::SourceOver
     {
         return None;
     }
-    let (tx, ty) = integer_translation(&op.map)?;
-    let bounds = pixel_rect(&op.polygon.points)?;
-    let (w, h) = dst.size();
-    let (sw, sh) = src.size();
-    for (x0, x1, y0, y1) in spans(clip_span(bounds, (w, h)), op) {
-        for y in y0..y1 {
-            let sy = i64::from(y) + ty;
-            if sy < 0 || sy >= i64::from(sh) {
-                continue;
-            }
-            // The columns whose source pixel lies inside the chunk.
-            let (x0, x1) = (
-                i64::from(x0).max(-tx),
-                i64::from(x1).min(i64::from(sw) - tx),
-            );
-            if x0 >= x1 {
-                continue;
-            }
-            let stride = w as usize * 4;
-            let d0 = y as usize * stride + x0 as usize * 4;
-            let d1 = y as usize * stride + x1 as usize * 4;
-            let s0 = sy as usize * sw as usize * 4 + (x0 + tx) as usize * 4;
-            blend_row(&mut dst.data[d0..d1], &src.data[s0..s0 + d1 - d0]);
-        }
+    let by = integer_translation(&op.map)?;
+    Some((Reads::Rows { src, by }, pixel_rect(&op.polygon.points)?))
+}
+
+/// Blends the pixels of `src`, which lie `by` from those of `dst`, into the part of `span` they cover.
+fn paint_rows(dst: &mut Pixmap, src: &Pixmap, (tx, ty): (i64, i64), (x0, x1, y0, y1): Span) {
+    let (w, sw, sh) = (dst.size().0, src.size().0, src.size().1);
+    // The columns whose source pixel lies inside the chunk.
+    let (x0, x1) = (
+        i64::from(x0).max(-tx),
+        i64::from(x1).min(i64::from(sw) - tx),
+    );
+    if x0 >= x1 {
+        return;
     }
-    Some(())
+    for y in y0..y1 {
+        let sy = i64::from(y) + ty;
+        if sy < 0 || sy >= i64::from(sh) {
+            continue;
+        }
+        let stride = w as usize * 4;
+        let d0 = y as usize * stride + x0 as usize * 4;
+        let d1 = y as usize * stride + x1 as usize * 4;
+        let s0 = sy as usize * sw as usize * 4 + (x0 + tx) as usize * 4;
+        blend_row(&mut dst.data[d0..d1], &src.data[s0..s0 + d1 - d0]);
+    }
 }
 
 /// The bytes of the blocks `blend_row` works in: 16 pixels, which the compiler turns into SIMD.
@@ -326,70 +384,73 @@ fn blend_row(dst: &mut [u8], src: &[u8]) {
     let (src_blocks, src_rest) = src.as_chunks::<BLEND_BLOCK>();
     for (d, s) in dst_blocks.iter_mut().zip(src_blocks) {
         let (pixels, _) = s.as_chunks::<4>();
-        let every = pixels.iter().fold(u8::MAX, |all, px| all & px[3]);
-        if every == u8::MAX {
+        let (any, every) = pixels.iter().fold((0, u32::MAX), |(any, every), px| {
+            let px = u32::from_le_bytes(*px);
+            (any | px, every & px)
+        });
+        if every >> 24 == 255 {
             *d = *s;
-        } else if s.iter().fold(0, |any, byte| any | byte) != 0 {
-            blend_pixels(d, s);
+        } else if any != 0 {
+            blend_block(d, s);
         }
     }
-    blend_pixels(dst_rest, src_rest);
+    let (mut d, mut s) = ([0; BLEND_BLOCK], [0; BLEND_BLOCK]);
+    d[..dst_rest.len()].copy_from_slice(dst_rest);
+    s[..src_rest.len()].copy_from_slice(src_rest);
+    blend_block(&mut d, &s);
+    dst_rest.copy_from_slice(&d[..dst_rest.len()]);
 }
 
 /// Integer source-over of whole pixels: `s + d · (255 − a) / 255`, rounded to nearest.
-#[inline]
-fn blend_pixels(dst: &mut [u8], src: &[u8]) {
-    let (dst, _) = dst.as_chunks_mut::<4>();
-    let (src, _) = src.as_chunks::<4>();
-    for (d, s) in dst.iter_mut().zip(src) {
-        let under = 255 - u16::from(s[3]);
-        for (d, s) in d.iter_mut().zip(s) {
-            let scaled = u16::from(*d) * under + 127;
-            // Exactly `scaled / 255` for every value a `u8 · u8 + 127` takes.
-            *d = s.saturating_add(((scaled + 1 + (scaled >> 8)) >> 8) as u8);
-        }
+fn blend_block(dst: &mut [u8; BLEND_BLOCK], src: &[u8; BLEND_BLOCK]) {
+    // What each channel lets through, in its own byte: every channel is then worked out alike.
+    let mut left = [0; BLEND_BLOCK];
+    for (left, px) in left
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(src.as_chunks::<4>().0)
+    {
+        let one = !u32::from_le_bytes(*px) >> 24;
+        let two = one | (one << 8);
+        *left = (two | (two << 16)).to_le_bytes();
+    }
+    for ((d, s), left) in dst.iter_mut().zip(src).zip(left) {
+        let scaled = u16::from(*d) * u16::from(left) + 127;
+        // Exactly `scaled / 255` for every value a `u8 · u8 + 127` takes.
+        *d = s.saturating_add(((scaled + 1 + (scaled >> 8)) >> 8) as u8);
     }
 }
 
-/// Blends every covered pixel of `dst` with the texture sampled through the op's map.
-fn paint(
+/// Blends every covered pixel of `span` with the texture sampled through the map.
+fn paint_sampled(
     dst: &mut Pixmap,
     op: &DrawOp<'_>,
-    map: &Projective,
-    shape: &Shape<'_>,
-    texture: &Texture<'_>,
-    cover: Option<&Pixmap>,
-) -> Result<(), RenderError> {
-    if paint_fast(dst, op, texture, cover).is_some() {
-        return Ok(());
-    }
-    let (w, h) = dst.size();
-    let (x0, y0, x1, y1) = shape.pixel_bounds(w, h);
-    for (x0, x1, y0, y1) in spans((x0, x1, y0, y1), op) {
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let p = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
-                let coverage = shape.coverage(p);
-                if coverage <= 0.0 {
-                    continue;
-                }
-                let Some(q) = map.apply(p) else {
-                    continue;
-                };
-                let cover_alpha =
-                    cover.map_or(1.0, |c| f64::from(c.texel(i64::from(x), i64::from(y))[3]));
-                let k = op.opacity * coverage * cover_alpha;
-                if k <= 0.0 {
-                    continue;
-                }
-                let s = texture.sample(q, op.sampling == Sampling::Nearest);
-                let s: Premul = s.map(|v| v * k as f32);
-                let d = dst.get(x, y);
-                dst.set(x, y, combine(s, d, op.blend, op.composite));
+    (shape, texture, map, cover): (&Shape<'_>, &Texture<'_>, &Projective, Option<&Pixmap>),
+    (x0, x1, y0, y1): Span,
+) {
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let p = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let coverage = shape.coverage(p);
+            if coverage <= 0.0 {
+                continue;
             }
+            let Some(q) = map.apply(p) else {
+                continue;
+            };
+            let cover_alpha =
+                cover.map_or(1.0, |c| f64::from(c.texel(i64::from(x), i64::from(y))[3]));
+            let k = op.opacity * coverage * cover_alpha;
+            if k <= 0.0 {
+                continue;
+            }
+            let s = texture.sample(q, op.sampling == Sampling::Nearest);
+            let s: Premul = s.map(|v| v * k as f32);
+            let d = dst.get(x, y);
+            dst.set(x, y, combine(s, d, op.blend, op.composite));
         }
     }
-    Ok(())
 }
 
 /// A rectangle of target px `[x0, x1) × [y0, y1)`.
@@ -443,4 +504,36 @@ pub(crate) fn clip_span((x0, x1, y0, y1): (i64, i64, i64, i64), size: (u32, u32)
         y0.clamp(0, h) as u32,
         y1.clamp(0, h) as u32,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    //! Role: Tests of the integer blend against its formula.
+    use super::{BLEND_BLOCK, blend_row};
+
+    #[test]
+    fn blending_rounds_every_channel_to_nearest_and_stops_at_255() {
+        let expected = |under: u8, over: u8, alpha: u8| {
+            let left = (f64::from(under) * f64::from(255 - alpha) / 255.0).round();
+            (left as u32 + u32::from(over)).min(255) as u8
+        };
+        for alpha in 0..=255_u8 {
+            for under in 0..=255_u8 {
+                // A color over its alpha is not a premultiplied one: its sum stops at 255.
+                for over in [0, alpha / 2, alpha, 255] {
+                    let (dst, src) = ([under, 255 - under, 7, under], [over, 0, over, alpha]);
+                    let blended =
+                        std::array::from_fn::<u8, 4, _>(|i| expected(dst[i], src[i], alpha));
+                    // A block and a rest that is shorter than one.
+                    let mut row = dst.repeat(BLEND_BLOCK / 4 + 1);
+                    blend_row(&mut row, &src.repeat(BLEND_BLOCK / 4 + 1));
+                    assert!(
+                        row.as_chunks::<4>().0.iter().all(|px| *px == blended),
+                        "{src:?} over {dst:?}: {:?}, not {blended:?}",
+                        &row[..4]
+                    );
+                }
+            }
+        }
+    }
 }

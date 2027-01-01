@@ -40,6 +40,7 @@ mod gradient;
 mod images;
 mod limits;
 mod paint;
+mod stroke;
 mod text;
 mod validate;
 

@@ -8,6 +8,7 @@ mod effects;
 mod filters;
 pub(crate) mod graph;
 mod mask;
+mod pass;
 mod surface;
 
 pub use compositor::{CpuCompositor, CpuOutput, Rendered};

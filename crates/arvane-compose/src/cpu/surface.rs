@@ -71,7 +71,7 @@ impl Pixmap {
         &mut self,
         src: &Pixmap,
         offset: (i64, i64),
-        rects: &[PixelRect],
+        rects: impl IntoIterator<Item = PixelRect>,
     ) {
         let (w, h) = (i64::from(self.width), i64::from(self.height));
         let (sw, sh) = (i64::from(src.width), i64::from(src.height));

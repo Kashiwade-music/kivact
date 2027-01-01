@@ -15,6 +15,7 @@ use kivact_types::pixel::{BlendMode, Pixels};
 use super::draw::{self, Chunks};
 use super::filters;
 use super::mask;
+use super::pass;
 use super::surface::Pixmap;
 use crate::cache::{CacheIndex, ChunkKey, ChunkRecord, LayerRecord};
 use crate::plan::{
@@ -279,7 +280,9 @@ fn run(
         {
             counts.composited += written_pixels(op, &targets);
         }
-        exec(op, &mut targets, &stores.chunks, &mut missed)?;
+    }
+    for ops in plan.ops.chunk_by(pass::together) {
+        exec(ops, &mut targets, &stores.chunks, &mut missed)?;
     }
     let exports = export_frames(composition, &plan.exports, &targets, stores);
     keep_surfaces(&plan.targets, &mut targets, &mut stores.surfaces);
@@ -373,7 +376,7 @@ fn raster_chunk(
         (Redraw::Rects(rects), Some(px)) if px.size() == task.size => (px, rects),
         (Redraw::Moved { was, by, rects }, Some(before)) if before.size() == *was => {
             let mut px = Pixmap::new(w, h);
-            px.copy_rects_from(&before, *by, &[task.whole()]);
+            px.copy_rects_from(&before, *by, [task.whole()]);
             (px, rects)
         }
         (_, kept) => {
@@ -393,6 +396,19 @@ fn raster_chunk(
     Ok(())
 }
 
+/// `rect` in a chunk of `width`, over the whole width when it lacks only a little of it: whole rows
+/// are drawn in place, others beside the chunk and then copied into it.
+fn whole_rows(rect: PixelRect, width: u32) -> PixelRect {
+    if width - rect.width > width / 16 {
+        return rect;
+    }
+    PixelRect {
+        x: 0,
+        width,
+        ..rect
+    }
+}
+
 /// Rasters the chunk px `rects` of `task` into `px`, each with the mask of its commands.
 fn raster_rects(
     raster: &mut CpuFrameRaster<'_>,
@@ -403,6 +419,7 @@ fn raster_rects(
     counts: &mut Counts,
 ) -> Result<(), RenderError> {
     let scene: &RenderScene = &task.scene;
+    let rects: Vec<PixelRect> = rects.iter().map(|r| whole_rows(*r, task.size.0)).collect();
     let masks: Vec<Vec<bool>> = rects
         .iter()
         .map(|r| task.keep(std::slice::from_ref(r)))
@@ -488,24 +505,18 @@ fn keep_surfaces(
     }
 }
 
-/// Executes one operation of the plan.
+/// Executes one operation of the plan, or some that go in one pass ([`pass::together`]).
 fn exec(
-    op: &Op<'_>,
+    ops: &[Op<'_>],
     targets: &mut [Pixmap],
     chunks: &Chunks,
     missed: &mut Vec<ExternalFrame>,
 ) -> Result<(), RenderError> {
-    match op {
+    match &ops[0] {
         Op::Clear { target, rect } => targets[*target as usize].clear(*rect),
-        Op::Copy {
-            target,
-            source,
-            offset,
-            rects,
-        } => {
-            targets[*target as usize].copy_rects_from(chunk(chunks, source)?, *offset, rects);
+        Op::Copy { target, .. } | Op::Draw(DrawOp { target, .. }) => {
+            pass::run(*target, ops, targets, chunks, missed)?;
         }
-        Op::Draw(draw_op) => draw::draw(draw_op, targets, chunks, missed)?,
         Op::Filter {
             input,
             output,
@@ -548,7 +559,13 @@ fn exec(
                 cover: Cover::Chunk(shader.coverage),
                 scissor: shader.scissor.clone(),
             };
-            draw::draw(&fallback, targets, chunks, missed)?;
+            pass::run(
+                shader.target,
+                &[Op::Draw(fallback)],
+                targets,
+                chunks,
+                missed,
+            )?;
         }
     }
     Ok(())

@@ -72,9 +72,9 @@ impl WordHash {
         self.u64(value as u64);
     }
 
-    /// Fold in a float by its bits.
+    /// Fold in a float by its bits; the two zeros, which are equal, are one.
     pub(crate) fn f64(&mut self, value: f64) {
-        self.u64(value.to_bits());
+        self.u64((value + 0.0).to_bits());
     }
 
     /// Fold in a boolean.

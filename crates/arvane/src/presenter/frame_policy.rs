@@ -699,14 +699,30 @@ fn pixel_0rgb(p: &[u8; 4]) -> u32 {
         | (u32::from(p[2]) + white).min(255)
 }
 
-/// One row of RGBA bytes as 0RGB pixels.
+/// The pixels `convert_row` looks at together, which the compiler turns into SIMD.
+const ROW_BLOCK: usize = 16;
+
+/// One row of RGBA bytes as 0RGB pixels. Nearly every window is opaque: a block of only opaque
+/// pixels takes just another order of its bytes.
 fn convert_row(out: &mut [u32], rgba: &[u8]) {
-    for (px, src) in out.iter_mut().zip(rgba.as_chunks::<4>().0) {
-        *px = if src[3] == 255 {
-            (u32::from(src[0]) << 16) | (u32::from(src[1]) << 8) | u32::from(src[2])
+    let (blocks, rest) = out.as_chunks_mut::<ROW_BLOCK>();
+    let (src_blocks, src_rest) = rgba.as_chunks::<4>().0.as_chunks::<ROW_BLOCK>();
+    for (out, src) in blocks.iter_mut().zip(src_blocks) {
+        let every = src
+            .iter()
+            .fold(u32::MAX, |all, px| all & u32::from_le_bytes(*px));
+        if every >> 24 == 255 {
+            for (px, src) in out.iter_mut().zip(src) {
+                *px = u32::from_be_bytes(*src) >> 8;
+            }
         } else {
-            pixel_0rgb(src)
-        };
+            for (px, src) in out.iter_mut().zip(src) {
+                *px = pixel_0rgb(src);
+            }
+        }
+    }
+    for (px, src) in rest.iter_mut().zip(src_rest) {
+        *px = pixel_0rgb(src);
     }
 }
 
@@ -759,7 +775,7 @@ pub(super) fn make_surface(
 #[cfg(test)]
 mod tests {
     //! Role: Tests of the RGBA to 0RGB conversion of presented rows.
-    use super::{convert_row, pixel_0rgb};
+    use super::{ROW_BLOCK, convert_row, pixel_0rgb};
 
     #[test]
     fn convert_row_matches_pixel_0rgb() {
@@ -768,12 +784,15 @@ mod tests {
             for r in LEVELS {
                 for g in LEVELS {
                     for b in LEVELS {
+                        // Alone, and in blocks of only this pixel and of one other one.
                         let src = [r, g, b, alpha];
-                        let mut out = [0_u32; 1];
-                        convert_row(&mut out, &src);
+                        let mut row = [src; 2 * ROW_BLOCK + 1];
+                        row[ROW_BLOCK + 3] = [r, g, b, 254 - alpha / 2];
+                        let mut out = [0_u32; 2 * ROW_BLOCK + 1];
+                        convert_row(&mut out, row.as_flattened());
                         assert_eq!(
-                            out[0],
-                            pixel_0rgb(&src),
+                            out,
+                            row.map(|px| pixel_0rgb(&px)),
                             "rgba {src:?} converted differently"
                         );
                     }
